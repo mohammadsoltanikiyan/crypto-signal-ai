@@ -38,6 +38,66 @@ const schema = defineSchema(
     //   ...
     //   // table fields
     // }).index("by_field", ["field"])
+
+    // Per-user watchlist of symbols scanned by the signal engine.
+    watchlist: defineTable({
+      userId: v.id("users"),
+      symbol: v.string(), // e.g. "BTC/USDT" (public symbol, no API keys needed)
+      exchange: v.string(), // "binance" | "mexc" | "bybit" | "kucoin" | "okx"
+      timeframe: v.string(), // "15m" | "1h" | "4h" | "1d"
+      createdAt: v.number(),
+    })
+      .index("by_user", ["userId"])
+      .index("by_user_symbol", ["userId", "symbol"]),
+
+    // Result of one engine scan for a watchlist symbol.
+    signals: defineTable({
+      userId: v.id("users"),
+      symbol: v.string(),
+      exchange: v.string(),
+      timeframe: v.string(),
+      side: v.union(v.literal("LONG"), v.literal("SHORT"), v.literal("NEUTRAL")),
+      score: v.number(),
+      price: v.number(),
+      priceChangePct24h: v.number(),
+      rsi: v.number(),
+      macdHist: v.number(),
+      atrPct: v.number(),
+      emaStack: v.union(v.literal("BULL"), v.literal("BEAR"), v.literal("MIXED")),
+      probability: v.number(), // ML win-probability gate, 0-100
+      gate: v.union(
+        v.literal("PASS"),
+        v.literal("WARN"),
+        v.literal("BLOCK"),
+      ),
+      reasons: v.array(v.string()),
+      categoryScores: v.array(
+        v.object({ category: v.string(), score: v.number() }),
+      ),
+      createdAt: v.number(),
+    })
+      .index("by_user_created", ["userId", "createdAt"])
+      .index("by_user_symbol", ["userId", "symbol"]),
+
+    // Adaptive scoring: per symbol + category win/loss feedback (like the bot's
+    // adaptive_weights.json). Categories with better historical outcomes get
+    // higher weight in future scans.
+    adaptiveWeights: defineTable({
+      userId: v.id("users"),
+      symbol: v.string(),
+      category: v.string(), // TREND | MOMENTUM | VOLATILITY | VOLUME
+      wins: v.number(),
+      losses: v.number(),
+    }).index("by_user_symbol", ["userId", "symbol"]),
+
+    // Groq-generated narrative analysis for a symbol, keyed on the user.
+    aiAnalyses: defineTable({
+      userId: v.id("users"),
+      symbol: v.string(),
+      summary: v.string(), // markdown-ish narrative from the LLM
+      model: v.string(),
+      createdAt: v.number(),
+    }).index("by_user_symbol", ["userId", "symbol"]),
   },
   {
     schemaValidation: false,
