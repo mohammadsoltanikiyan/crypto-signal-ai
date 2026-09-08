@@ -74,6 +74,9 @@ const schema = defineSchema(
       categoryScores: v.array(
         v.object({ category: v.string(), score: v.number() }),
       ),
+      feedback: v.optional(
+        v.union(v.literal("win"), v.literal("loss")),
+      ), // win/loss feedback feeding adaptive weights
       createdAt: v.number(),
     })
       .index("by_user_created", ["userId", "createdAt"])
@@ -85,15 +88,18 @@ const schema = defineSchema(
     adaptiveWeights: defineTable({
       userId: v.id("users"),
       symbol: v.string(),
+      exchange: v.string(),
       category: v.string(), // TREND | MOMENTUM | VOLATILITY | VOLUME
       wins: v.number(),
       losses: v.number(),
-    }).index("by_user_symbol", ["userId", "symbol"]),
+    }).index("by_user_symbol", ["userId", "symbol", "exchange", "category"]),
 
     // Groq-generated narrative analysis for a symbol, keyed on the user.
     aiAnalyses: defineTable({
       userId: v.id("users"),
       symbol: v.string(),
+      exchange: v.string(),
+      timeframe: v.string(),
       summary: v.string(), // markdown-ish narrative from the LLM
       model: v.string(),
       createdAt: v.number(),

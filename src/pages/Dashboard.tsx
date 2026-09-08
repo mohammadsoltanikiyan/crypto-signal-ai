@@ -1,54 +1,619 @@
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useAuth } from "@/hooks/use-auth";
-import { LayoutDashboard, LogOut } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import { useMutation, useQuery, useAction } from "convex/react";
+import { toast } from "sonner";
 import { useNavigate } from "react-router";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { EXCHANGES, TIMEFRAMES } from "@/convex/exchanges";
+import { useAuth } from "@/hooks/use-auth";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Separator } from "@/components/ui/separator";
+import {
+  Activity,
+  BrainCircuit,
+  Loader2,
+  LogOut,
+  Plus,
+  Radar,
+  RefreshCw,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+} from "lucide-react";
+import type { Doc } from "@/convex/_generated/dataModel";
 
+type WatchlistItem = Doc<"watchlist">;
+type Signal = Doc<"signals">;
+type AdaptiveRow = Doc<"adaptiveWeights">;
+type Analysis = Doc<"aiAnalyses">;
+
+const gateStyles: Record<string, string> = {
+  PASS: "border-gate-pass/40 bg-gate-pass/10 text-gate-pass",
+  WARN: "border-gate-warn/40 bg-gate-warn/10 text-gate-warn",
+  BLOCK: "border-gate-block/40 bg-gate-block/10 text-gate-block",
+};
+
+const sideStyles: Record<string, string> = {
+  LONG: "border-gate-pass/40 bg-gate-pass/10 text-gate-pass",
+  SHORT: "border-gate-block/40 bg-gate-block/10 text-gate-block",
+  NEUTRAL: "border-border bg-secondary text-muted-foreground",
+};
+
+function fmtPrice(p: number): string {
+  if (p >= 1000) return p.toLocaleString("en-US", { maximumFractionDigits: 0 });
+  if (p >= 1) return p.toFixed(2);
+  return p.toPrecision(4);
+}
+
+function timeAgo(ts: number): string {
+  const s = Math.floor((Date.now() - ts) / 1000);
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+// ---------- Add-form ----------
+function AddSymbolForm({ disabled }: { disabled?: boolean }) {
+  const add = useMutation(api.signals.addWatchlist);
+  const [symbol, setSymbol] = useState("BTC/USDT");
+  const [exchange, setExchange] = useState<string>("binance");
+  const [timeframe, setTimeframe] = useState<string>("1h");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await add({
+        symbol,
+        exchange: exchange as (typeof EXCHANGES)[number],
+        timeframe: timeframe as (typeof TIMEFRAMES)[number],
+      });
+      toast.success(`${symbol.toUpperCase()} added to watchlist`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to add symbol");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <Input
+        value={symbol}
+        onChange={(e) => setSymbol(e.target.value.toUpperCase())}
+        placeholder="BTC/USDT"
+        className="font-mono sm:max-w-44"
+      />
+      <Select value={exchange} onValueChange={setExchange}>
+        <SelectTrigger className="font-mono sm:w-36">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {EXCHANGES.map((x) => (
+            <SelectItem key={x} value={x} className="font-mono">
+              {x}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select value={timeframe} onValueChange={setTimeframe}>
+        <SelectTrigger className="font-mono sm:w-24">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {TIMEFRAMES.map((t) => (
+            <SelectItem key={t} value={t} className="font-mono">
+              {t}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Button onClick={submit} disabled={busy || disabled} className="gap-2 font-mono">
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+        Add
+      </Button>
+    </div>
+  );
+}
+
+// ---------- Watchlist row / signal card ----------
+function SignalCard({
+  item,
+  signal,
+  analysis,
+  scanning,
+  analyzing,
+  onScan,
+  onAnalyze,
+  onRemove,
+  onFeedback,
+}: {
+  item: WatchlistItem;
+  signal?: Signal;
+  analysis?: Analysis;
+  scanning: boolean;
+  analyzing: boolean;
+  onScan: () => void;
+  onAnalyze: () => void;
+  onRemove: () => void;
+  onFeedback: (outcome: "win" | "loss") => void;
+}) {
+  const canFeedback =
+    signal && signal.side !== "NEUTRAL" && !signal.feedback;
+
+  return (
+    <Card className="border-border/70 bg-card/60">
+      <CardHeader className="pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <CardTitle className="font-mono text-base tracking-tight">
+              {item.symbol}
+            </CardTitle>
+            <Badge variant="secondary" className="font-mono text-xs">
+              {item.exchange}
+            </Badge>
+            <Badge variant="secondary" className="font-mono text-xs">
+              {item.timeframe}
+            </Badge>
+            {signal && (
+              <>
+                <Badge className={`font-mono text-xs ${sideStyles[signal.side]}`}>
+                  {signal.side}
+                </Badge>
+                <Badge className={`font-mono text-xs ${gateStyles[signal.gate]}`}>
+                  GATE:{signal.gate}
+                </Badge>
+                {signal.feedback && (
+                  <Badge
+                    variant="outline"
+                    className={`font-mono text-xs ${
+                      signal.feedback === "win"
+                        ? "border-gate-pass/40 text-gate-pass"
+                        : "border-gate-block/40 text-gate-block"
+                    }`}
+                  >
+                    {signal.feedback === "win" ? "WIN" : "LOSS"}
+                  </Badge>
+                )}
+              </>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onScan}
+              disabled={scanning}
+              className="gap-1.5 font-mono text-xs"
+            >
+              {scanning ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Radar className="size-3.5" />
+              )}
+              Scan
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onAnalyze}
+              disabled={analyzing || !signal}
+              className="gap-1.5 font-mono text-xs"
+            >
+              {analyzing ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <BrainCircuit className="size-3.5" />
+              )}
+              AI note
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={onRemove}
+              className="gap-1.5 font-mono text-xs text-muted-foreground hover:text-destructive"
+            >
+              <Trash2 className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {!signal && (
+          <p className="font-mono text-sm text-muted-foreground">
+            No scan yet — hit Scan to pull live data and score this pair.
+          </p>
+        )}
+        {signal && (
+          <>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+              {[
+                { label: "PRICE", value: `$${fmtPrice(signal.price)}` },
+                {
+                  label: "24H",
+                  value: `${signal.priceChangePct24h >= 0 ? "+" : ""}${signal.priceChangePct24h.toFixed(2)}%`,
+                  cls:
+                    signal.priceChangePct24h >= 0 ? "text-gate-pass" : "text-gate-block",
+                },
+                { label: "SCORE", value: signal.score.toFixed(1) },
+                { label: "P(WIN)", value: `${signal.probability.toFixed(0)}%` },
+                { label: "RSI", value: signal.rsi.toFixed(1) },
+                { label: "ATR", value: `${signal.atrPct.toFixed(2)}%` },
+              ].map((m) => (
+                <div
+                  key={m.label}
+                  className="rounded-lg border border-border/60 bg-secondary/30 px-3 py-2"
+                >
+                  <p className="font-mono text-[10px] tracking-wider text-muted-foreground">
+                    {m.label}
+                  </p>
+                  <p className={`font-mono text-sm font-semibold ${m.cls ?? ""}`}>
+                    {m.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {signal.categoryScores.map((c) => (
+                <span
+                  key={c.category}
+                  className={`rounded border px-2 py-0.5 font-mono text-xs ${
+                    c.score > 0
+                      ? "border-gate-pass/30 bg-gate-pass/5 text-gate-pass"
+                      : c.score < 0
+                        ? "border-gate-block/30 bg-gate-block/5 text-gate-block"
+                        : "border-border text-muted-foreground"
+                  }`}
+                >
+                  {c.category} {c.score > 0 ? "+" : ""}
+                  {c.score.toFixed(0)}
+                </span>
+              ))}
+              <span className="rounded border border-border px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                EMA {signal.emaStack}
+              </span>
+            </div>
+
+            <details className="group">
+              <summary className="cursor-pointer font-mono text-xs text-muted-foreground hover:text-foreground">
+                ▸ Reasons ({signal.reasons.length})
+              </summary>
+              <ul className="mt-2 space-y-1 font-mono text-xs leading-5 text-muted-foreground">
+                {signal.reasons.map((r, i) => (
+                  <li key={i}>├ {r}</li>
+                ))}
+                <li>└ scanned {timeAgo(signal.createdAt)}</li>
+              </ul>
+            </details>
+
+            {canFeedback && (
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs text-muted-foreground">
+                  Grade this signal:
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onFeedback("win")}
+                  className="h-7 gap-1.5 border-gate-pass/40 font-mono text-xs text-gate-pass hover:bg-gate-pass/10"
+                >
+                  <ThumbsUp className="size-3" /> Win
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onFeedback("loss")}
+                  className="h-7 gap-1.5 border-gate-block/40 font-mono text-xs text-gate-block hover:bg-gate-block/10"
+                >
+                  <ThumbsDown className="size-3" /> Loss
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+        {analysis && (
+          <div className="rounded-lg border border-primary/25 bg-primary/5 p-3">
+            <p className="mb-1.5 flex items-center gap-1.5 font-mono text-xs text-primary">
+              <BrainCircuit className="size-3.5" />
+              AI NOTE · {analysis.model} · {timeAgo(analysis.createdAt)}
+            </p>
+            <pre className="whitespace-pre-wrap font-mono text-xs leading-5 text-foreground/90">
+              {analysis.summary}
+            </pre>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------- Adaptive weights panel ----------
+function AdaptivePanel({ rows }: { rows: AdaptiveRow[] }) {
+  const learned = rows.filter((r) => r.wins + r.losses > 0);
+  return (
+    <Card className="border-border/70 bg-card/60">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 font-mono text-sm">
+          <Activity className="size-4 text-primary" />
+          ADAPTIVE WEIGHTS
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {learned.length === 0 ? (
+          <p className="font-mono text-xs leading-5 text-muted-foreground">
+            No feedback recorded yet. Grade signals as win/loss and categories
+            that predict your outcomes get boosted (up to 1.5x) while unreliable
+            ones get damped (down to 0.5x). Minimum 5 samples before learning kicks in.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {learned.map((r) => {
+              const n = r.wins + r.losses;
+              const rate = Math.round((r.wins / n) * 100);
+              return (
+                <div
+                  key={r._id}
+                  className="flex items-center justify-between gap-3 font-mono text-xs"
+                >
+                  <span className="truncate">
+                    {r.symbol} · {r.exchange} ·{" "}
+                    <span className="text-primary">{r.category}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
+                    <span>
+                      {r.wins}W/{r.losses}L
+                    </span>
+                    <span className={rate >= 50 ? "text-gate-pass" : "text-gate-block"}>
+                      {rate}%
+                    </span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------- Page ----------
 export default function Dashboard() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const watchlist = useQuery(api.signals.listWatchlist, {});
+  const signals = useQuery(api.signals.listSignals, { limit: 60 });
+  const analyses = useQuery(api.signals.listAnalyses, {});
+  const adaptive = useQuery(api.signals.getAdaptiveStats, {});
+  const runScan = useAction(api.signals.runScanAction);
+  const scanAll = useAction(api.signals.scanAllAction);
+  const analyze = useAction(api.signals.analyzeWithAI);
+  const feedback = useMutation(api.signals.giveFeedback);
+  const removeItem = useMutation(api.signals.removeWatchlist);
+
+  const [scanningIds, setScanningIds] = useState<Set<string>>(new Set());
+  const [analyzingIds, setAnalyzingIds] = useState<Set<string>>(new Set());
+  const [bulkScanning, setBulkScanning] = useState(false);
+
+  const signalByKey = useMemo(() => {
+    const map = new Map<string, Signal>();
+    for (const s of signals ?? []) {
+      const key = `${s.symbol}|${s.exchange}|${s.timeframe}`;
+      if (!map.has(key)) map.set(key, s); // list is newest-first
+    }
+    return map;
+  }, [signals]);
+
+  const analysisByKey = useMemo(() => {
+    const map = new Map<string, Analysis>();
+    for (const a of analyses ?? []) {
+      const key = `${a.symbol}|${a.exchange}|${a.timeframe}`;
+      if (!map.has(key)) map.set(key, a);
+    }
+    return map;
+  }, [analyses]);
 
   const handleSignOut = async () => {
     await signOut();
     navigate("/");
   };
 
-  return (
-    <main className="min-h-screen bg-background px-6 py-10 text-foreground">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
-        <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-sm font-medium text-muted-foreground">
-              Authenticated workspace
-            </p>
-            <h1 className="mt-1 text-3xl font-bold tracking-tight">
-              Welcome{user?.name ? `, ${user.name}` : ""}
-            </h1>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            className="cursor-pointer gap-2 self-start"
-            onClick={handleSignOut}
-          >
-            <LogOut className="size-4" />
-            Sign out
-          </Button>
-        </header>
+  const scan = useCallback(
+    async (id: Id<"watchlist">) => {
+      setScanningIds((prev) => new Set(prev).add(id));
+      try {
+        await runScan({ watchlistId: id });
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Scan failed");
+      } finally {
+        setScanningIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }
+    },
+    [runScan],
+  );
 
-        <Card className="border-border/70 shadow-none">
-          <CardHeader>
-            <div className="mb-3 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <LayoutDashboard className="size-5" />
+  const scanEverything = async () => {
+    setBulkScanning(true);
+    try {
+      const results = await scanAll({});
+      const failed = results.filter((r: { ok: boolean }) => !r.ok);
+      if (failed.length === 0) {
+        toast.success(`Scanned ${results.length} pair${results.length === 1 ? "" : "s"}`);
+      } else {
+        toast.warning(
+          `${results.length - failed.length} ok · ${failed.length} failed — first: ${failed[0].error ?? "unknown"}`,
+          { duration: 6000 },
+        );
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Scan all failed");
+    } finally {
+      setBulkScanning(false);
+    }
+  };
+
+  const analyzePair = useCallback(
+    async (symbol: string, exchange: string, timeframe: string, id: string) => {
+      setAnalyzingIds((prev) => new Set(prev).add(id));
+      try {
+        await analyze({ symbol, exchange, timeframe } as never);
+        toast.success(`AI note generated for ${symbol}`);
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "AI analysis failed");
+      } finally {
+        setAnalyzingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }
+    },
+    [analyze],
+  );
+
+  const grade = async (signalId: Id<"signals">, outcome: "win" | "loss") => {
+    try {
+      await feedback({ signalId, outcome });
+      toast.success(`Recorded ${outcome} — adaptive weights updated`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Feedback failed");
+    }
+  };
+
+  const remove = async (id: Id<"watchlist">) => {
+    try {
+      await removeItem({ id });
+      toast.success("Removed from watchlist");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Remove failed");
+    }
+  };
+
+  return (
+    <main className="min-h-screen bg-background text-foreground">
+      {/* Header */}
+      <header className="sticky top-0 z-40 border-b border-border/60 bg-background/85 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-8 items-center justify-center rounded-md bg-primary font-mono text-sm font-bold text-primary-foreground">
+              &gt;_
+            </span>
+            <span className="font-mono text-sm font-bold tracking-[0.2em]">SIGNALDESK</span>
+            <Badge variant="outline" className="ml-2 hidden font-mono text-xs sm:inline-flex">
+              TERMINAL
+            </Badge>
+          </div>
+          <div className="flex items-center gap-2">
+            {user?.email && (
+              <span className="hidden font-mono text-xs text-muted-foreground md:inline">
+                {user.email}
+              </span>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleSignOut}
+              className="gap-1.5 font-mono text-xs"
+            >
+              <LogOut className="size-3.5" />
+              Sign out
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+        {/* Controls */}
+        <Card className="border-border/70 bg-card/60">
+          <CardHeader className="pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <CardTitle className="font-mono text-sm">WATCHLIST CONTROL</CardTitle>
+              <Button
+                size="sm"
+                onClick={scanEverything}
+                disabled={bulkScanning || !watchlist || watchlist.length === 0}
+                className="gap-1.5 font-mono text-xs"
+              >
+                {bulkScanning ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="size-3.5" />
+                )}
+                Scan all
+              </Button>
             </div>
-            <CardTitle>Your dashboard is ready</CardTitle>
           </CardHeader>
-          <CardContent className="text-sm leading-6 text-muted-foreground">
-            Replace this starter content with the product&apos;s authenticated
-            experience. The route is protected and sign-in returns here by
-            default.
+          <CardContent>
+            <AddSymbolForm disabled={!watchlist} />
           </CardContent>
         </Card>
+
+        {/* Signals list */}
+        <Tabs defaultValue="active" className="space-y-4">
+          <TabsList className="font-mono">
+            <TabsTrigger value="active" className="text-xs">
+              TERMINAL
+            </TabsTrigger>
+            <TabsTrigger value="adaptive" className="text-xs">
+              ADAPTIVE STATS
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="active" className="space-y-4">
+            {watchlist === undefined && (
+              <p className="font-mono text-sm text-muted-foreground">Loading watchlist…</p>
+            )}
+            {watchlist?.length === 0 && (
+              <Card className="border-dashed border-border/70 bg-card/40">
+                <CardContent className="py-12 text-center">
+                  <Radar className="mx-auto mb-3 size-8 text-muted-foreground" />
+                  <p className="font-mono text-sm text-muted-foreground">
+                    Watchlist empty. Add a pair above — e.g. BTC/USDT on binance 1h —
+                    then hit Scan.
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+            {watchlist?.map((item) => {
+              const key = `${item.symbol}|${item.exchange}|${item.timeframe}`;
+              return (
+                <SignalCard
+                  key={item._id}
+                  item={item}
+                  signal={signalByKey.get(key)}
+                  analysis={analysisByKey.get(key)}
+                  scanning={scanningIds.has(item._id)}
+                  analyzing={analyzingIds.has(item._id)}
+                  onScan={() => void scan(item._id)}
+                  onAnalyze={() =>
+                    void analyzePair(item.symbol, item.exchange, item.timeframe, item._id)
+                  }
+                  onRemove={() => void remove(item._id)}
+                  onFeedback={(o) => signalByKey.get(key) && void grade(signalByKey.get(key)!._id, o)}
+                />
+              );
+            })}
+          </TabsContent>
+          <TabsContent value="adaptive">
+            <AdaptivePanel rows={adaptive ?? []} />
+          </TabsContent>
+        </Tabs>
       </div>
     </main>
   );
