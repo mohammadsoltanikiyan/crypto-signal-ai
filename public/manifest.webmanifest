@@ -1,7 +1,7 @@
 {
-  "name": "freebuff.com application",
-  "short_name": "freebuff.com",
-  "description": "freebuff.com application",
+  "name": "SignalDesk — Gated Crypto Signals",
+  "short_name": "SignalDesk",
+  "description": "Quantitative crypto signal engine with a hard ML probability gate. Produced by Mohammad Mahdi Soltani Kiyan.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

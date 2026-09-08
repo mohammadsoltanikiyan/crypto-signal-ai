@@ -521,6 +521,9 @@ export default function Dashboard() {
             </Badge>
           </div>
           <div className="flex items-center gap-2">
+            <Badge variant="outline" className="hidden font-mono text-[10px] text-muted-foreground lg:inline-flex">
+              PROD. MOHAMMAD MAHDI SOLTANI KIYAN
+            </Badge>
             {user?.email && (
               <span className="hidden font-mono text-xs text-muted-foreground md:inline">
                 {user.email}
@@ -614,6 +617,10 @@ export default function Dashboard() {
             <AdaptivePanel rows={adaptive ?? []} />
           </TabsContent>
         </Tabs>
+
+        <footer className="border-t border-border/60 pt-4 text-center font-mono text-[10px] tracking-wider text-muted-foreground">
+          SIGNALDESK · PUBLIC MARKET DATA ONLY · NOT FINANCIAL ADVICE · PRODUCED BY MOHAMMAD MAHDI SOLTANI KIYAN
+        </footer>
       </div>
     </main>
   );

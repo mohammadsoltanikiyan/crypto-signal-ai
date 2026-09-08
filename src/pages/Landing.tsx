@@ -292,6 +292,9 @@ export default function Landing() {
           </span>
           <span>PUBLIC MARKET DATA ONLY — NOT FINANCIAL ADVICE</span>
         </div>
+        <div className="mx-auto max-w-6xl px-4 pb-6 text-center font-mono text-xs text-muted-foreground sm:px-6">
+          <span className="text-foreground/70">PRODUCED BY MOHAMMAD MAHDI SOLTANI KIYAN</span>
+        </div>
       </footer>
     </div>
   );
