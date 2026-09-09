@@ -1,5 +1,3 @@
-import { v } from "convex/values";
-
 export const EXCHANGES = ["binance", "mexc", "bybit", "kucoin", "okx"] as const;
 export type ExchangeName = (typeof EXCHANGES)[number];
 
@@ -55,7 +53,8 @@ export function rsi(closes: number[], period = 14): number {
     avgG = (avgG * (period - 1) + Math.max(d, 0)) / period;
     avgL = (avgL * (period - 1) + Math.max(-d, 0)) / period;
   }
-  if (avgL === 0) return 100;
+  // Flat series (no gains AND no losses) is neutral, not max-bullish.
+  if (avgL === 0) return avgG === 0 ? 50 : 100;
   const rs = avgG / avgL;
   return 100 - 100 / (1 + rs);
 }
@@ -294,9 +293,21 @@ async function fetchTicker(
     );
     const d = (raw as { data?: Record<string, string>[] }).data?.[0];
     if (!d) return null;
+    // OKX's ticker endpoint has no 24h change field — derive it from daily
+    // candles (yesterday's close → current price, a calendar-day approximation).
+    // If candles are unavailable we fall back to 0 rather than blocking the scan.
+    let changePct = 0;
+    const daily = await fetchKlines(exchange, symbol, "1d");
+    if (daily && daily.length >= 2) {
+      const prevClose = daily[daily.length - 2].close;
+      const lastPx = Number(d.last) || daily[daily.length - 1].close;
+      if (prevClose > 0 && Number.isFinite(lastPx)) {
+        changePct = ((lastPx - prevClose) / prevClose) * 100;
+      }
+    }
     return {
       price: Number(d.last),
-      changePct24h: 0,
+      changePct24h: changePct,
       quoteVolume24h: Number(d.volCcy24h) * Number(d.last),
     };
   });
@@ -331,27 +342,6 @@ export function winProbability(weights: AdaptiveWeights, symbol: string, score: 
   const base = Math.max(0, Math.min(100, score));
   const adaptive = (wSum / wTotal) * 100;
   return Math.max(0, Math.min(100, 0.5 * base + 0.5 * adaptive));
-}
-
-export function updateWeights(
-  weights: AdaptiveWeights,
-  symbol: string,
-  categoryScores: { category: string; score: number }[],
-  outcome: "win" | "loss",
-): AdaptiveWeights {
-  const next = { ...weights };
-  for (const cs of categoryScores) {
-    const key = `${symbol}|${cs.category}`;
-    const s = next[key] ?? { win: 0, loss: 0 };
-    // Positive category scores on a WIN are reinforcing; positive on a LOSS are penalties
-    if ((outcome === "win" && cs.score > 0) || (outcome === "loss" && cs.score < 0)) {
-      s.win++;
-    } else if (cs.score !== 0) {
-      s.loss++;
-    }
-    next[key] = s;
-  }
-  return next;
 }
 
 // =========================

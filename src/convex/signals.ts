@@ -6,7 +6,6 @@ import type {
 } from "convex/server";
 import {
   action,
-  internalAction,
   internalMutation,
   internalQuery,
   mutation,
@@ -406,7 +405,9 @@ export const getAnalysis = query({
 export const analyzeWithAI = action({
   args: { symbol: v.string(), exchange: exchangeArg, timeframe: timeframeArg },
   handler: async (ctx, { symbol, exchange, timeframe }) => {
-    await getAuthUserId(ctx);
+    // Explicit auth gate — never burn LLM quota for unauthenticated callers.
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Not authenticated");
     const signal = await ctx.runQuery(internal.signals.latestSignalInternal, { symbol, exchange, timeframe });
     if (!signal) {
       throw new Error(`Scan ${symbol} first, then run the AI analysis.`);
