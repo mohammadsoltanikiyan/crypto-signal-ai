@@ -43,9 +43,11 @@ export interface OIPoint {
 
 /**
  * Normalized funding rate against its own recent history (spec §12: avoid
- * arbitrary fixed thresholds). Funding percentile: fraction of recent history
- * that is <= the latest rate. ~0.5 = normal, near 1 = unusually hot longs,
- * near 0 = unusually hot shorts.
+ * arbitrary fixed thresholds). Midrank percentile of the latest rate:
+ * (# below + 0.5 · # equal) / n. ~0.5 = normal, near 1 = unusually hot longs,
+ * near 0 = unusually hot shorts. The midrank convention matters: a strict
+ * `<=` rank would report a completely flat history at the 100th percentile
+ * ("historically extreme") when it carries no extremeness information at all.
  */
 export function fundingPercentile(history: FundingPoint[], lookback = 90): Deriv<number> {
   if (history.length === 0) return unavailable("funding history unavailable");
@@ -53,8 +55,9 @@ export function fundingPercentile(history: FundingPoint[], lookback = 90): Deriv
   const rates = window.map((p) => p.fundingRate).filter((r) => Number.isFinite(r));
   if (rates.length < 10) return unavailable("funding history too short to normalize");
   const last = rates[rates.length - 1];
-  const below = rates.filter((r) => r <= last).length;
-  return available(below / rates.length);
+  const below = rates.filter((r) => r < last).length;
+  const equal = rates.length - below;
+  return available((below + equal / 2) / rates.length);
 }
 
 /**

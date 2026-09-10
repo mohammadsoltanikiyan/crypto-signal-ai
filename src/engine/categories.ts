@@ -115,11 +115,13 @@ export function scoreMomentum(f: BaseFeatures): CategoryScore {
     score -= 35;
     reasons.push(`RSI ${r.toFixed(0)} bearish momentum`);
   } else if (r > 72) {
-    score -= 10;
-    reasons.push(`RSI ${r.toFixed(0)} overbought — caution`);
+    // Exhausted zone: NO directional contribution. This is a trend-following
+    // engine — a contrarian "overbought, fade it" read here would fight the
+    // TREND category exactly when trends are strongest. The exhaustion risk
+    // is surfaced as a reason (and later as a risk-filter input, spec §21/§23).
+    reasons.push(`RSI ${r.toFixed(0)} overbought — momentum exhausted, no directional edge`);
   } else if (r < 28) {
-    score += 10;
-    reasons.push(`RSI ${r.toFixed(0)} oversold — bounce watch`);
+    reasons.push(`RSI ${r.toFixed(0)} oversold — momentum exhausted, no directional edge`);
   }
   // MACD histogram contribution is magnitude-normalized (spec §12): a
   // near-zero histogram (flat momentum) must NOT register as strongly
@@ -319,15 +321,25 @@ export function scoreFunding(d: DerivativesFeatures): CategoryScore {
 }
 
 // ---------- OPEN_INTEREST (futures) ----------
-export function scoreOpenInterest(d: DerivativesFeatures): CategoryScore {
+// OI is NOT direction-invariant (spec §7). Standard OI/price analysis:
+//   price↑ + OI↑ = new longs, trend confirmation   → bullish
+//   price↓ + OI↑ = new shorts pressing, confirmation → bearish
+//   OI falling     = positions closing, move loses participation → half weight
+// The `trendBias` (−1..+1) comes from the engine's price-derived trend
+// categories, so OI can never drag a clear downtrend back toward NEUTRAL.
+export function scoreOpenInterest(d: DerivativesFeatures, trendBias: number): CategoryScore {
   const reasons: string[] = [];
   let score = 0;
   if (d.oiChangePct.status === "AVAILABLE") {
     const chg = d.oiChangePct.value;
-    // Rising OI = new money/conviction; falling OI = position unwinding.
-    // Contribution normalized: ±4% OI change saturates ±40.
-    score += Math.max(-40, Math.min(40, chg * 10));
-    reasons.push(`OI ${chg >= 0 ? "+" : ""}${r1(chg)}% over recent history`);
+    // Contribution normalized: ±4% OI change saturates ±40, scaled by the
+    // price trend bias and halved when OI is falling (unwinding, not conviction).
+    const magnitude = Math.max(0, Math.min(40, Math.abs(chg) * 10));
+    const persistence = chg >= 0 ? 1 : 0.5;
+    score += Math.sign(trendBias) * magnitude * persistence;
+    const dirWord = chg >= 0 ? "rising" : "falling";
+    const conf = trendBias >= 0 ? "uptrend" : "downtrend";
+    reasons.push(`OI ${dirWord} ${r1(chg)}% — ${chg >= 0 ? "confirms" : "weakens"} the ${conf}`);
   } else {
     reasons.push(`OI unavailable: ${d.oiChangePct.reason}`);
   }

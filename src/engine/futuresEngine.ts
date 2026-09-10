@@ -32,7 +32,7 @@ import {
   type Category,
 } from "./weightConfig";
 import { adaptiveMultiplier, winProbability, type AdaptiveWeights } from "./adaptive";
-import type { Deriv } from "./derivatives";
+import { fundingPercentile, type Deriv } from "./derivatives";
 
 export type { GateState } from "./spotEngine";
 
@@ -86,19 +86,27 @@ export function runFuturesScan(input: FuturesScanInput): FuturesEngineResult {
 
   const derivFeatures: DerivativesFeatures = {
     fundingRatePct: input.derivatives.fundingRatePct,
-    fundingPercentile: fundingHistory.status === "AVAILABLE" ? requireFundingPercentile(fundingHistory.value) : fundingHistory,
+    fundingPercentile:
+      fundingHistory.status === "AVAILABLE"
+        ? fundingPercentile(fundingHistory.value)
+        : fundingHistory,
     oiChangePct: input.derivatives.oiChangePct,
     takerImbalance: input.derivatives.takerImbalance,
   };
 
-  const categories: CategoryScore[] = [
+  // Core (price-derived) categories first — their consensus gives OI the
+  // direction bias it needs to confirm or contradict (see scoreOpenInterest).
+  const core: CategoryScore[] = [
     scoreTrend(features),
     scoreMomentum(features),
     scoreVolatility(features),
     scoreVolume(features),
     scoreStructure(features),
+  ];
+  const categories: CategoryScore[] = [
+    ...core,
     scoreFunding(derivFeatures),
-    scoreOpenInterest(derivFeatures),
+    scoreOpenInterest(derivFeatures, trendBias(core)),
     scorePositioning(derivFeatures),
   ];
 
@@ -181,15 +189,12 @@ export function runFuturesScan(input: FuturesScanInput): FuturesEngineResult {
   };
 }
 
-// Local helper: percentile needs the funding history — computed here so the
-// caller only passes raw history.
-function requireFundingPercentile(history: { time: number; fundingRate: number }[]): Deriv<number> {
-  // Deferred import avoided for pure-module simplicity: replicate the
-  // percentile math inline (identical to derivatives.fundingPercentile).
-  if (history.length === 0) return { status: "UNAVAILABLE", reason: "funding history unavailable" };
-  const rates = history.slice(-90).map((p) => p.fundingRate).filter((r) => Number.isFinite(r));
-  if (rates.length < 10) return { status: "UNAVAILABLE", reason: "funding history too short to normalize" };
-  const last = rates[rates.length - 1];
-  const below = rates.filter((r) => r <= last).length;
-  return { status: "AVAILABLE", value: below / rates.length };
+// Direction bias (−1..+1) from the price-derived trend/momentum consensus —
+// the context OI confirms or contradicts. Bounded so one extreme category
+// cannot flip the derivative's direction on its own.
+function trendBias(core: CategoryScore[]): number {
+  const relevant = core.filter((c) => c.category === "TREND" || c.category === "MOMENTUM");
+  if (relevant.length === 0) return 0;
+  const avg = relevant.reduce((s, c) => s + c.score, 0) / relevant.length;
+  return Math.max(-1, Math.min(1, avg / 100));
 }

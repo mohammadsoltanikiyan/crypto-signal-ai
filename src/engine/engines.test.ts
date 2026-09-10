@@ -34,22 +34,26 @@ import type { Candle } from "./indicators";
 // ---------- Fixture builders ----------
 
 /**
- * Deterministic trending candles with a small regular pullback every 8 bars —
- * realistic enough to exercise swings, RSI, MACD, and OBV without randomness.
+ * Deterministic trending candles: an 8-bar zero-mean sinusoidal wave over a
+ * linear drift. Structurally realistic — each cycle produces a genuine swing
+ * high and swing low (so STRUCTURE detection works), up-bars carry heavier
+ * volume than down-bars (so OBV trends), and RSI/MACD are informative.
+ * `drift` is per-bar: > 0 uptrend, < 0 downtrend, 0 pure range.
  */
 function trendingCandles(n: number, drift: number): Candle[] {
   const out: Candle[] = [];
   let price = 100;
   for (let i = 0; i < n; i++) {
-    const pullback = i % 8 === 7 ? -Math.sign(drift) * 0.4 : 0; // mild counter-move
-    const close = price + drift + pullback;
+    const wave = 1.2 * Math.sin((i * Math.PI) / 4); // 8-bar cycle, sums to 0
+    const close = price + drift + wave;
+    const up = close >= price;
     out.push({
       time: 1_700_000_000_000 + i * 3_600_000,
       open: price,
       high: Math.max(price, close) + 0.15,
       low: Math.min(price, close) - 0.15,
       close,
-      volume: 1000,
+      volume: up ? 1300 : 800,
     });
     price = close;
   }
@@ -62,6 +66,10 @@ function risingCandles(n: number): Candle[] {
 
 function fallingCandles(n: number): Candle[] {
   return trendingCandles(n, -0.5);
+}
+
+function flatCandles(n: number): Candle[] {
+  return trendingCandles(n, 0);
 }
 
 const baseWeights: AdaptiveWeights = {};
@@ -197,7 +205,7 @@ describe("spotEngine", () => {
 
   test("gate blocks HOLD verdicts", () => {
     // Flat market: no trend, no momentum edge.
-    const flat = risingCandles(80, 0);
+    const flat = flatCandles(80);
     const r = runSpotScan(spotInput({ candles: flat, price: 100 }));
     if (r.side === "HOLD") {
       expect(r.gate).toBe("BLOCK");
@@ -225,10 +233,36 @@ describe("futuresEngine", () => {
   });
 
   test("falling market is SHORT (futures supports shorting)", () => {
+    // Internally consistent decline: sell-dominant taker flow, falling OI
+    // (unwinding longs) — as a real sustained sell-off looks.
     const r = runFuturesScan(
-      futuresInput({ candles: fallingCandles(80), price: 60 }),
+      futuresInput({
+        candles: fallingCandles(80),
+        price: 60,
+        derivatives: {
+          fundingRatePct: available(0.01),
+          fundingHistory: available(
+            Array.from({ length: 90 }, (_, i) => ({
+              time: 1_700_000_000_000 + i * 8 * 3_600_000,
+              fundingRate: 0.0001,
+            })),
+          ),
+          oiChangePct: available(-2.0),
+          takerImbalance: available(-0.3),
+        },
+      }),
     );
     expect(r.side).toBe("SHORT");
+  });
+
+  test("OI is direction-conditioned: rising OI confirms a downtrend as bearish (never drags SHORT to NEUTRAL)", () => {
+    // price↓ + OI↑ = new shorts pressing — must read bearish, not bullish.
+    const pressing = runFuturesScan(
+      futuresInput({ candles: fallingCandles(80), price: 60 }),
+    );
+    const oi = pressing.categories.find((c) => c.category === "OPEN_INTEREST")!;
+    expect(oi.score).toBeLessThanOrEqual(0);
+    expect(oi.reasons.join(" ")).toContain("confirms the downtrend");
   });
 
   test("UNAVAILABLE derivatives are excluded from scoring but surfaced with reasons", () => {
@@ -281,7 +315,11 @@ describe("futuresEngine", () => {
     const downOI = down.categories.find((c) => c.category === "OPEN_INTEREST")!.score;
     expect(upOI).toBeGreaterThan(downOI);
     expect(upOI).toBeGreaterThan(0);
-    expect(downOI).toBeLessThan(0);
+    // Falling OI in an uptrend still scores positive but at half weight —
+    // unwinding weakens the confirmation without reversing it (documented
+    // OI semantics: contribution · 0.5 when OI is falling).
+    expect(downOI).toBeGreaterThan(0);
+    expect(downOI).toBeCloseTo(upOI / 2, 10);
   });
 
   test("basis is computed from futures vs spot price", () => {
@@ -299,14 +337,35 @@ describe("futuresEngine", () => {
 // ---------- Derivatives math ----------
 
 describe("derivatives", () => {
-  test("fundingPercentile: flat history → ~1 (last is >= everything)", () => {
+  test("fundingPercentile: flat history → 0.5 (midrank, not 1.0)", () => {
     const pts: FundingPoint[] = Array.from({ length: 30 }, (_, i) => ({
       time: i,
       fundingRate: 0.0001,
     }));
     const p = fundingPercentile(pts);
     expect(p.status).toBe("AVAILABLE");
-    if (p.status === "AVAILABLE") expect(p.value).toBeCloseTo(1, 10);
+    // Midrank convention: a flat series carries no extremeness information.
+    // The old strict `<=` rank reported 1.0 and misread it as "historically extreme".
+    if (p.status === "AVAILABLE") expect(p.value).toBeCloseTo(0.5, 10);
+  });
+
+  test("fundingPercentile: midrank of a strict max is (n−0.5)/n, not 1", () => {
+    const rising: FundingPoint[] = Array.from({ length: 20 }, (_, i) => ({
+      time: i,
+      fundingRate: i * 0.0001,
+    }));
+    const hi = fundingPercentile(rising);
+    expect(hi.status).toBe("AVAILABLE");
+    // Hand-computed midrank: 19 below + 0.5 · 1 equal, over 20 samples.
+    if (hi.status === "AVAILABLE") expect(hi.value).toBeCloseTo(0.975, 10);
+
+    const falling: FundingPoint[] = Array.from({ length: 20 }, (_, i) => ({
+      time: i,
+      fundingRate: (19 - i) * 0.0001,
+    }));
+    const lo = fundingPercentile(falling);
+    expect(lo.status).toBe("AVAILABLE");
+    if (lo.status === "AVAILABLE") expect(lo.value).toBeCloseTo(0.025, 10);
   });
 
   test("fundingPercentile: too-short history is UNAVAILABLE, never 0", () => {
