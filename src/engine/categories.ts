@@ -108,20 +108,28 @@ export function scoreMomentum(f: BaseFeatures): CategoryScore {
   const m = macd(closes).histogram;
   const roc10 = roc(closes, 10);
   let score = 0;
-  if (r >= 55 && r <= 72) {
+  // Continuous RSI momentum mapping (no cliffs): full edge in the 28–45 /
+  // 55–72 bands, linear taper to zero through the exhaustion extremes
+  // (15–28, 72–85), and NO edge in deep exhaustion (<15, >85) — a
+  // trend-following engine gets no direction from an over-extended move in
+  // either direction, and the exhaustion risk is surfaced as a reason.
+  if (r > 85 || r < 15) {
+    reasons.push(`RSI ${r.toFixed(0)} deep exhaustion — no directional edge`);
+  } else if (r >= 72) {
+    score += 35 * ((85 - r) / 13);
+    reasons.push(`RSI ${r.toFixed(0)} bullish, momentum tapering`);
+  } else if (r >= 55) {
     score += 35;
     reasons.push(`RSI ${r.toFixed(0)} bullish momentum`);
-  } else if (r <= 45 && r >= 28) {
+  } else if (r > 45) {
+    score += (r - 50) * 7; // −35..+35 across the neutral zone
+    reasons.push(`RSI ${r.toFixed(0)} neutral momentum`);
+  } else if (r >= 28) {
     score -= 35;
     reasons.push(`RSI ${r.toFixed(0)} bearish momentum`);
-  } else if (r > 72) {
-    // Exhausted zone: NO directional contribution. This is a trend-following
-    // engine — a contrarian "overbought, fade it" read here would fight the
-    // TREND category exactly when trends are strongest. The exhaustion risk
-    // is surfaced as a reason (and later as a risk-filter input, spec §21/§23).
-    reasons.push(`RSI ${r.toFixed(0)} overbought — momentum exhausted, no directional edge`);
-  } else if (r < 28) {
-    reasons.push(`RSI ${r.toFixed(0)} oversold — momentum exhausted, no directional edge`);
+  } else {
+    score -= 35 * ((r - 15) / 13);
+    reasons.push(`RSI ${r.toFixed(0)} bearish, momentum tapering`);
   }
   // MACD histogram contribution is magnitude-normalized (spec §12): a
   // near-zero histogram (flat momentum) must NOT register as strongly

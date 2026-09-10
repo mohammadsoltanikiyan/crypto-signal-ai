@@ -55,7 +55,6 @@ export interface SpotEngineResult {
   vwap: number | null;
 }
 
-const clamp100 = (x: number): number => Math.max(-100, Math.min(100, x));
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
 export function runSpotScan(input: SpotScanInput): SpotEngineResult {

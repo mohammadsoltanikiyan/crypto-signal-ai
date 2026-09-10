@@ -15,7 +15,6 @@ import {
   SPOT_WEIGHT_VERSION,
   FUTURES_WEIGHT_VERSION,
   STRATEGY_VERSION,
-  type Category,
 } from "./weightConfig";
 import { adaptiveMultiplier, winProbability, type AdaptiveWeights } from "./adaptive";
 import {
@@ -411,7 +410,7 @@ describe("derivatives", () => {
 
   test("liquidationProximityAtr: 10x leverage → liq distance is 10% of price", () => {
     // price 100, ATR 2, 10x → distance 10 → 5 ATR away
-    const r = liquidationProximityAtr(100, 2, 10, "LONG");
+    const r = liquidationProximityAtr(100, 2, 10);
     expect(r.status).toBe("AVAILABLE");
     if (r.status === "AVAILABLE") expect(r.value).toBeCloseTo(5, 10);
   });

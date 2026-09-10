@@ -56,7 +56,7 @@ export function fundingPercentile(history: FundingPoint[], lookback = 90): Deriv
   if (rates.length < 10) return unavailable("funding history too short to normalize");
   const last = rates[rates.length - 1];
   const below = rates.filter((r) => r < last).length;
-  const equal = rates.length - below;
+  const equal = rates.filter((r) => r === last).length;
   return available((below + equal / 2) / rates.length);
 }
 
@@ -121,7 +121,6 @@ export function liquidationProximityAtr(
   price: number,
   atrAbs: number,
   leverage: number,
-  side: "LONG" | "SHORT",
 ): Deriv<number> {
   if (!Number.isFinite(price) || price <= 0) return unavailable("price invalid");
   if (!Number.isFinite(atrAbs) || atrAbs <= 0) return unavailable("ATR unavailable");

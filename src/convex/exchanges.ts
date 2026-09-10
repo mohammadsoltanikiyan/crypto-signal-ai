@@ -20,7 +20,7 @@
 // Producer: Mohammad Mahdi Soltani Kiyan
 
 import type { Candle } from "../engine/indicators";
-import { oiChangePct, takerImbalance, type Available, type Deriv, type FundingPoint, type OIPoint, type Unavailable } from "../engine/derivatives";
+import { oiChangePct, takerImbalance, type Deriv, type FundingPoint, type OIPoint, type Unavailable } from "../engine/derivatives";
 import type { MarketType } from "../engine/weightConfig";
 
 export { ML_HARD_BLOCK_PROB, ML_WARN_PROB } from "../engine/weightConfig";

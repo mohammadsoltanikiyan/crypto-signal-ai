@@ -27,7 +27,6 @@ import {
 import { runSpotScan, type SpotEngineResult } from "../engine/spotEngine";
 import { runFuturesScan, type FuturesEngineResult } from "../engine/futuresEngine";
 import type { AdaptiveWeights } from "../engine/adaptive";
-import type { Category } from "../engine/weightConfig";
 import { rsi, macd, ema } from "../engine/indicators";
 
 const exchangeArg = v.union(...EXCHANGES.map((e) => v.literal(e)));
