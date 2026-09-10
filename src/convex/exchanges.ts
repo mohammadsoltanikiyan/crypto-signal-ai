@@ -1,98 +1,48 @@
+// Market-data layer — public endpoints only, no API keys.
+// SPOT and FUTURES are separate data pipelines with per-exchange capability
+// matrices. A metric an exchange does not provide is returned as UNAVAILABLE
+// with a reason — never as 0 (spec §7/§35).
+//
+// Futures endpoints used (documented, public):
+//   Binance USDT-M:  https://fapi.binance.com — /fapi/v1/klines (col 9 = taker
+//                    buy base volume), /fapi/v1/ticker/24hr,
+//                    /fapi/v1/fundingRate, /futures/data/openInterestHist
+//   Bybit v5 linear: /v5/market/kline|tickers|funding/history|open-interest
+//                    (category=linear); taker volume not in public klines
+//   OKX SWAP:        /api/v5/market/candles|ticker,
+//                    /api/v5/public/funding-rate-history; per-instrument OI
+//                    history not exposed publicly → UNAVAILABLE
+//   MEXC / KuCoin:   futures not wired in this build → null (UNSUPPORTED)
+//
+// The pure scoring engines live in src/engine/ (unit-tested); this module only
+// fetches, normalizes, and caches data.
+//
+// Producer: Mohammad Mahdi Soltani Kiyan
+
+import type { Candle } from "../engine/indicators";
+import { oiChangePct, takerImbalance, type Available, type Deriv, type FundingPoint, type OIPoint, type Unavailable } from "../engine/derivatives";
+import type { MarketType } from "../engine/weightConfig";
+
+export { ML_HARD_BLOCK_PROB, ML_WARN_PROB } from "../engine/weightConfig";
+
 export const EXCHANGES = ["binance", "mexc", "bybit", "kucoin", "okx"] as const;
 export type ExchangeName = (typeof EXCHANGES)[number];
+
+// Exchanges with public futures data wired in this build.
+export const FUTURES_EXCHANGES = ["binance", "bybit", "okx"] as const;
+
+export function supportsFutures(exchange: string): boolean {
+  return (FUTURES_EXCHANGES as readonly string[]).includes(exchange);
+}
 
 export const TIMEFRAMES = ["15m", "1h", "4h", "1d"] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];
 
-export const CATEGORIES = [
-  "TREND",
-  "MOMENTUM",
-  "VOLATILITY",
-  "VOLUME",
-] as const;
-export type Category = (typeof CATEGORIES)[number];
-
-export const CATEGORY_LIST: Category[] = ["TREND", "MOMENTUM", "VOLATILITY", "VOLUME"];
-
 // =========================
-// CONFIG — same defaults as the bot
+// CONFIG
 // =========================
-export const ML_HARD_BLOCK_PROB = 35;
-export const ML_WARN_PROB = 50;
 export const CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 export const STALE_TTL_MS = CACHE_TTL_MS * 3;
-
-// =========================
-// INDICATOR MATH
-// =========================
-export function ema(values: number[], period: number): number[] {
-  if (values.length < period) return [];
-  const k = 2 / (period + 1);
-  let prev = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  const out = [prev];
-  for (let i = period; i < values.length; i++) {
-    prev = values[i] * k + prev * (1 - k);
-    out.push(prev);
-  }
-  return out;
-}
-
-export function rsi(closes: number[], period = 14): number {
-  if (closes.length < period + 1) return 50;
-  let gains = 0;
-  let losses = 0;
-  for (let i = 1; i <= period; i++) {
-    const d = closes[i] - closes[i - 1];
-    if (d >= 0) gains += d;
-    else losses -= d;
-  }
-  let avgG = gains / period;
-  let avgL = losses / period;
-  for (let i = period + 1; i < closes.length; i++) {
-    const d = closes[i] - closes[i - 1];
-    avgG = (avgG * (period - 1) + Math.max(d, 0)) / period;
-    avgL = (avgL * (period - 1) + Math.max(-d, 0)) / period;
-  }
-  // Flat series (no gains AND no losses) is neutral, not max-bullish.
-  if (avgL === 0) return avgG === 0 ? 50 : 100;
-  const rs = avgG / avgL;
-  return 100 - 100 / (1 + rs);
-}
-
-export function macd(closes: number[]): number {
-  if (closes.length < 35) return 0;
-  const fast = ema(closes, 12);
-  const slow = ema(closes, 26);
-  if (!fast.length || !slow.length) return 0;
-  const n = Math.min(fast.length, slow.length);
-  const macdLine: number[] = [];
-  for (let i = 0; i < n; i++) {
-    macdLine.push(fast[fast.length - n + i] - slow[slow.length - n + i]);
-  }
-  const signal = ema(macdLine, 9);
-  if (!signal.length) return 0;
-  return macdLine[macdLine.length - 1] - signal[signal.length - 1]; // histogram
-}
-
-export function atr(highs: number[], lows: number[], closes: number[], period = 14): number {
-  const n = Math.min(highs.length, lows.length, closes.length);
-  if (n < period + 1) return 0;
-  const trs: number[] = [];
-  for (let i = 1; i < n; i++) {
-    trs.push(
-      Math.max(
-        highs[i] - lows[i],
-        Math.abs(highs[i] - closes[i - 1]),
-        Math.abs(lows[i] - closes[i - 1]),
-      ),
-    );
-  }
-  let a = trs.slice(0, period).reduce((x, y) => x + y, 0) / period;
-  for (let i = period; i < trs.length; i++) {
-    a = (a * (period - 1) + trs[i]) / period;
-  }
-  return a;
-}
 
 // =========================
 // CACHING (2 min) + PER-EXCHANGE RATE LIMITING
@@ -153,151 +103,191 @@ export async function fetchJson(url: string, exchange: ExchangeName): Promise<un
 }
 
 // =========================
-// MARKET DATA — PUBLIC ENDPOINTS ONLY (no API keys)
+// CANDLE TYPE (shared with the pure engine)
 // =========================
-export interface Kline {
-  time: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
+export type Kline = Candle;
+
+/** Kline with optional taker-buy volume (populated for Binance futures klines). */
+export interface KlineWithTaker extends Kline {
+  takerBuyVolume?: number;
+}
+
+// =========================
+// KLINES — spot + futures
+// =========================
+const KLINE_LIMIT = 150;
+
+const TF_AS_IS: Record<Timeframe, string> = { "15m": "15m", "1h": "1h", "4h": "4h", "1d": "1d" };
+const BYBIT_INTERVAL: Record<Timeframe, string> = { "15m": "15", "1h": "60", "4h": "240", "1d": "D" };
+const BYBIT_OI_INTERVAL: Record<Timeframe, string> = { "15m": "15min", "1h": "1h", "4h": "4h", "1d": "1d" };
+const KUCOIN_GRANULARITY: Record<Timeframe, string> = { "15m": "15", "1h": "60", "4h": "240", "1d": "1440" };
+const OKX_BAR: Record<Timeframe, string> = { "15m": "15m", "1h": "1H", "4h": "4H", "1d": "1D" };
+
+type KlineLayout = "binance" | "bybit" | "kucoin" | "okx";
+
+function parseKlinesGeneric(raw: unknown, layout: KlineLayout): KlineWithTaker[] {
+  const out: KlineWithTaker[] = [];
+  const push = (o: number, h: number, l: number, c: number, v: number, t: number, tb?: number) => {
+    if ([o, h, l, c].every((x) => Number.isFinite(x))) {
+      out.push({
+        time: t, open: o, high: h, low: l, close: c, volume: v,
+        ...(tb !== undefined && Number.isFinite(tb) ? { takerBuyVolume: tb } : {}),
+      });
+    }
+  };
+  if (layout === "binance") {
+    for (const row of raw as unknown[][]) {
+      // Binance layout: [openTime, open, high, low, close, volume, ..., takerBuyBase, ...]
+      push(Number(row[1]), Number(row[2]), Number(row[3]), Number(row[4]), Number(row[5]), Number(row[0]), Number(row[9]));
+    }
+  } else if (layout === "bybit") {
+    const list = (raw as { result?: { list?: string[][] } }).result?.list ?? [];
+    for (const row of list) {
+      push(Number(row[1]), Number(row[2]), Number(row[3]), Number(row[4]), Number(row[5]), Number(row[0]));
+    }
+    out.reverse();
+  } else if (layout === "kucoin") {
+    const data = (raw as { data?: string[][] }).data ?? [];
+    for (const row of data) {
+      push(Number(row[3]), Number(row[4]), Number(row[5]), Number(row[2]), Number(row[6]), Number(row[0]));
+    }
+    out.reverse();
+  } else {
+    const data = (raw as { data?: string[][] }).data ?? [];
+    for (const row of data) {
+      push(Number(row[1]), Number(row[2]), Number(row[3]), Number(row[4]), Number(row[5]), Number(row[0]));
+    }
+    out.reverse();
+  }
+  return out;
 }
 
 async function fetchKlines(
   exchange: ExchangeName,
   symbol: string,
   timeframe: Timeframe,
-): Promise<Kline[] | null> {
+  marketType: MarketType,
+): Promise<KlineWithTaker[] | null> {
   const base = symbol.replace("/", "").toUpperCase();
-  const limit = 150;
-  return cachedFetch(`k:${exchange}:${symbol}:${timeframe}`, async () => {
+  const pair = symbol.replace("/", "-").toUpperCase();
+  const kind = marketType === "SPOT" ? "s" : "f";
+  return cachedFetch(`k:${kind}:${exchange}:${symbol}:${timeframe}`, async () => {
     let url: string;
-    if (exchange === "binance") {
-      url = `https://api.binance.com/api/v3/klines?symbol=${base}&interval=${timeframe}&limit=${limit}`;
+    let layout: KlineLayout;
+    if (exchange === "binance" && marketType === "SPOT") {
+      url = `https://api.binance.com/api/v3/klines?symbol=${base}&interval=${TF_AS_IS[timeframe]}&limit=${KLINE_LIMIT}`;
+      layout = "binance";
+    } else if (exchange === "binance") {
+      url = `https://fapi.binance.com/fapi/v1/klines?symbol=${base}&interval=${TF_AS_IS[timeframe]}&limit=${KLINE_LIMIT}`;
+      layout = "binance";
     } else if (exchange === "mexc") {
-      url = `https://api.mexc.com/api/v3/klines?symbol=${base}&interval=${timeframe}&limit=${limit}`;
+      if (marketType === "FUTURES") return null; // unsupported (capability matrix)
+      url = `https://api.mexc.com/api/v3/klines?symbol=${base}&interval=${timeframe}&limit=${KLINE_LIMIT}`;
+      layout = "binance"; // MEXC uses the Binance-style row layout
     } else if (exchange === "bybit") {
-      url = `https://api.bybit.com/v5/market/kline?category=spot&symbol=${base}&interval=${timeframe}&limit=${limit}`;
+      const category = marketType === "SPOT" ? "spot" : "linear";
+      url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${base}&interval=${BYBIT_INTERVAL[timeframe]}&limit=${KLINE_LIMIT}`;
+      layout = "bybit";
     } else if (exchange === "kucoin") {
-      const gran: Record<Timeframe, string> = { "15m": "15", "1h": "60", "4h": "240", "1d": "1440" };
-      const pair = symbol.replace("/", "-").toUpperCase();
-      url = `https://api.kucoin.com/api/v1/market/candles?type=${gran[timeframe]}&symbol=${pair}`;
+      if (marketType === "FUTURES") return null; // unsupported (capability matrix)
+      url = `https://api.kucoin.com/api/v1/market/candles?type=${KUCOIN_GRANULARITY[timeframe]}&symbol=${pair}`;
+      layout = "kucoin";
     } else {
-      const instId = `${symbol.replace("/", "-").toUpperCase()}`;
-      const bar: Record<Timeframe, string> = { "15m": "15m", "1h": "1H", "4h": "4H", "1d": "1D" };
-      url = `https://www.okx.com/api/v5/market/candles?instId=${instId}&bar=${bar[timeframe]}&limit=${limit}`;
+      const instId = marketType === "SPOT" ? pair : `${pair}-SWAP`;
+      url = `https://www.okx.com/api/v5/market/candles?instId=${instId}&bar=${OKX_BAR[timeframe]}&limit=${KLINE_LIMIT}`;
+      layout = "okx";
     }
     const raw = await fetchJson(url, exchange);
     if (!raw) return null;
-    const out: Kline[] = [];
-    const push = (o: number, h: number, l: number, c: number, v: number, t: number) => {
-      if ([o, h, l, c].every((x) => Number.isFinite(x))) {
-        out.push({ time: t, open: o, high: h, low: l, close: c, volume: v });
-      }
-    };
-    if (exchange === "binance" || exchange === "mexc") {
-      for (const row of raw as unknown[][]) {
-        push(Number(row[1]), Number(row[2]), Number(row[3]), Number(row[4]), Number(row[5]), Number(row[0]));
-      }
-    } else if (exchange === "bybit") {
-      const list = (raw as { result?: { list?: string[][] } }).result?.list ?? [];
-      for (const row of list) {
-        push(Number(row[1]), Number(row[2]), Number(row[3]), Number(row[4]), Number(row[5]), Number(row[0]));
-      }
-      out.reverse();
-    } else if (exchange === "kucoin") {
-      const data = (raw as { data?: string[][] }).data ?? [];
-      for (const row of data) {
-        push(Number(row[3]), Number(row[4]), Number(row[5]), Number(row[2]), Number(row[6]), Number(row[0]));
-      }
-      out.reverse();
-    } else {
-      const data = (raw as { data?: string[][] }).data ?? [];
-      for (const row of data) {
-        push(Number(row[1]), Number(row[2]), Number(row[3]), Number(row[4]), Number(row[5]), Number(row[0]));
-      }
-      out.reverse();
-    }
+    const out = parseKlinesGeneric(raw, layout);
     return out.length >= 40 ? out : null;
   });
 }
 
+// =========================
+// TICKERS — spot + futures
+// =========================
 export interface Ticker {
   price: number;
-  changePct24h: number;
-  quoteVolume24h: number;
+  changePct24h: number; // 0 only when the venue genuinely lacks the field (documented per venue)
+  quoteVolume24h: number; // 0 when the venue does not expose it
 }
 
 async function fetchTicker(
   exchange: ExchangeName,
   symbol: string,
+  marketType: MarketType,
 ): Promise<Ticker | null> {
   const base = symbol.replace("/", "").toUpperCase();
-  return cachedFetch(`t:${exchange}:${symbol}`, async () => {
+  const pair = symbol.replace("/", "-").toUpperCase();
+  const kind = marketType === "SPOT" ? "s" : "f";
+  return cachedFetch(`t:${kind}:${exchange}:${symbol}`, async () => {
+    if (marketType === "FUTURES") {
+      if (exchange === "binance") {
+        const raw = await fetchJson(`https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=${base}`, exchange);
+        if (!raw) return null;
+        const o = raw as Record<string, string>;
+        return { price: Number(o.lastPrice), changePct24h: Number(o.priceChangePercent), quoteVolume24h: Number(o.quoteVolume) };
+      }
+      if (exchange === "bybit") {
+        const raw = await fetchJson(`https://api.bybit.com/v5/market/tickers?category=linear&symbol=${base}`, exchange);
+        const t = (raw as { result?: { list?: Record<string, string>[] } }).result?.list?.[0];
+        if (!t) return null;
+        return { price: Number(t.lastPrice), changePct24h: Number(t.price24hPcnt) * 100, quoteVolume24h: Number(t.turnover24h) };
+      }
+      if (exchange === "okx") {
+        const raw = await fetchJson(`https://www.okx.com/api/v5/market/ticker?instId=${pair}-SWAP`, exchange);
+        const d = (raw as { data?: Record<string, string>[] }).data?.[0];
+        if (!d) return null;
+        // OKX swap ticker has no 24h change — derive from daily SWAP candles
+        // (yesterday's close → current price), same approach as OKX spot.
+        let changePct = 0;
+        const daily = await fetchKlines(exchange, symbol, "1d", "FUTURES");
+        if (daily && daily.length >= 2) {
+          const prevClose = daily[daily.length - 2].close;
+          const lastPx = Number(d.last) || daily[daily.length - 1].close;
+          if (prevClose > 0 && Number.isFinite(lastPx)) {
+            changePct = ((lastPx - prevClose) / prevClose) * 100;
+          }
+        }
+        const quoteVol = Number(d.volCcyQuote24h ?? 0) || Number(d.volCcy24h) * Number(d.last);
+        return { price: Number(d.last), changePct24h: changePct, quoteVolume24h: quoteVol };
+      }
+      return null; // unsupported futures venue
+    }
+
+    // ---- SPOT tickers ----
     if (exchange === "binance") {
-      const raw = await fetchJson(
-        `https://api.binance.com/api/v3/ticker/24hr?symbol=${base}`,
-        exchange,
-      );
+      const raw = await fetchJson(`https://api.binance.com/api/v3/ticker/24hr?symbol=${base}`, exchange);
       if (!raw) return null;
       const o = raw as Record<string, string>;
-      return {
-        price: Number(o.lastPrice),
-        changePct24h: Number(o.priceChangePercent),
-        quoteVolume24h: Number(o.quoteVolume),
-      };
+      return { price: Number(o.lastPrice), changePct24h: Number(o.priceChangePercent), quoteVolume24h: Number(o.quoteVolume) };
     }
     if (exchange === "mexc") {
-      const raw = await fetchJson(
-        `https://api.mexc.com/api/v3/ticker/24hr?symbol=${base}`,
-        exchange,
-      );
+      const raw = await fetchJson(`https://api.mexc.com/api/v3/ticker/24hr?symbol=${base}`, exchange);
       if (!raw) return null;
       const o = raw as Record<string, string>;
-      return {
-        price: Number(o.lastPrice),
-        changePct24h: Number(o.priceChangePercent),
-        quoteVolume24h: Number(o.quoteVolume),
-      };
+      return { price: Number(o.lastPrice), changePct24h: Number(o.priceChangePercent), quoteVolume24h: Number(o.quoteVolume) };
     }
     if (exchange === "bybit") {
-      const raw = await fetchJson(
-        `https://api.bybit.com/v5/market/tickers?category=spot&symbol=${base}`,
-        exchange,
-      );
+      const raw = await fetchJson(`https://api.bybit.com/v5/market/tickers?category=spot&symbol=${base}`, exchange);
       const t = (raw as { result?: { list?: Record<string, string>[] } }).result?.list?.[0];
       if (!t) return null;
-      return {
-        price: Number(t.lastPrice),
-        changePct24h: Number(t.price24hPcnt) * 100,
-        quoteVolume24h: Number(t.turnover24h),
-      };
+      return { price: Number(t.lastPrice), changePct24h: Number(t.price24hPcnt) * 100, quoteVolume24h: Number(t.turnover24h) };
     }
     if (exchange === "kucoin") {
-      const raw = await fetchJson(
-        `https://api.kucoin.com/api/v1/market/stats?symbol=${symbol.replace("/", "-").toUpperCase()}`,
-        exchange,
-      );
+      const raw = await fetchJson(`https://api.kucoin.com/api/v1/market/stats?symbol=${pair}`, exchange);
       const d = (raw as { data?: Record<string, string> }).data;
       if (!d) return null;
-      return {
-        price: Number(d.last),
-        changePct24h: Number(d.changeRate) * 100,
-        quoteVolume24h: Number(d.volValue),
-      };
+      return { price: Number(d.last), changePct24h: Number(d.changeRate) * 100, quoteVolume24h: Number(d.volValue) };
     }
-    const raw = await fetchJson(
-      `https://www.okx.com/api/v5/market/ticker?instId=${symbol.replace("/", "-").toUpperCase()}`,
-      exchange,
-    );
+    const raw = await fetchJson(`https://www.okx.com/api/v5/market/ticker?instId=${pair}`, exchange);
     const d = (raw as { data?: Record<string, string>[] }).data?.[0];
     if (!d) return null;
     // OKX's ticker endpoint has no 24h change field — derive it from daily
     // candles (yesterday's close → current price, a calendar-day approximation).
-    // If candles are unavailable we fall back to 0 rather than blocking the scan.
     let changePct = 0;
-    const daily = await fetchKlines(exchange, symbol, "1d");
+    const daily = await fetchKlines(exchange, symbol, "1d", "SPOT");
     if (daily && daily.length >= 2) {
       const prevClose = daily[daily.length - 2].close;
       const lastPx = Number(d.last) || daily[daily.length - 1].close;
@@ -305,199 +295,233 @@ async function fetchTicker(
         changePct = ((lastPx - prevClose) / prevClose) * 100;
       }
     }
-    return {
-      price: Number(d.last),
-      changePct24h: changePct,
-      quoteVolume24h: Number(d.volCcy24h) * Number(d.last),
-    };
+    return { price: Number(d.last), changePct24h: changePct, quoteVolume24h: Number(d.volCcy24h) * Number(d.last) };
   });
 }
 
 // =========================
-// ADAPTIVE WEIGHTS (win/loss feedback per symbol+category)
+// FUTURES DERIVATIVES (per-exchange capability matrix)
 // =========================
-export type WeightKey = string; // `${symbol}|${category}`
-export type AdaptiveWeights = Record<WeightKey, { win: number; loss: number }>;
-
-export function categoryWeight(weights: AdaptiveWeights, key: WeightKey): number {
-  const s = weights[key];
-  const n = s ? s.win + s.loss : 0;
-  if (n < 5) return 1;
-  const rate = s.win / n;
-  return Math.max(0.5, Math.min(1.5, 0.5 + rate));
+export interface FuturesDerivatives {
+  fundingRatePct: Deriv<number>; // latest per-interval funding rate, %
+  fundingHistory: Deriv<FundingPoint[]>;
+  oiChangePct: Deriv<number>; // % change over recent OI history
+  takerImbalance: Deriv<number>; // -1..+1
+  spotPrice: Deriv<number>; // for basis
 }
 
-export function winProbability(weights: AdaptiveWeights, symbol: string, score: number): number {
-  let wSum = 0;
-  let wTotal = 0;
-  for (const cat of CATEGORY_LIST) {
-    const key = `${symbol}|${cat}`;
-    const s = weights[key];
-    const n = s ? s.win + s.loss : 0;
-    const prior = n >= 5 ? s.win / n : 0.5;
-    const w = 1 + Math.min(n, 50) / 10;
-    wSum += prior * w;
-    wTotal += w;
+const UNAVAIL = (reason: string): Unavailable => ({ status: "UNAVAILABLE", reason });
+
+function fundingFromPoints(pts: FundingPoint[]): { history: Deriv<FundingPoint[]>; latestPct: Deriv<number> } {
+  if (pts.length === 0) {
+    const u = UNAVAIL("funding endpoint unavailable") as Deriv<FundingPoint[]>;
+    return { history: u, latestPct: UNAVAIL("funding unavailable") as Deriv<number> };
   }
-  const base = Math.max(0, Math.min(100, score));
-  const adaptive = (wSum / wTotal) * 100;
-  return Math.max(0, Math.min(100, 0.5 * base + 0.5 * adaptive));
-}
-
-// =========================
-// SCAN ENGINE — weighted multi-category scoring + ML gate
-// =========================
-export interface ScanInput {
-  exchange: ExchangeName;
-  symbol: string;
-  timeframe: Timeframe;
-  klines: Kline[];
-  ticker: Ticker;
-  weights: AdaptiveWeights;
-}
-
-export interface ScanResult {
-  side: "LONG" | "SHORT" | "NEUTRAL";
-  score: number;
-  price: number;
-  priceChangePct24h: number;
-  rsi: number;
-  macdHist: number;
-  atrPct: number;
-  emaStack: "BULL" | "BEAR" | "MIXED";
-  probability: number;
-  gate: "PASS" | "WARN" | "BLOCK";
-  reasons: string[];
-  categoryScores: { category: string; score: number }[];
-}
-
-export function runScan(input: ScanInput): ScanResult {
-  const { klines, ticker, symbol } = input;
-  const closes = klines.map((k) => k.close);
-  const highs = klines.map((k) => k.high);
-  const lows = klines.map((k) => k.low);
-  const volumes = klines.map((k) => k.volume);
-
-  const lastClose = closes[closes.length - 1];
-  const r = rsi(closes, 14);
-  const m = macd(closes);
-  const a = atr(highs, lows, closes, 14);
-  const atrPct = lastClose > 0 ? (a / lastClose) * 100 : 0;
-  const e9 = ema(closes, 9);
-  const e21 = ema(closes, 21);
-  const e50 = closes.length >= 50 ? ema(closes, 50) : [];
-  const lastE9 = e9[e9.length - 1];
-  const lastE21 = e21[e21.length - 1];
-  const lastE50 = e50[e50.length - 1];
-  const emaStack: "BULL" | "BEAR" | "MIXED" =
-    lastE9 > lastE21 && (lastE50 === undefined || lastE21 > lastE50)
-      ? "BULL"
-      : lastE9 < lastE21 && (lastE50 === undefined || lastE21 < lastE50)
-        ? "BEAR"
-        : "MIXED";
-
-  const reasons: string[] = [];
-  const categoryScores: { category: Category; score: number }[] = [];
-
-  // --- TREND ---
-  let trend = 0;
-  if (emaStack === "BULL") { trend += 45; reasons.push("EMA stack bullish (9>21>50)"); }
-  else if (emaStack === "BEAR") { trend -= 45; reasons.push("EMA stack bearish (9<21<50)"); }
-  else reasons.push("EMA stack mixed");
-  if (lastE50 !== undefined) {
-    if (lastClose > lastE50) { trend += 20; reasons.push("Price above EMA50"); }
-    else { trend -= 20; reasons.push("Price below EMA50"); }
-  }
-  const slope = e21.length >= 6 ? ((lastE21 - e21[e21.length - 6]) / lastE21) * 100 : 0;
-  trend += Math.max(-20, Math.min(20, slope * 40));
-  if (Math.abs(slope) > 0.1) reasons.push(`EMA21 slope ${slope >= 0 ? "+" : ""}${slope.toFixed(2)}%`);
-  categoryScores.push({ category: "TREND", score: Math.max(-100, Math.min(100, trend)) });
-
-  // --- MOMENTUM ---
-  let momentum = 0;
-  if (r >= 55 && r <= 72) { momentum += 35; reasons.push(`RSI ${r.toFixed(0)} bullish momentum`); }
-  else if (r <= 45 && r >= 28) { momentum -= 35; reasons.push(`RSI ${r.toFixed(0)} bearish momentum`); }
-  else if (r > 72) { momentum -= 10; reasons.push(`RSI ${r.toFixed(0)} overbought — caution`); }
-  else if (r < 28) { momentum += 10; reasons.push(`RSI ${r.toFixed(0)} oversold — bounce watch`); }
-  const volSlope = volumes.slice(-6).reduce((x, y) => x + y, 0) / 6 / Math.max(1, volumes.slice(-30).reduce((x, y) => x + y, 0) / 30);
-  if (m > 0) { momentum += 35; reasons.push("MACD histogram positive"); }
-  else { momentum -= 35; reasons.push("MACD histogram negative"); }
-  if (volSlope > 1.2) { momentum += 20; reasons.push("Volume expanding"); }
-  else if (volSlope < 0.7) { momentum -= 10; reasons.push("Volume contracting"); }
-  const c3 = closes.length >= 4 ? ((lastClose - closes[closes.length - 4]) / closes[closes.length - 4]) * 100 : 0;
-  momentum += Math.max(-10, Math.min(10, c3 * 5));
-  categoryScores.push({ category: "MOMENTUM", score: Math.max(-100, Math.min(100, momentum)) });
-
-  // --- VOLATILITY (regime filter — penalizes extreme chop or extreme vol) ---
-  let volatility = 0;
-  if (atrPct < 0.3) { volatility -= 30; reasons.push(`ATR ${atrPct.toFixed(2)}% — dead zone`); }
-  else if (atrPct <= 3.5) { volatility += 25; reasons.push(`ATR ${atrPct.toFixed(2)}% — healthy range`); }
-  else if (atrPct <= 8) { volatility += 5; reasons.push(`ATR ${atrPct.toFixed(2)}% — elevated vol`); }
-  else { volatility -= 35; reasons.push(`ATR ${atrPct.toFixed(2)}% — extreme vol, risk off`); }
-  const range24 = highs.slice(-24).length ? Math.max(...highs.slice(-24)) - Math.min(...lows.slice(-24)) : 0;
-  const rangePct = lastClose ? (range24 / lastClose) * 100 : 0;
-  if (rangePct > 0.5 && rangePct < 12) volatility += 10;
-  categoryScores.push({ category: "VOLATILITY", score: Math.max(-100, Math.min(100, volatility)) });
-
-  // --- VOLUME ---
-  let volume = 0;
-  const avgVol = volumes.slice(-30).reduce((x, y) => x + y, 0) / Math.min(30, volumes.length);
-  const lastVol = volumes[volumes.length - 1];
-  const volRatio = avgVol ? lastVol / avgVol : 1;
-  if (volRatio > 1.5) { volume += 30; reasons.push(`Volume ${volRatio.toFixed(1)}x average`); }
-  else if (volRatio > 1.1) { volume += 15; reasons.push(`Volume ${volRatio.toFixed(1)}x average`); }
-  else if (volRatio < 0.5) { volume -= 20; reasons.push(`Volume ${volRatio.toFixed(1)}x average — thin`); }
-  if (ticker.quoteVolume24h > 10_000_000) { volume += 15; reasons.push("24h quote volume > $10M"); }
-  else if (ticker.quoteVolume24h < 1_000_000) { volume -= 25; reasons.push("24h quote volume < $1M — illiquid"); }
-  categoryScores.push({ category: "VOLUME", score: Math.max(-100, Math.min(100, volume)) });
-
-  // --- ADAPTIVE WEIGHTED SCORE ---
-  let wSum = 0;
-  let wTotal = 0;
-  for (const cs of categoryScores) {
-    const w = categoryWeight(input.weights, `${symbol}|${cs.category}`);
-    wSum += cs.score * w;
-    wTotal += w;
-  }
-  const score = wTotal > 0 ? wSum / wTotal : 0;
-
-  const side: ScanResult["side"] = score >= 25 ? "LONG" : score <= -25 ? "SHORT" : "NEUTRAL";
-  const probability = winProbability(input.weights, symbol, Math.abs(score));
-  const gate: ScanResult["gate"] =
-    side === "NEUTRAL" ? "BLOCK" : probability < ML_HARD_BLOCK_PROB ? "BLOCK" : probability < ML_WARN_PROB ? "WARN" : "PASS";
-  if (gate === "BLOCK" && side !== "NEUTRAL") {
-    reasons.push(`ML gate BLOCK: win probability ${probability.toFixed(0)}% below ${ML_HARD_BLOCK_PROB}%`);
-  } else if (gate === "WARN") {
-    reasons.push(`ML gate WARN: win probability ${probability.toFixed(0)}% below ${ML_WARN_PROB}%`);
-  } else if (gate === "PASS") {
-    reasons.push(`ML gate PASS: win probability ${probability.toFixed(0)}%`);
-  }
-
+  const last = pts[pts.length - 1].fundingRate;
   return {
-    side,
-    score: Math.round(score * 10) / 10,
-    price: ticker.price,
-    priceChangePct24h: ticker.changePct24h,
-    rsi: Math.round(r * 10) / 10,
-    macdHist: Math.round(m * 1000) / 1000,
-    atrPct: Math.round(atrPct * 100) / 100,
-    emaStack,
-    probability: Math.round(probability * 10) / 10,
-    gate,
-    reasons,
-    categoryScores: categoryScores.map((c) => ({ category: c.category, score: Math.round(c.score * 10) / 10 })),
+    history: { status: "AVAILABLE", value: pts },
+    latestPct: { status: "AVAILABLE", value: last * 100 },
   };
 }
 
-export async function fetchMarketData(
+function spotPriceFrom(raw: unknown, pick: (o: Record<string, string>) => string | undefined): Deriv<number> {
+  const px = Number(pick((raw ?? {}) as Record<string, string>));
+  if (Number.isFinite(px) && px > 0) return { status: "AVAILABLE", value: px };
+  return UNAVAIL("spot price unavailable for basis") as Deriv<number>;
+}
+
+async function fetchBinanceDerivatives(
   exchange: ExchangeName,
   symbol: string,
   timeframe: Timeframe,
-): Promise<{ klines: Kline[]; ticker: Ticker } | null> {
+  fKlines: KlineWithTaker[] | null,
+): Promise<FuturesDerivatives> {
+  const base = symbol.replace("/", "").toUpperCase();
+  const [fundingRaw, oiRaw, spotRaw] = await Promise.all([
+    cachedFetch(`fd:${exchange}:${symbol}`, () =>
+      fetchJson(`https://fapi.binance.com/fapi/v1/fundingRate?symbol=${base}&limit=100`, exchange),
+    ),
+    cachedFetch(`oi:${exchange}:${symbol}:${timeframe}`, () =>
+      fetchJson(
+        `https://fapi.binance.com/futures/data/openInterestHist?symbol=${base}&period=${TF_AS_IS[timeframe]}&limit=30`,
+        exchange,
+      ),
+    ),
+    cachedFetch(`t:s:${exchange}:${symbol}`, () =>
+      fetchJson(`https://api.binance.com/api/v3/ticker/price?symbol=${base}`, exchange),
+    ),
+  ]);
+
+  let fundingHistory: Deriv<FundingPoint[]> = UNAVAIL("funding endpoint unavailable") as Deriv<FundingPoint[]>;
+  let fundingRatePct: Deriv<number> = UNAVAIL("funding unavailable") as Deriv<number>;
+  if (Array.isArray(fundingRaw)) {
+    const pts = (fundingRaw as Record<string, string>[])
+      .map((r) => ({ time: Number(r.fundingTime), fundingRate: Number(r.fundingRate) }))
+      .filter((p) => Number.isFinite(p.time) && Number.isFinite(p.fundingRate));
+    ({ history: fundingHistory, latestPct: fundingRatePct } = fundingFromPoints(pts));
+  }
+
+  let oiChange: Deriv<number> = UNAVAIL("open interest endpoint unavailable") as Deriv<number>;
+  if (Array.isArray(oiRaw)) {
+    const pts: OIPoint[] = (oiRaw as Record<string, string>[])
+      .map((r) => ({ time: Number(r.timestamp), openInterest: Number(r.sumOpenInterest) }))
+      .filter((p) => Number.isFinite(p.time) && Number.isFinite(p.openInterest));
+    oiChange = oiChangePct(pts, 6); // Binance OI hist is oldest→newest
+  }
+
+  // Taker flow from futures klines (col 9 parsed into takerBuyVolume).
+  const taker: Deriv<number> =
+    fKlines && fKlines.length > 0 && fKlines.every((k) => k.takerBuyVolume !== undefined)
+      ? takerImbalance(
+          fKlines.slice(-30).map((k) => k.takerBuyVolume!),
+          fKlines.slice(-30).map((k) => k.volume - (k.takerBuyVolume ?? 0)),
+          30,
+        )
+      : UNAVAIL("futures candles unavailable for taker flow") as Deriv<number>;
+
+  const spotPrice = spotPriceFrom(spotRaw, (o) => o.price);
+  return { fundingRatePct, fundingHistory, oiChangePct: oiChange, takerImbalance: taker, spotPrice };
+}
+
+async function fetchBybitDerivatives(
+  exchange: ExchangeName,
+  symbol: string,
+  timeframe: Timeframe,
+): Promise<FuturesDerivatives> {
+  const base = symbol.replace("/", "").toUpperCase();
+  const [fundingRaw, oiRaw, spotRaw] = await Promise.all([
+    cachedFetch(`fd:${exchange}:${symbol}`, () =>
+      fetchJson(`https://api.bybit.com/v5/market/funding/history?category=linear&symbol=${base}&limit=100`, exchange),
+    ),
+    cachedFetch(`oi:${exchange}:${symbol}:${timeframe}`, () =>
+      fetchJson(
+        `https://api.bybit.com/v5/market/open-interest?category=linear&symbol=${base}&intervalTime=${BYBIT_OI_INTERVAL[timeframe]}&limit=30`,
+        exchange,
+      ),
+    ),
+    cachedFetch(`t:s:${exchange}:${symbol}`, () =>
+      fetchJson(`https://api.bybit.com/v5/market/tickers?category=spot&symbol=${base}`, exchange),
+    ),
+  ]);
+
+  let fundingHistory: Deriv<FundingPoint[]> = UNAVAIL("funding endpoint unavailable") as Deriv<FundingPoint[]>;
+  let fundingRatePct: Deriv<number> = UNAVAIL("funding unavailable") as Deriv<number>;
+  const list = (fundingRaw as { result?: { list?: Record<string, string>[] } })?.result?.list;
+  if (Array.isArray(list)) {
+    // Bybit returns newest-first; normalize to oldest→newest.
+    const pts = list
+      .map((r) => ({ time: Number(r.fundingRecordTimestamp), fundingRate: Number(r.fundingRate) }))
+      .filter((p) => Number.isFinite(p.time) && Number.isFinite(p.fundingRate))
+      .reverse();
+    ({ history: fundingHistory, latestPct: fundingRatePct } = fundingFromPoints(pts));
+  }
+
+  let oiChange: Deriv<number> = UNAVAIL("open interest endpoint unavailable") as Deriv<number>;
+  const oiList = (oiRaw as { result?: { list?: Record<string, string>[] } })?.result?.list;
+  if (Array.isArray(oiList)) {
+    const pts: OIPoint[] = oiList
+      .map((r) => ({ time: Number(r.timestamp), openInterest: Number(r.openInterest) }))
+      .filter((p) => Number.isFinite(p.time) && Number.isFinite(p.openInterest))
+      .reverse(); // newest-first → oldest→newest for the helper
+    oiChange = oiChangePct(pts, 6);
+  }
+
+  const st = (spotRaw as { result?: { list?: Record<string, string>[] } })?.result?.list?.[0];
+  const spotPrice = spotPriceFrom(st ?? {}, (o) => o.lastPrice);
+  return {
+    fundingRatePct,
+    fundingHistory,
+    oiChangePct: oiChange,
+    takerImbalance: UNAVAIL("Bybit public klines do not include taker volume") as Deriv<number>,
+    spotPrice,
+  };
+}
+
+const OKX_OI_NOTE = "OKX does not expose per-instrument OI history on public endpoints";
+
+async function fetchOkxDerivatives(
+  exchange: ExchangeName,
+  symbol: string,
+): Promise<FuturesDerivatives> {
+  const pair = symbol.replace("/", "-").toUpperCase();
+  const [fundingRaw, spotRaw] = await Promise.all([
+    cachedFetch(`fd:${exchange}:${symbol}`, () =>
+      fetchJson(`https://www.okx.com/api/v5/public/funding-rate-history?instId=${pair}-SWAP&limit=100`, exchange),
+    ),
+    cachedFetch(`t:s:${exchange}:${symbol}`, () =>
+      fetchJson(`https://www.okx.com/api/v5/market/ticker?instId=${pair}`, exchange),
+    ),
+  ]);
+
+  let fundingHistory: Deriv<FundingPoint[]> = UNAVAIL("funding endpoint unavailable") as Deriv<FundingPoint[]>;
+  let fundingRatePct: Deriv<number> = UNAVAIL("funding unavailable") as Deriv<number>;
+  const data = (fundingRaw as { data?: Record<string, string>[] })?.data;
+  if (Array.isArray(data)) {
+    // OKX returns newest-first; normalize to oldest→newest.
+    const pts = data
+      .map((r) => ({ time: Number(r.fundingTime), fundingRate: Number(r.fundingRate) }))
+      .filter((p) => Number.isFinite(p.time) && Number.isFinite(p.fundingRate))
+      .reverse();
+    ({ history: fundingHistory, latestPct: fundingRatePct } = fundingFromPoints(pts));
+  }
+
+  const sd = (spotRaw as { data?: Record<string, string>[] })?.data?.[0];
+  const spotPrice = spotPriceFrom(sd ?? {}, (o) => o.last);
+  return {
+    fundingRatePct,
+    fundingHistory,
+    oiChangePct: UNAVAIL(OKX_OI_NOTE) as Deriv<number>,
+    takerImbalance: UNAVAIL("OKX public candles do not include taker volume") as Deriv<number>,
+    spotPrice,
+  };
+}
+
+// =========================
+// PUBLIC DATA FETCHERS
+// =========================
+export interface SpotData {
+  klines: KlineWithTaker[];
+  ticker: Ticker;
+}
+
+export async function fetchSpotData(
+  exchange: ExchangeName,
+  symbol: string,
+  timeframe: Timeframe,
+): Promise<SpotData | null> {
   const [klines, ticker] = await Promise.all([
-    fetchKlines(exchange, symbol, timeframe),
-    fetchTicker(exchange, symbol),
+    fetchKlines(exchange, symbol, timeframe, "SPOT"),
+    fetchTicker(exchange, symbol, "SPOT"),
   ]);
   if (!klines || !ticker || !Number.isFinite(ticker.price) || ticker.price <= 0) return null;
   return { klines, ticker };
+}
+
+export interface FuturesData {
+  klines: KlineWithTaker[];
+  ticker: Ticker;
+  derivatives: FuturesDerivatives;
+}
+
+export async function fetchFuturesData(
+  exchange: ExchangeName,
+  symbol: string,
+  timeframe: Timeframe,
+): Promise<FuturesData | null> {
+  if (!supportsFutures(exchange)) return null;
+  const [klines, ticker] = await Promise.all([
+    fetchKlines(exchange, symbol, timeframe, "FUTURES"),
+    fetchTicker(exchange, symbol, "FUTURES"),
+  ]);
+  if (!klines || !ticker || !Number.isFinite(ticker.price) || ticker.price <= 0) return null;
+
+  let derivatives: FuturesDerivatives;
+  if (exchange === "binance") {
+    derivatives = await fetchBinanceDerivatives(exchange, symbol, timeframe, klines);
+  } else if (exchange === "bybit") {
+    derivatives = await fetchBybitDerivatives(exchange, symbol, timeframe);
+  } else {
+    derivatives = await fetchOkxDerivatives(exchange, symbol);
+  }
+  return { klines, ticker, derivatives };
 }

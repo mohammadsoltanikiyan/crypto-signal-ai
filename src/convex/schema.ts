@@ -45,18 +45,30 @@ const schema = defineSchema(
       symbol: v.string(), // e.g. "BTC/USDT" (public symbol, no API keys needed)
       exchange: v.string(), // "binance" | "mexc" | "bybit" | "kucoin" | "okx"
       timeframe: v.string(), // "15m" | "1h" | "4h" | "1d"
+      marketType: v.optional(
+        v.union(v.literal("SPOT"), v.literal("FUTURES")),
+      ), // pre-Phase-2 rows are SPOT by convention (handled in code)
       createdAt: v.number(),
     })
       .index("by_user", ["userId"])
       .index("by_user_symbol", ["userId", "symbol"]),
 
     // Result of one engine scan for a watchlist symbol.
+    // marketType/strategyVersion/weightVersion are optional for backward
+    // compatibility with pre-Phase-2 rows (v1 signals, strategy v1.x).
     signals: defineTable({
       userId: v.id("users"),
       symbol: v.string(),
       exchange: v.string(),
       timeframe: v.string(),
-      side: v.union(v.literal("LONG"), v.literal("SHORT"), v.literal("NEUTRAL")),
+      marketType: v.optional(v.union(v.literal("SPOT"), v.literal("FUTURES"))),
+      side: v.union(
+        v.literal("LONG"),
+        v.literal("SHORT"),
+        v.literal("NEUTRAL"),
+        v.literal("HOLD"),
+        v.literal("EXIT"),
+      ),
       score: v.number(),
       price: v.number(),
       priceChangePct24h: v.number(),
@@ -64,7 +76,7 @@ const schema = defineSchema(
       macdHist: v.number(),
       atrPct: v.number(),
       emaStack: v.union(v.literal("BULL"), v.literal("BEAR"), v.literal("MIXED")),
-      probability: v.number(), // ML win-probability gate, 0-100
+      probability: v.number(), // heuristic win-probability gate, 0-100 (NOT an ML prob)
       gate: v.union(
         v.literal("PASS"),
         v.literal("WARN"),
@@ -74,6 +86,10 @@ const schema = defineSchema(
       categoryScores: v.array(
         v.object({ category: v.string(), score: v.number() }),
       ),
+      strategyVersion: v.optional(v.string()),
+      weightVersion: v.optional(v.string()),
+      unavailable: v.optional(v.array(v.string())), // futures metrics excluded, with reasons
+      basisPct: v.optional(v.number()),
       feedback: v.optional(
         v.union(v.literal("win"), v.literal("loss")),
       ), // win/loss feedback feeding adaptive weights
@@ -89,7 +105,8 @@ const schema = defineSchema(
       userId: v.id("users"),
       symbol: v.string(),
       exchange: v.string(),
-      category: v.string(), // TREND | MOMENTUM | VOLATILITY | VOLUME
+      marketType: v.optional(v.union(v.literal("SPOT"), v.literal("FUTURES"))), // pre-Phase-2 rows = SPOT
+      category: v.string(), // market-specific category set (see src/engine/weightConfig.ts)
       wins: v.number(),
       losses: v.number(),
     }).index("by_user_symbol", ["userId", "symbol", "exchange", "category"]),
@@ -100,6 +117,7 @@ const schema = defineSchema(
       symbol: v.string(),
       exchange: v.string(),
       timeframe: v.string(),
+      marketType: v.optional(v.union(v.literal("SPOT"), v.literal("FUTURES"))), // pre-Phase-2 rows = SPOT
       summary: v.string(), // markdown-ish narrative from the LLM
       model: v.string(),
       createdAt: v.number(),

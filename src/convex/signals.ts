@@ -18,16 +18,28 @@ import {
   TIMEFRAMES,
   ML_HARD_BLOCK_PROB,
   ML_WARN_PROB,
-  fetchMarketData,
-  runScan,
+  fetchSpotData,
+  fetchFuturesData,
+  supportsFutures,
   type ExchangeName,
   type Timeframe,
-  type AdaptiveWeights,
-  type ScanResult,
 } from "./exchanges";
+import { runSpotScan, type SpotEngineResult } from "../engine/spotEngine";
+import { runFuturesScan, type FuturesEngineResult } from "../engine/futuresEngine";
+import type { AdaptiveWeights } from "../engine/adaptive";
+import type { Category } from "../engine/weightConfig";
+import { rsi, macd, ema } from "../engine/indicators";
 
 const exchangeArg = v.union(...EXCHANGES.map((e) => v.literal(e)));
 const timeframeArg = v.union(...TIMEFRAMES.map((t) => v.literal(t)));
+const marketTypeArg = v.union(v.literal("SPOT"), v.literal("FUTURES"));
+const sideArg = v.union(
+  v.literal("LONG"),
+  v.literal("SHORT"),
+  v.literal("NEUTRAL"),
+  v.literal("HOLD"),
+  v.literal("EXIT"),
+);
 
 // =========================
 // WATCHLIST
@@ -45,19 +57,36 @@ export const listWatchlist = query({
 });
 
 export const addWatchlist = mutation({
-  args: { symbol: v.string(), exchange: exchangeArg, timeframe: timeframeArg },
-  handler: async (ctx, { symbol, exchange, timeframe }) => {
+  args: {
+    symbol: v.string(),
+    exchange: exchangeArg,
+    timeframe: timeframeArg,
+    marketType: marketTypeArg,
+  },
+  handler: async (ctx, { symbol, exchange, timeframe, marketType }) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) throw new Error("Not authenticated");
     const clean = symbol.trim().toUpperCase();
     if (!/^[A-Z0-9]{2,20}\/[A-Z0-9]{2,10}$/.test(clean)) {
       throw new Error("Invalid symbol format. Use BASE/QUOTE like BTC/USDT.");
     }
+    if (marketType === "FUTURES" && !supportsFutures(exchange)) {
+      throw new Error(
+        `Futures data is not available on ${exchange} in this build. Supported: binance, bybit, okx.`,
+      );
+    }
     const existing = await ctx.db
       .query("watchlist")
       .withIndex("by_user_symbol", (q) => q.eq("userId", userId).eq("symbol", clean))
       .collect();
-    if (existing.some((w) => w.exchange === exchange && w.timeframe === timeframe)) {
+    if (
+      existing.some(
+        (w) =>
+          w.exchange === exchange &&
+          w.timeframe === timeframe &&
+          (w.marketType ?? "SPOT") === marketType,
+      )
+    ) {
       return existing[0]._id;
     }
     return await ctx.db.insert("watchlist", {
@@ -65,6 +94,7 @@ export const addWatchlist = mutation({
       symbol: clean,
       exchange,
       timeframe,
+      marketType,
       createdAt: Date.now(),
     });
   },
@@ -77,6 +107,7 @@ export const removeWatchlist = mutation({
     if (userId === null) throw new Error("Not authenticated");
     const item = await ctx.db.get(id);
     if (!item || item.userId !== userId) throw new Error("Not found");
+    const itemMarket = item.marketType ?? "SPOT";
     await ctx.db.delete(id);
     // Remove related signals + adaptive weights for a clean slate
     const sigs = await ctx.db
@@ -84,14 +115,22 @@ export const removeWatchlist = mutation({
       .withIndex("by_user_symbol", (q) => q.eq("userId", userId).eq("symbol", item.symbol))
       .collect();
     for (const s of sigs) {
-      if (s.exchange === item.exchange && s.timeframe === item.timeframe) await ctx.db.delete(s._id);
+      if (
+        s.exchange === item.exchange &&
+        s.timeframe === item.timeframe &&
+        (s.marketType ?? "SPOT") === itemMarket
+      ) {
+        await ctx.db.delete(s._id);
+      }
     }
     const weights = await ctx.db
       .query("adaptiveWeights")
       .withIndex("by_user_symbol", (q) => q.eq("userId", userId).eq("symbol", item.symbol))
       .collect();
     for (const w of weights) {
-      if (w.exchange === item.exchange) await ctx.db.delete(w._id);
+      if (w.exchange === item.exchange && (w.marketType ?? "SPOT") === itemMarket) {
+        await ctx.db.delete(w._id);
+      }
     }
   },
 });
@@ -123,8 +162,8 @@ export const listWatchlistInternal = internalQuery({
 });
 
 export const loadWeightsInternal = internalQuery({
-  args: { exchange: v.string() },
-  handler: async (ctx, { exchange }) => {
+  args: { exchange: v.string(), marketType: marketTypeArg },
+  handler: async (ctx, { exchange, marketType }) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return {} as AdaptiveWeights;
     const rows = await ctx.db
@@ -133,7 +172,7 @@ export const loadWeightsInternal = internalQuery({
       .collect();
     const map: AdaptiveWeights = {};
     for (const row of rows) {
-      if (row.exchange === exchange) {
+      if (row.exchange === exchange && (row.marketType ?? "SPOT") === marketType) {
         map[`${row.symbol}|${row.category}`] = { win: row.wins, loss: row.losses };
       }
     }
@@ -146,7 +185,8 @@ export const insertSignalInternal = internalMutation({
     symbol: v.string(),
     exchange: v.string(),
     timeframe: v.string(),
-    side: v.union(v.literal("LONG"), v.literal("SHORT"), v.literal("NEUTRAL")),
+    marketType: marketTypeArg,
+    side: sideArg,
     score: v.number(),
     price: v.number(),
     priceChangePct24h: v.number(),
@@ -158,6 +198,10 @@ export const insertSignalInternal = internalMutation({
     gate: v.union(v.literal("PASS"), v.literal("WARN"), v.literal("BLOCK")),
     reasons: v.array(v.string()),
     categoryScores: v.array(v.object({ category: v.string(), score: v.number() })),
+    strategyVersion: v.string(),
+    weightVersion: v.string(),
+    unavailable: v.optional(v.array(v.string())),
+    basisPct: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -167,8 +211,13 @@ export const insertSignalInternal = internalMutation({
 });
 
 export const latestSignalInternal = internalQuery({
-  args: { symbol: v.string(), exchange: v.string(), timeframe: v.string() },
-  handler: async (ctx, { symbol, exchange, timeframe }) => {
+  args: {
+    symbol: v.string(),
+    exchange: v.string(),
+    timeframe: v.string(),
+    marketType: marketTypeArg,
+  },
+  handler: async (ctx, { symbol, exchange, timeframe, marketType }) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return null;
     const rows = await ctx.db
@@ -176,7 +225,12 @@ export const latestSignalInternal = internalQuery({
       .withIndex("by_user_symbol", (q) => q.eq("userId", userId).eq("symbol", symbol))
       .collect();
     const matching = rows
-      .filter((r) => r.exchange === exchange && r.timeframe === timeframe)
+      .filter(
+        (r) =>
+          r.exchange === exchange &&
+          r.timeframe === timeframe &&
+          (r.marketType ?? "SPOT") === marketType,
+      )
       .sort((a, b) => b.createdAt - a.createdAt);
     return matching[0] ?? null;
   },
@@ -196,57 +250,145 @@ type RunCtx = {
   ) => Promise<FunctionReturnType<Mutation>>;
 };
 
-async function scanOne(
-  ctx: RunCtx,
-  item: { _id: string; symbol: string; exchange: string; timeframe: string },
-): Promise<ScanResult> {
-  const { exchange, symbol, timeframe } = item;
-  const market = await fetchMarketData(exchange as ExchangeName, symbol, timeframe as Timeframe);
-  if (!market) {
-    throw new Error(
-      `No market data for ${symbol} on ${exchange} ${timeframe}. Check that the pair is listed on this exchange.`,
-    );
-  }
-  const weights = await ctx.runQuery(internal.signals.loadWeightsInternal, { exchange });
-  const result = runScan({
-    exchange: exchange as ExchangeName,
-    symbol,
-    timeframe: timeframe as Timeframe,
-    klines: market.klines,
-    ticker: market.ticker,
-    weights,
-  });
-  await ctx.runMutation(internal.signals.insertSignalInternal, {
-    symbol,
-    exchange,
-    timeframe,
+type EngineResult = SpotEngineResult | FuturesEngineResult;
+
+function emaStackOf(closes: number[]): "BULL" | "BEAR" | "MIXED" {
+  const e9 = ema(closes, 9);
+  const e21 = ema(closes, 21);
+  const e50 = closes.length >= 50 ? ema(closes, 50) : [];
+  const e9l = e9[e9.length - 1];
+  const e21l = e21[e21.length - 1];
+  const e50l = e50[e50.length - 1];
+  if (e9l === undefined || e21l === undefined) return "MIXED";
+  return e9l > e21l && (e50l === undefined || e21l > e50l)
+    ? "BULL"
+    : e9l < e21l && (e50l === undefined || e21l < e50l)
+      ? "BEAR"
+      : "MIXED";
+}
+
+function signalInsertFields(
+  item: { symbol: string; exchange: string; timeframe: string; marketType: "SPOT" | "FUTURES" },
+  result: EngineResult,
+  price: number,
+  priceChangePct24h: number,
+  closes: number[],
+) {
+  return {
+    symbol: item.symbol,
+    exchange: item.exchange,
+    timeframe: item.timeframe,
+    marketType: item.marketType,
     side: result.side,
     score: result.score,
-    price: result.price,
-    priceChangePct24h: result.priceChangePct24h,
-    rsi: result.rsi,
-    macdHist: result.macdHist,
+    price,
+    priceChangePct24h,
+    rsi: Math.round(rsi(closes, 14) * 10) / 10,
+    macdHist: Math.round(macd(closes).histogram * 1000) / 1000,
     atrPct: result.atrPct,
-    emaStack: result.emaStack,
+    emaStack: emaStackOf(closes),
     probability: result.probability,
     gate: result.gate,
     reasons: result.reasons,
-    categoryScores: result.categoryScores,
+    categoryScores: result.categories.map((c) => ({ category: c.category, score: c.score })),
+    strategyVersion: result.strategyVersion,
+    weightVersion: result.weightVersion,
+    ...(result.marketType === "FUTURES"
+      ? { unavailable: result.unavailable, basisPct: result.basisPct ?? undefined }
+      : {}),
+  };
+}
+
+async function scanOne(
+  ctx: RunCtx,
+  item: {
+    _id: string;
+    symbol: string;
+    exchange: string;
+    timeframe: string;
+    marketType?: "SPOT" | "FUTURES";
+  },
+): Promise<EngineResult> {
+  const marketType = item.marketType ?? "SPOT"; // pre-Phase-2 rows default to SPOT
+  const exchange = item.exchange as ExchangeName;
+  const timeframe = item.timeframe as Timeframe;
+
+  if (marketType === "FUTURES") {
+    const data = await fetchFuturesData(exchange, item.symbol, timeframe);
+    if (!data) {
+      throw new Error(
+        `No futures market data for ${item.symbol} on ${exchange} ${timeframe}. Futures is supported on binance, bybit, okx only.`,
+      );
+    }
+    const weights = await ctx.runQuery(internal.signals.loadWeightsInternal, {
+      exchange: item.exchange,
+      marketType,
+    });
+    const result = runFuturesScan({
+      symbol: item.symbol,
+      exchange: item.exchange,
+      timeframe: item.timeframe,
+      candles: data.klines,
+      price: data.ticker.price,
+      quoteVolume24h: data.ticker.quoteVolume24h,
+      spotPrice: data.derivatives.spotPrice,
+      derivatives: {
+        fundingRatePct: data.derivatives.fundingRatePct,
+        fundingHistory: data.derivatives.fundingHistory,
+        oiChangePct: data.derivatives.oiChangePct,
+        takerImbalance: data.derivatives.takerImbalance,
+      },
+      weights,
+    });
+    await ctx.runMutation(internal.signals.insertSignalInternal, {
+      ...signalInsertFields(
+        { ...item, marketType },
+        result,
+        data.ticker.price,
+        data.ticker.changePct24h,
+        data.klines.map((k) => k.close),
+      ),
+    });
+    return result;
+  }
+
+  const data = await fetchSpotData(exchange, item.symbol, timeframe);
+  if (!data) {
+    throw new Error(
+      `No market data for ${item.symbol} on ${exchange} ${timeframe}. Check that the pair is listed on this exchange.`,
+    );
+  }
+  const weights = await ctx.runQuery(internal.signals.loadWeightsInternal, {
+    exchange: item.exchange,
+    marketType,
+  });
+  const result = runSpotScan({
+    symbol: item.symbol,
+    exchange: item.exchange,
+    timeframe: item.timeframe,
+    candles: data.klines,
+    price: data.ticker.price,
+    quoteVolume24h: data.ticker.quoteVolume24h,
+    weights,
+  });
+  await ctx.runMutation(internal.signals.insertSignalInternal, {
+    ...signalInsertFields(
+      { ...item, marketType },
+      result,
+      data.ticker.price,
+      data.ticker.changePct24h,
+      data.klines.map((k) => k.close),
+    ),
   });
   return result;
 }
 
 export const runScanAction = action({
   args: { watchlistId: v.id("watchlist") },
-  handler: async (ctx, { watchlistId }): Promise<ScanResult> => {
+  handler: async (ctx, { watchlistId }): Promise<EngineResult> => {
     const item = await ctx.runQuery(internal.signals.getWatchlistItemInternal, { id: watchlistId });
     if (!item) throw new Error("Watchlist item not found");
-    return await scanOne(ctx, {
-      _id: item._id,
-      symbol: item.symbol,
-      exchange: item.exchange,
-      timeframe: item.timeframe,
-    });
+    return await scanOne(ctx, item);
   },
 });
 
@@ -254,19 +396,42 @@ export const scanAllAction = action({
   args: {},
   handler: async (
     ctx,
-  ): Promise<{ symbol: string; exchange: string; timeframe: string; ok: boolean; error?: string }[]> => {
+  ): Promise<
+    {
+      symbol: string;
+      exchange: string;
+      timeframe: string;
+      marketType: "SPOT" | "FUTURES";
+      ok: boolean;
+      error?: string;
+    }[]
+  > => {
     const items = await ctx.runQuery(internal.signals.listWatchlistInternal, {});
-    const results: { symbol: string; exchange: string; timeframe: string; ok: boolean; error?: string }[] = [];
+    const results: {
+      symbol: string;
+      exchange: string;
+      timeframe: string;
+      marketType: "SPOT" | "FUTURES";
+      ok: boolean;
+      error?: string;
+    }[] = [];
     // Sequential to respect per-exchange rate limits
     for (const item of items) {
       try {
         await scanOne(ctx, item);
-        results.push({ symbol: item.symbol, exchange: item.exchange, timeframe: item.timeframe, ok: true });
+        results.push({
+          symbol: item.symbol,
+          exchange: item.exchange,
+          timeframe: item.timeframe,
+          marketType: item.marketType ?? "SPOT",
+          ok: true,
+        });
       } catch (e) {
         results.push({
           symbol: item.symbol,
           exchange: item.exchange,
           timeframe: item.timeframe,
+          marketType: item.marketType ?? "SPOT",
           ok: false,
           error: e instanceof Error ? e.message : String(e),
         });
@@ -303,27 +468,37 @@ export const giveFeedback = mutation({
     if (userId === null) throw new Error("Not authenticated");
     const signal = await ctx.db.get(signalId);
     if (!signal || signal.userId !== userId) throw new Error("Not found");
-    if (signal.side === "NEUTRAL") throw new Error("Neutral signals cannot get feedback");
+    if (signal.side === "NEUTRAL" || signal.side === "HOLD") {
+      throw new Error("Non-directional signals cannot get feedback");
+    }
     if (signal.feedback) return;
 
     await ctx.db.patch(signalId, { feedback: outcome });
+    const marketType = signal.marketType ?? "SPOT";
 
-    // Positive category scores on a WIN (or negative on a LOSS) reinforce that category.
+    // Positive category scores on a WIN (or negative on a LOSS) reinforce that
+    // category — within the signal's own market type only (spec §22: no
+    // cross-market feedback contamination).
     for (const cs of signal.categoryScores) {
       if (cs.score === 0) continue;
-      const positive = (outcome === "win") === cs.score > 0;
+      const positive = outcome === "win" ? cs.score > 0 : cs.score < 0;
       const existing = await ctx.db
         .query("adaptiveWeights")
         .withIndex("by_user_symbol", (q) =>
-          q.eq("userId", userId).eq("symbol", signal.symbol).eq("exchange", signal.exchange).eq("category", cs.category),
+          q
+            .eq("userId", userId)
+            .eq("symbol", signal.symbol)
+            .eq("exchange", signal.exchange)
+            .eq("category", cs.category),
         )
         .collect();
-      let row = existing[0];
+      let row = existing.find((r) => (r.marketType ?? "SPOT") === marketType);
       if (!row) {
         const id = await ctx.db.insert("adaptiveWeights", {
           userId,
           symbol: signal.symbol,
           exchange: signal.exchange,
+          marketType,
           category: cs.category,
           wins: 0,
           losses: 0,
@@ -356,20 +531,41 @@ export const getAdaptiveStats = query({
 // GROQ AI NARRATIVE
 // =========================
 export const saveAnalysisInternal = internalMutation({
-  args: { symbol: v.string(), exchange: v.string(), timeframe: v.string(), summary: v.string(), model: v.string() },
-  handler: async (ctx, { symbol, exchange, timeframe, summary, model }) => {
+  args: {
+    symbol: v.string(),
+    exchange: v.string(),
+    timeframe: v.string(),
+    marketType: marketTypeArg,
+    summary: v.string(),
+    model: v.string(),
+  },
+  handler: async (ctx, { symbol, exchange, timeframe, marketType, summary, model }) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) throw new Error("Not authenticated");
     const existing = await ctx.db
       .query("aiAnalyses")
       .withIndex("by_user_symbol", (q) => q.eq("userId", userId).eq("symbol", symbol))
       .collect();
-    const match = existing.find((a) => a.exchange === exchange && a.timeframe === timeframe);
+    const match = existing.find(
+      (a) =>
+        a.exchange === exchange &&
+        a.timeframe === timeframe &&
+        (a.marketType ?? "SPOT") === marketType,
+    );
     if (match) {
       await ctx.db.patch(match._id, { summary, model, createdAt: Date.now() });
       return match._id;
     }
-    return await ctx.db.insert("aiAnalyses", { userId, symbol, exchange, timeframe, summary, model, createdAt: Date.now() });
+    return await ctx.db.insert("aiAnalyses", {
+      userId,
+      symbol,
+      exchange,
+      timeframe,
+      marketType,
+      summary,
+      model,
+      createdAt: Date.now(),
+    });
   },
 });
 
@@ -387,8 +583,13 @@ export const listAnalyses = query({
 });
 
 export const getAnalysis = query({
-  args: { symbol: v.string(), exchange: v.string(), timeframe: v.string() },
-  handler: async (ctx, { symbol, exchange, timeframe }) => {
+  args: {
+    symbol: v.string(),
+    exchange: v.string(),
+    timeframe: v.string(),
+    marketType: marketTypeArg,
+  },
+  handler: async (ctx, { symbol, exchange, timeframe, marketType }) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return null;
     const rows = await ctx.db
@@ -396,29 +597,47 @@ export const getAnalysis = query({
       .withIndex("by_user_symbol", (q) => q.eq("userId", userId).eq("symbol", symbol))
       .collect();
     const match = rows
-      .filter((a) => a.exchange === exchange && a.timeframe === timeframe)
+      .filter(
+        (a) =>
+          a.exchange === exchange &&
+          a.timeframe === timeframe &&
+          (a.marketType ?? "SPOT") === marketType,
+      )
       .sort((a, b) => b.createdAt - a.createdAt);
     return match[0] ?? null;
   },
 });
 
 export const analyzeWithAI = action({
-  args: { symbol: v.string(), exchange: exchangeArg, timeframe: timeframeArg },
-  handler: async (ctx, { symbol, exchange, timeframe }) => {
+  args: {
+    symbol: v.string(),
+    exchange: exchangeArg,
+    timeframe: timeframeArg,
+    marketType: marketTypeArg,
+  },
+  handler: async (ctx, { symbol, exchange, timeframe, marketType }) => {
     // Explicit auth gate — never burn LLM quota for unauthenticated callers.
     const userId = await getAuthUserId(ctx);
     if (userId === null) throw new Error("Not authenticated");
-    const signal = await ctx.runQuery(internal.signals.latestSignalInternal, { symbol, exchange, timeframe });
+    const signal = await ctx.runQuery(internal.signals.latestSignalInternal, {
+      symbol,
+      exchange,
+      timeframe,
+      marketType,
+    });
     if (!signal) {
       throw new Error(`Scan ${symbol} first, then run the AI analysis.`);
     }
 
     const context = [
-      `Symbol: ${symbol} (${exchange}, ${timeframe})`,
+      `Symbol: ${symbol} (${exchange}, ${marketType}, ${timeframe})`,
       `Side: ${signal.side} | Score: ${signal.score} | Gate: ${signal.gate} | Win probability: ${signal.probability}%`,
       `Price: ${signal.price} | 24h change: ${signal.priceChangePct24h}%`,
       `RSI: ${signal.rsi} | MACD hist: ${signal.macdHist} | ATR: ${signal.atrPct}% | EMA stack: ${signal.emaStack}`,
       `Category scores: ${signal.categoryScores.map((c) => `${c.category} ${c.score}`).join(", ")}`,
+      ...(signal.marketType === "FUTURES" && signal.unavailable?.length
+        ? [`Derivatives data excluded: ${signal.unavailable.join("; ")}`]
+        : []),
       `Reasons: ${signal.reasons.join("; ")}`,
     ].join("\n");
 
@@ -440,7 +659,7 @@ export const analyzeWithAI = action({
             {
               role: "system",
               content:
-                "You are a crypto trading signal analyst. Given a quantitative scan of a market, write a concise trading-desk note (max 180 words). Structure: verdict line, then 3-5 bullet points covering trend, momentum, volatility/volume risk, and the ML gate. Use plain text with dashes for bullets. Be direct and quantitative; no disclaimers.",
+                "You are a crypto trading signal analyst. Given a quantitative scan of a market, write a concise trading-desk note (max 180 words). Structure: verdict line, then 3-5 bullet points covering trend, momentum, volatility/volume risk, the ML gate, and (for futures) derivatives positioning. Use plain text with dashes for bullets. Be direct and quantitative; no disclaimers.",
             },
             { role: "user", content: context },
           ],
@@ -459,18 +678,28 @@ export const analyzeWithAI = action({
       // Rule-based fallback so the feature works without a key
       const lines: string[] = [];
       lines.push(
-        `${signal.side} bias on ${symbol} ${timeframe} — score ${signal.score}, gate ${signal.gate} at ${signal.probability}% win probability.`,
+        `${signal.side} bias on ${symbol} ${marketType} ${timeframe} — score ${signal.score}, gate ${signal.gate} at ${signal.probability}% win probability.`,
       );
-      lines.push(`- Trend: EMA stack ${signal.emaStack}${signal.categoryScores.find((c) => c.category === "TREND") ? ` (score ${signal.categoryScores.find((c) => c.category === "TREND")!.score})` : ""}.`);
+      const trend = signal.categoryScores.find((c) => c.category === "TREND");
+      if (trend) lines.push(`- Trend: EMA stack ${signal.emaStack} (score ${trend.score}).`);
       const mom = signal.categoryScores.find((c) => c.category === "MOMENTUM");
       if (mom) lines.push(`- Momentum: RSI ${signal.rsi}, MACD hist ${signal.macdHist} (score ${mom.score}).`);
       lines.push(`- Volatility: ATR ${signal.atrPct}% of price; 24h move ${signal.priceChangePct24h}%.`);
+      if (signal.marketType === "FUTURES") {
+        const fund = signal.categoryScores.find((c) => c.category === "FUNDING");
+        const oi = signal.categoryScores.find((c) => c.category === "OPEN_INTEREST");
+        if (fund) lines.push(`- Funding: score ${fund.score}.`);
+        if (oi) lines.push(`- Open interest: score ${oi.score}.`);
+        if (signal.unavailable?.length) {
+          lines.push(`- Data excluded: ${signal.unavailable.join("; ")}.`);
+        }
+      }
       lines.push(
         signal.gate === "PASS"
-          ? `- ML gate passed — setup meets the ${ML_WARN_PROB}% confidence threshold.`
+          ? `- Gate passed — setup meets the ${ML_WARN_PROB}% confidence threshold.`
           : signal.gate === "WARN"
-            ? `- ML gate warning — confidence below ${ML_WARN_PROB}%; reduce size or wait.`
-            : `- ML gate blocked — confidence under ${ML_HARD_BLOCK_PROB}%; stand aside.`,
+            ? `- Gate warning — confidence below ${ML_WARN_PROB}%; reduce size or wait.`
+            : `- Gate blocked — confidence under ${ML_HARD_BLOCK_PROB}%; stand aside.`,
       );
       summary = lines.join("\n");
       usedModel = "rule-based";
@@ -480,6 +709,7 @@ export const analyzeWithAI = action({
       symbol,
       exchange,
       timeframe,
+      marketType,
       summary,
       model: usedModel,
     });

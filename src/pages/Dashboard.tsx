@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { EXCHANGES, TIMEFRAMES } from "@/convex/exchanges";
+import { EXCHANGES, TIMEFRAMES, supportsFutures } from "@/convex/exchanges";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -47,7 +47,14 @@ const gateStyles: Record<string, string> = {
 const sideStyles: Record<string, string> = {
   LONG: "border-gate-pass/40 bg-gate-pass/10 text-gate-pass",
   SHORT: "border-gate-block/40 bg-gate-block/10 text-gate-block",
+  EXIT: "border-gate-warn/40 bg-gate-warn/10 text-gate-warn",
+  HOLD: "border-border bg-secondary text-muted-foreground",
   NEUTRAL: "border-border bg-secondary text-muted-foreground",
+};
+
+const marketTypeStyles: Record<string, string> = {
+  SPOT: "border-primary/40 bg-primary/10 text-primary",
+  FUTURES: "border-gate-warn/40 bg-gate-warn/10 text-gate-warn",
 };
 
 function fmtPrice(p: number): string {
@@ -68,19 +75,28 @@ function timeAgo(ts: number): string {
 function AddSymbolForm({ disabled }: { disabled?: boolean }) {
   const add = useMutation(api.signals.addWatchlist);
   const [symbol, setSymbol] = useState("BTC/USDT");
+  const [marketType, setMarketType] = useState<"SPOT" | "FUTURES">("SPOT");
   const [exchange, setExchange] = useState<string>("binance");
   const [timeframe, setTimeframe] = useState<string>("1h");
   const [busy, setBusy] = useState(false);
+
+  const exchangeOptions = EXCHANGES.filter(
+    (x) => marketType === "SPOT" || supportsFutures(x),
+  );
+  const effectiveExchange = exchangeOptions.includes(exchange as (typeof EXCHANGES)[number])
+    ? exchange
+    : exchangeOptions[0];
 
   const submit = async () => {
     setBusy(true);
     try {
       await add({
         symbol,
-        exchange: exchange as (typeof EXCHANGES)[number],
+        exchange: effectiveExchange as (typeof EXCHANGES)[number],
         timeframe: timeframe as (typeof TIMEFRAMES)[number],
+        marketType,
       });
-      toast.success(`${symbol.toUpperCase()} added to watchlist`);
+      toast.success(`${symbol.toUpperCase()} added to ${marketType.toLowerCase()} watchlist`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to add symbol");
     } finally {
@@ -96,12 +112,21 @@ function AddSymbolForm({ disabled }: { disabled?: boolean }) {
         placeholder="BTC/USDT"
         className="font-mono sm:max-w-44"
       />
-      <Select value={exchange} onValueChange={setExchange}>
+      <Select value={marketType} onValueChange={(v) => setMarketType(v as "SPOT" | "FUTURES")}>
+        <SelectTrigger className="font-mono sm:w-32">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="SPOT" className="font-mono">SPOT</SelectItem>
+          <SelectItem value="FUTURES" className="font-mono">FUTURES</SelectItem>
+        </SelectContent>
+      </Select>
+      <Select value={effectiveExchange} onValueChange={setExchange}>
         <SelectTrigger className="font-mono sm:w-36">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {EXCHANGES.map((x) => (
+          {exchangeOptions.map((x) => (
             <SelectItem key={x} value={x} className="font-mono">
               {x}
             </SelectItem>
@@ -166,6 +191,12 @@ function SignalCard({
             </Badge>
             <Badge variant="secondary" className="font-mono text-xs">
               {item.timeframe}
+            </Badge>
+            <Badge
+              variant="outline"
+              className={`font-mono text-xs ${marketTypeStyles[item.marketType ?? "SPOT"]}`}
+            >
+              {item.marketType ?? "SPOT"}
             </Badge>
             {signal && (
               <>
@@ -369,7 +400,7 @@ function AdaptivePanel({ rows }: { rows: AdaptiveRow[] }) {
                   className="flex items-center justify-between gap-3 font-mono text-xs"
                 >
                   <span className="truncate">
-                    {r.symbol} · {r.exchange} ·{" "}
+                    {r.symbol} · {r.exchange} · {(r.marketType ?? "SPOT").toLowerCase()} ·{" "}
                     <span className="text-primary">{r.category}</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
@@ -411,7 +442,7 @@ export default function Dashboard() {
   const signalByKey = useMemo(() => {
     const map = new Map<string, Signal>();
     for (const s of signals ?? []) {
-      const key = `${s.symbol}|${s.exchange}|${s.timeframe}`;
+      const key = `${s.symbol}|${s.exchange}|${s.timeframe}|${s.marketType ?? "SPOT"}`;
       if (!map.has(key)) map.set(key, s); // list is newest-first
     }
     return map;
@@ -420,7 +451,7 @@ export default function Dashboard() {
   const analysisByKey = useMemo(() => {
     const map = new Map<string, Analysis>();
     for (const a of analyses ?? []) {
-      const key = `${a.symbol}|${a.exchange}|${a.timeframe}`;
+      const key = `${a.symbol}|${a.exchange}|${a.timeframe}|${a.marketType ?? "SPOT"}`;
       if (!map.has(key)) map.set(key, a);
     }
     return map;
@@ -470,10 +501,21 @@ export default function Dashboard() {
   };
 
   const analyzePair = useCallback(
-    async (symbol: string, exchange: string, timeframe: string, id: string) => {
+    async (
+      symbol: string,
+      exchange: string,
+      timeframe: string,
+      marketType: string,
+      id: string,
+    ) => {
       setAnalyzingIds((prev) => new Set(prev).add(id));
       try {
-        await analyze({ symbol, exchange, timeframe } as never);
+        await analyze({
+          symbol,
+          exchange: exchange as (typeof EXCHANGES)[number],
+          timeframe: timeframe as (typeof TIMEFRAMES)[number],
+          marketType: marketType as "SPOT" | "FUTURES",
+        });
         toast.success(`AI note generated for ${symbol}`);
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "AI analysis failed");
@@ -594,7 +636,8 @@ export default function Dashboard() {
               </Card>
             )}
             {watchlist?.map((item) => {
-              const key = `${item.symbol}|${item.exchange}|${item.timeframe}`;
+              const itemMarket = item.marketType ?? "SPOT";
+              const key = `${item.symbol}|${item.exchange}|${item.timeframe}|${itemMarket}`;
               return (
                 <SignalCard
                   key={item._id}
@@ -605,7 +648,7 @@ export default function Dashboard() {
                   analyzing={analyzingIds.has(item._id)}
                   onScan={() => void scan(item._id)}
                   onAnalyze={() =>
-                    void analyzePair(item.symbol, item.exchange, item.timeframe, item._id)
+                    void analyzePair(item.symbol, item.exchange, item.timeframe, itemMarket, item._id)
                   }
                   onRemove={() => void remove(item._id)}
                   onFeedback={(o) => signalByKey.get(key) && void grade(signalByKey.get(key)!._id, o)}

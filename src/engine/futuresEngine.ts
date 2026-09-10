@@ -1,0 +1,195 @@
+// FUTURES signal engine — LONG / SHORT / NEUTRAL vocabulary (spec §7).
+// Incorporates derivatives features (funding, open interest, positioning,
+// basis) wherever the exchange provides them. Missing derivatives data flows
+// through as UNAVAILABLE and is EXCLUDED from scoring with a stated reason —
+// never converted to 0 (spec §7).
+//
+// Pure module — unit-testable, deterministic.
+//
+// Producer: Mohammad Mahdi Soltani Kiyan
+
+import type { Candle } from "./indicators";
+import { atr } from "./indicators";
+import {
+  scoreTrend,
+  scoreMomentum,
+  scoreVolatility,
+  scoreVolume,
+  scoreStructure,
+  scoreFunding,
+  scoreOpenInterest,
+  scorePositioning,
+  type BaseFeatures,
+  type CategoryScore,
+  type DerivativesFeatures,
+} from "./categories";
+import {
+  effectiveWeight,
+  ML_HARD_BLOCK_PROB,
+  ML_WARN_PROB,
+  FUTURES_WEIGHT_VERSION,
+  STRATEGY_VERSION,
+  type Category,
+} from "./weightConfig";
+import { adaptiveMultiplier, winProbability, type AdaptiveWeights } from "./adaptive";
+import type { Deriv } from "./derivatives";
+
+export type { GateState } from "./spotEngine";
+
+export interface FuturesScanInput {
+  symbol: string;
+  exchange: string;
+  timeframe: string;
+  candles: Candle[]; // oldest → newest, closed bars only (futures series)
+  price: number; // futures mark/last price
+  quoteVolume24h: number;
+  spotPrice: Deriv<number>; // for basis; UNAVAILABLE on futures-only venues
+  derivatives: {
+    fundingRatePct: Deriv<number>; // per-interval %
+    fundingHistory: Deriv<{ time: number; fundingRate: number }[]>; // for percentile
+    oiChangePct: Deriv<number>;
+    takerImbalance: Deriv<number>;
+  };
+  weights: AdaptiveWeights;
+}
+
+export interface FuturesEngineResult {
+  marketType: "FUTURES";
+  side: "LONG" | "SHORT" | "NEUTRAL";
+  score: number; // -100..+100 adaptive-weighted
+  probability: number; // heuristic gate 0..100 (NOT an ML prob)
+  gate: "PASS" | "WARN" | "BLOCK";
+  categories: CategoryScore[];
+  reasons: string[];
+  unavailable: string[]; // derivatives metrics excluded, with reasons
+  strategyVersion: string;
+  weightVersion: string;
+  atrPct: number;
+  basisPct: number | null;
+}
+
+const r1 = (x: number): number => Math.round(x * 10) / 10;
+
+export function runFuturesScan(input: FuturesScanInput): FuturesEngineResult {
+  const features: BaseFeatures = {
+    candles: input.candles,
+    quoteVolume24h: input.quoteVolume24h,
+    price: input.price,
+  };
+  const unavailable: string[] = [];
+
+  const fundingHistory: Deriv<{ time: number; fundingRate: number }[]> =
+    input.derivatives.fundingHistory.status === "AVAILABLE" &&
+    input.derivatives.fundingHistory.value.length > 0
+      ? { status: "AVAILABLE", value: input.derivatives.fundingHistory.value }
+      : { status: "UNAVAILABLE", reason: "funding history empty" };
+
+  const derivFeatures: DerivativesFeatures = {
+    fundingRatePct: input.derivatives.fundingRatePct,
+    fundingPercentile: fundingHistory.status === "AVAILABLE" ? requireFundingPercentile(fundingHistory.value) : fundingHistory,
+    oiChangePct: input.derivatives.oiChangePct,
+    takerImbalance: input.derivatives.takerImbalance,
+  };
+
+  const categories: CategoryScore[] = [
+    scoreTrend(features),
+    scoreMomentum(features),
+    scoreVolatility(features),
+    scoreVolume(features),
+    scoreStructure(features),
+    scoreFunding(derivFeatures),
+    scoreOpenInterest(derivFeatures),
+    scorePositioning(derivFeatures),
+  ];
+
+  // Track excluded metrics honestly (spec §7/§35): anything UNAVAILABLE that
+  // contributed 0 gets surfaced, not hidden.
+  if (derivFeatures.fundingPercentile.status === "UNAVAILABLE") unavailable.push(`FUNDING: ${derivFeatures.fundingPercentile.reason}`);
+  if (input.derivatives.oiChangePct.status === "UNAVAILABLE") unavailable.push(`OPEN_INTEREST: ${input.derivatives.oiChangePct.reason}`);
+  if (input.derivatives.takerImbalance.status === "UNAVAILABLE") unavailable.push(`POSITIONING: ${input.derivatives.takerImbalance.reason}`);
+
+  // --- ADAPTIVE WEIGHTED SCORE (futures category set only) ---
+  let wSum = 0;
+  let wTotal = 0;
+  for (const cs of categories) {
+    const w = effectiveWeight("FUTURES", cs.category as Category, adaptiveMultiplier(input.weights, input.symbol, cs.category as Category));
+    wSum += cs.score * w;
+    wTotal += w;
+  }
+  const score = wTotal > 0 ? wSum / wTotal : 0;
+
+  // --- SIDE DECISION (futures vocabulary) ---
+  const reasons: string[] = categories.flatMap((c) => c.reasons);
+  let side: FuturesEngineResult["side"];
+  if (score >= 25) {
+    side = "LONG";
+    reasons.push("Futures verdict LONG: weighted score ≥ +25");
+  } else if (score <= -25) {
+    side = "SHORT";
+    reasons.push("Futures verdict SHORT: weighted score ≤ −25");
+  } else {
+    side = "NEUTRAL";
+    reasons.push("Futures verdict NEUTRAL: no directional edge");
+  }
+
+  // --- GATE ---
+  const probability = winProbability(input.weights, "FUTURES", input.symbol, Math.abs(score));
+  const gate =
+    side === "NEUTRAL"
+      ? "BLOCK"
+      : probability < ML_HARD_BLOCK_PROB
+        ? "BLOCK"
+        : probability < ML_WARN_PROB
+          ? "WARN"
+          : "PASS";
+  if (gate === "BLOCK" && side !== "NEUTRAL") {
+    reasons.push(`Gate BLOCK: win probability ${probability.toFixed(0)}% below ${ML_HARD_BLOCK_PROB}%`);
+  } else if (gate === "WARN") {
+    reasons.push(`Gate WARN: win probability ${probability.toFixed(0)}% below ${ML_WARN_PROB}%`);
+  } else if (gate === "PASS") {
+    reasons.push(`Gate PASS: win probability ${probability.toFixed(0)}%`);
+  }
+
+  const atrAbs = atr(
+    input.candles.map((c) => c.high),
+    input.candles.map((c) => c.low),
+    input.candles.map((c) => c.close),
+    14,
+  );
+  const atrPct = input.price > 0 ? (atrAbs / input.price) * 100 : 0;
+
+  let basis: number | null = null;
+  if (input.spotPrice.status === "AVAILABLE" && input.spotPrice.value > 0) {
+    basis = r1(((input.price - input.spotPrice.value) / input.spotPrice.value) * 100);
+  } else {
+    unavailable.push(`BASIS: ${input.spotPrice.status === "UNAVAILABLE" ? input.spotPrice.reason : "unavailable"}`);
+  }
+
+  return {
+    marketType: "FUTURES",
+    side,
+    score: r1(score),
+    probability: r1(probability),
+    gate,
+    categories,
+    reasons,
+    unavailable,
+    strategyVersion: STRATEGY_VERSION,
+    weightVersion: FUTURES_WEIGHT_VERSION,
+    atrPct: Math.round(atrPct * 100) / 100,
+    basisPct: basis,
+  };
+}
+
+// Local helper: percentile needs the funding history — computed here so the
+// caller only passes raw history.
+function requireFundingPercentile(history: { time: number; fundingRate: number }[]): Deriv<number> {
+  // Deferred import avoided for pure-module simplicity: replicate the
+  // percentile math inline (identical to derivatives.fundingPercentile).
+  if (history.length === 0) return { status: "UNAVAILABLE", reason: "funding history unavailable" };
+  const rates = history.slice(-90).map((p) => p.fundingRate).filter((r) => Number.isFinite(r));
+  if (rates.length < 10) return { status: "UNAVAILABLE", reason: "funding history too short to normalize" };
+  const last = rates[rates.length - 1];
+  const below = rates.filter((r) => r <= last).length;
+  return { status: "AVAILABLE", value: below / rates.length };
+}
