@@ -119,6 +119,32 @@ const schema = defineSchema(
       losses: v.number(),
     }).index("by_user_symbol", ["userId", "symbol", "exchange", "category"]),
 
+    // ML model registry (spec §43): every trained model is appended, never
+    // overwritten. Reproducibility: features + labeling + backtest + model
+    // versions, split boundaries, and full metrics are all recorded.
+    mlModels: defineTable({
+      userId: v.id("users"),
+      symbol: v.string(),
+      exchange: v.string(),
+      timeframe: v.string(),
+      marketType: v.union(v.literal("SPOT"), v.literal("FUTURES")),
+      modelVersion: v.string(),
+      algorithm: v.string(),
+      featureVersion: v.string(),
+      labelingVersion: v.string(),
+      datasetReport: v.any(),
+      trainConfig: v.any(),
+      trainRows: v.number(),
+      validationRows: v.number(),
+      purgedRows: v.number(),
+      embargoBars: v.number(),
+      validationFraction: v.number(),
+      threshold: v.number(),
+      metrics: v.any(),
+      classBalance: v.any(),
+      trainedAt: v.number(),
+    }).index("by_user", ["userId"]),
+
     // Groq-generated narrative analysis for a symbol, keyed on the user.
     aiAnalyses: defineTable({
       userId: v.id("users"),
