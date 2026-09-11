@@ -136,6 +136,57 @@ export function predictProbability(model: LogisticModel, x: number[]): number {
   return sigmoid(z);
 }
 
+/** Raw logit for calibration plumbing (applyPlatt consumes this). */
+export function predictLogit(model: LogisticModel, x: number[]): number {
+  const xs = transformRow(model.standardizer, x);
+  let z = model.bias;
+  for (let j = 0; j < xs.length; j++) z += model.weights[j]! * xs[j]!;
+  return z;
+}
+
+/**
+ * Score a decision-time feature vector with a STORED artifact (spec §43):
+ * the registry persists selectedFeatures + standardizer + weights + bias so
+ * the live gate scores with exactly the trained geometry — no retraining, no
+ * re-fitting of any statistic at inference time.
+ */
+export interface StoredModelArtifact {
+  modelVersion: string;
+  featureVersion: string;
+  algorithm: string;
+  selectedFeatures: string[];
+  standardizer: Standardizer;
+  weights: number[];
+  bias: number;
+  /**
+   * Platt calibration map from Phase 7 walk-forward OOF fitting. When status
+   * is APPLIED, live scores pass through sigmoid(A·z + B) so the deployed
+   * probability matches the calibrated validation distribution exactly.
+   */
+  calibration?: { status: string; a: number | null; b: number | null } | null;
+}
+
+export function scoreWithArtifact(
+  artifact: StoredModelArtifact,
+  valuesByName: Record<string, number>,
+): number {
+  // Algorithm string is documentary (single supported family today); feature
+  // binding is positional via selectedFeatures and is strictly validated.
+  const x = artifact.selectedFeatures.map((n) => {
+    const v = valuesByName[n];
+    if (!Number.isFinite(v)) throw new Error(`SCORING_ERROR: feature ${n} missing/non-finite`);
+    return v;
+  });
+  const xs = transformRow(artifact.standardizer, x);
+  let z = artifact.bias;
+  for (let j = 0; j < xs.length; j++) z += artifact.weights[j]! * xs[j]!;
+  const cal = artifact.calibration;
+  if (cal && cal.status === "APPLIED" && cal.a !== null && cal.b !== null) {
+    return sigmoid(cal.a * z + cal.b);
+  }
+  return sigmoid(z);
+}
+
 export const THRESHOLD_GRID = Array.from({ length: 21 }, (_, i) => 0.3 + i * 0.02);
 
 /**

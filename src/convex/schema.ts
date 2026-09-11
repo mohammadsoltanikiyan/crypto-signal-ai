@@ -98,6 +98,7 @@ const schema = defineSchema(
       liquidationDistancePct: v.optional(v.number()), // futures only
       unavailable: v.optional(v.array(v.string())), // futures metrics excluded, with reasons
       basisPct: v.optional(v.number()),
+      mlModelVersion: v.optional(v.string()), // Phase 7: model behind the probability, when ML-gated
       feedback: v.optional(
         v.union(v.literal("win"), v.literal("loss")),
       ), // win/loss feedback feeding adaptive weights
@@ -142,8 +143,21 @@ const schema = defineSchema(
       threshold: v.number(),
       metrics: v.any(),
       classBalance: v.any(),
+      // Phase 7: full reproducibility artifact (spec §43/§44/§48)
+      selectedFeatures: v.optional(v.array(v.string())),
+      standardizer: v.optional(v.any()),
+      modelWeights: v.optional(v.array(v.number())),
+      modelBias: v.optional(v.number()),
+      calibration: v.optional(v.any()), // PlattCalibration or null
+      walkForward: v.optional(v.any()), // WalkForwardOutcome (APPLIED or NOT_JUSTIFIED + reason)
       trainedAt: v.number(),
-    }).index("by_user", ["userId"]),
+    })
+      .index("by_user", ["userId"])
+      // Latest-model lookups: model selection is per (user, symbol, exchange,
+      // timeframe, marketType); .order("desc") on this index returns the
+      // newest first (documents are ordered by insertion within identical
+      // field values, so the newest-trained model comes first).
+      .index("by_scope", ["userId", "symbol", "exchange", "timeframe", "marketType"]),
 
     // Groq-generated narrative analysis for a symbol, keyed on the user.
     aiAnalyses: defineTable({

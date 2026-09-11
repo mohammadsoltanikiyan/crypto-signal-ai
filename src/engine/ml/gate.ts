@@ -1,20 +1,81 @@
-// ML probability gate — Phase 6 (spec §13 "ML/META MODEL → FINAL SIGNAL").
+// ML probability gate — Phase 6/7 (spec §13 "ML/META MODEL → FINAL SIGNAL").
 //
-// The gate scores each candidate signal with the trained logistic model and
-// keeps only signals whose P(net win) ≥ threshold (threshold selected on
-// train data only — see logistic.ts). The comparison harness runs the SAME
-// backtester on kept-only vs all signals so the gate's effect is measured,
-// not asserted.
+// The gate scores each candidate signal with the trained model and keeps only
+// signals whose calibrated P(net win) ≥ threshold (threshold selected on
+// train data only — see logistic.ts).
 //
-// A probability here is a TRAINED MODEL output evaluated on labeled
-// triple-barrier outcomes (spec §14) — unlike the pre-Phase-6 heuristic.
-// Calibration quality is measured by metrics.ts, never assumed.
+// compareGated (Phase 7, spec §41/§19): runs the SAME backtester on the kept
+// signals and on ALL candidate signals so the gate's effect is MEASURED, not
+// asserted. Baselines (buy&hold, EMA cross, RSI, random) run through the same
+// engine via baselines.ts. Never fabricates a comparison.
 //
 // Producer: Mohammad Mahdi Soltani Kiyan
 
 import type { StrategySignal } from "../labeling";
+import type { BacktestConfig, BacktestResult } from "../backtest";
+import { runBacktest } from "../backtest";
 import { FEATURE_NAMES, type FeatureSet } from "../features";
-import { predictProbability, type LogisticModel } from "./logistic";
+import { predictProbability, scoreWithArtifact, type LogisticModel, type StoredModelArtifact } from "./logistic";
+
+export type GateState = "PASS" | "WARN" | "BLOCK";
+
+/**
+ * Live ML probability gate (spec §13: ML/META MODEL → FINAL SIGNAL).
+ *
+ * When a trained model artifact exists for the scope, its probability of a
+ * net win REPLACES the heuristic blend in the gate decision. Thresholds are
+ * the platform's existing env-tunable percentages (ML_WARN_PROB /
+ * ML_HARD_BLOCK_PROB) — originally designed for exactly this input.
+ *
+ * Semantics (mirroring the engines' gate, spec §23 preserved):
+ *  • Non-actionable verdicts (spot HOLD / futures NEUTRAL) are untouched —
+ *    an ML probability describes a directional trade, and those sides are
+ *    already BLOCKed by the engine.
+ *  • A scoring failure degrades gracefully (spec §35): the heuristic result
+ *    stands, the scan is not killed.
+ *  • A risk-engine veto on the entry is UPHELD: the gate can never be raised
+ *    above BLOCK for a vetoed signal, and the veto reason survives.
+ *  • The engine's heuristic gate reasons are replaced by one ML line so the
+ *    signal explains exactly which model produced the probability.
+ */
+export function applyMlGateToResult<
+  R extends { side: string; probability: number; gate: GateState; reasons: string[] },
+>(
+  result: R,
+  artifact: StoredModelArtifact,
+  values: Record<string, number>,
+  opts: { hardBlockPct: number; warnPct: number },
+): R {
+  if (result.side === "HOLD" || result.side === "NEUTRAL") return result;
+
+  let pPct: number;
+  try {
+    pPct = scoreWithArtifact(artifact, values) * 100;
+  } catch {
+    return result; // graceful degradation — heuristic result stands
+  }
+
+  // The risk-veto line is preserved verbatim; everything else about the old
+  // heuristic gate is replaced by the ML gate line.
+  const hadRiskVeto = result.reasons.some((r) => r.startsWith("Gate BLOCK: risk engine veto"));
+  const mlGate: GateState =
+    pPct < opts.hardBlockPct ? "BLOCK" : pPct < opts.warnPct ? "WARN" : "PASS";
+  const gate: GateState = hadRiskVeto ? "BLOCK" : mlGate;
+
+  const reasons = result.reasons.filter(
+    (r) =>
+      !r.startsWith("Gate PASS: win probability") &&
+      !r.startsWith("Gate WARN: win probability") &&
+      !r.startsWith("Gate BLOCK: win probability"),
+  );
+  reasons.push(
+    `Gate ${gate}: ML model probability ${pPct.toFixed(1)}% (model ${artifact.modelVersion})` +
+      (hadRiskVeto ? " — risk veto upheld" : ""),
+  );
+  // mlModelVersion rides on the result so the caller can persist exactly
+  // which model produced the probability (spec §44/§47).
+  return { ...result, probability: Math.round(pPct * 10) / 10, gate, reasons, mlModelVersion: artifact.modelVersion };
+}
 
 export const GATE_VERSION = "gate-1.0.0";
 
@@ -42,12 +103,57 @@ export function gateSignals(
   return out;
 }
 
+export interface GateSideSummary {
+  tradeCount: number;
+  totalReturnPct: number;
+  maxDrawdownPct: number;
+  winRate: number;
+  expectancyPct: number;
+  sharpe: number | null;
+  profitFactor: number | null;
+}
+
 export interface GateComparison {
   gateVersion: string;
   modelVersion: string;
   threshold: number;
   totalCandidates: number;
   keptCandidates: number;
-  ungated: { tradeCount: number; totalReturnPct: number; maxDrawdownPct: number; winRate: number; expectancyPct: number };
-  gated: { tradeCount: number; totalReturnPct: number; maxDrawdownPct: number; winRate: number; expectancyPct: number };
+  ungated: GateSideSummary;
+  gated: GateSideSummary;
+}
+
+function summarize(r: BacktestResult): GateSideSummary {
+  return {
+    tradeCount: r.metrics.tradeCount,
+    totalReturnPct: r.metrics.totalReturnPct,
+    maxDrawdownPct: r.metrics.maxDrawdownPct,
+    winRate: r.metrics.winRate,
+    expectancyPct: r.metrics.expectancyPct,
+    sharpe: r.metrics.sharpe,
+    profitFactor: r.metrics.profitFactor,
+  };
+}
+
+/**
+ * Gated vs ungated through the SAME backtester and config (spec §16/§41).
+ * If the gate keeps nothing, the gated side honestly reports zero trades.
+ */
+export function compareGated(
+  allSignals: ReadonlyArray<StrategySignal>,
+  keptSignals: ReadonlyArray<StrategySignal>,
+  candles: Parameters<typeof runBacktest>[0],
+  cfg: BacktestConfig,
+  modelVersion: string,
+  threshold: number,
+): GateComparison {
+  return {
+    gateVersion: GATE_VERSION,
+    modelVersion,
+    threshold,
+    totalCandidates: allSignals.length,
+    keptCandidates: keptSignals.length,
+    ungated: summarize(runBacktest(candles, allSignals, cfg)),
+    gated: summarize(runBacktest(candles, keptSignals, cfg)),
+  };
 }

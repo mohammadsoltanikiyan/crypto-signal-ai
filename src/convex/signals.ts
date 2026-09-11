@@ -29,8 +29,10 @@ import { runSpotScan, type SpotEngineResult } from "../engine/spotEngine";
 import { runFuturesScan, type FuturesEngineResult } from "../engine/futuresEngine";
 import type { AdaptiveWeights } from "../engine/adaptive";
 import { rsi, macd, ema } from "../engine/indicators";
-import { computeFeatures, type FeatureSet } from "../engine/features";
+import { computeFeatures, FEATURE_NAMES, type FeatureSet } from "../engine/features";
 import { checkCandleQuality, type DataQualityReport } from "../engine/dataQuality";
+import { applyMlGateToResult } from "../engine/ml/gate";
+import type { StoredModelArtifact } from "../engine/ml/logistic";
 
 const exchangeArg = v.union(...EXCHANGES.map((e) => v.literal(e)));
 const timeframeArg = v.union(...TIMEFRAMES.map((t) => v.literal(t)));
@@ -212,6 +214,7 @@ export const insertSignalInternal = internalMutation({
     liquidationDistancePct: v.optional(v.number()),
     unavailable: v.optional(v.array(v.string())),
     basisPct: v.optional(v.number()),
+    mlModelVersion: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -321,6 +324,54 @@ function signalInsertFields(
   };
 }
 
+/**
+ * Phase 7 live ML gate: when the user has trained a model for this exact
+ * scope, its calibrated probability replaces the heuristic blend in the gate
+ * decision (spec §13). Scoring failures degrade gracefully to the heuristic
+ * result — the scan never dies because the model layer did (spec §35).
+ */
+async function applyLiveMlGate(
+  ctx: RunCtx,
+  item: { symbol: string; exchange: string; timeframe: string; marketType: "SPOT" | "FUTURES" },
+  result: EngineResult,
+  features: FeatureSet | undefined,
+): Promise<EngineResult> {
+  if (!features) return result;
+  const model = (await ctx.runQuery(internal.ml.getActiveModelInternal, {
+    symbol: item.symbol,
+    exchange: item.exchange,
+    timeframe: item.timeframe,
+    marketType: item.marketType,
+  })) as {
+    modelVersion: string;
+    algorithm: string;
+    featureVersion: string;
+    selectedFeatures?: string[];
+    standardizer?: { mean: number[]; std: number[] };
+    modelWeights?: number[];
+    modelBias?: number;
+    calibration?: { status: string; a: number | null; b: number | null } | null;
+  } | null;
+  if (!model?.selectedFeatures?.length || !model.standardizer || !model.modelWeights) return result;
+
+  const artifact: StoredModelArtifact = {
+    modelVersion: model.modelVersion,
+    featureVersion: model.featureVersion,
+    algorithm: model.algorithm,
+    selectedFeatures: model.selectedFeatures,
+    standardizer: model.standardizer,
+    weights: model.modelWeights,
+    bias: model.modelBias ?? 0,
+    calibration: model.calibration ?? null,
+  };
+  const values: Record<string, number> = {};
+  for (const name of FEATURE_NAMES) values[name] = features.values[name];
+  return applyMlGateToResult(result, artifact, values, {
+    hardBlockPct: ML_HARD_BLOCK_PROB,
+    warnPct: ML_WARN_PROB,
+  });
+}
+
 async function scanOne(
   ctx: RunCtx,
   item: {
@@ -364,17 +415,19 @@ async function scanOne(
       weights,
       features,
     });
+    const gated = await applyLiveMlGate(ctx, { ...item, marketType }, result, features);
     await ctx.runMutation(internal.signals.insertSignalInternal, {
       ...signalInsertFields(
         { ...item, marketType },
-        result,
+        gated,
         data.ticker.price,
         data.ticker.changePct24h,
         data.klines.map((k) => k.close),
         dq,
       ),
+      ...(gated !== result ? { mlModelVersion: (gated as { mlModelVersion?: string }).mlModelVersion } : {}),
     });
-    return result;
+    return gated;
   }
 
   const data = await fetchSpotData(exchange, item.symbol, timeframe);
@@ -398,16 +451,19 @@ async function scanOne(
     weights,
     features,
   });
-  await ctx.runMutation(internal.signals.insertSignalInternal, {      ...signalInsertFields(
-        { ...item, marketType },
-        result,
-        data.ticker.price,
-        data.ticker.changePct24h,
-        data.klines.map((k) => k.close),
-        dq,
-      ),
-    });
-  return result;
+  const gated = await applyLiveMlGate(ctx, { ...item, marketType }, result, features);
+  await ctx.runMutation(internal.signals.insertSignalInternal, {
+    ...signalInsertFields(
+      { ...item, marketType },
+      gated,
+      data.ticker.price,
+      data.ticker.changePct24h,
+      data.klines.map((k) => k.close),
+      dq,
+    ),
+    ...(gated !== result ? { mlModelVersion: (gated as { mlModelVersion?: string }).mlModelVersion } : {}),
+  });
+  return gated;
 }
 
 /**

@@ -44,8 +44,10 @@ import {
 } from "./metrics";
 import { FEATURE_VERSION } from "../features";
 import type { StrategySignal, TripleBarrierConfig } from "../labeling";
+import { runWalkForward, type WalkForwardResult } from "./walkforward";
+import { fitPlatt, type PlattCalibration } from "./calibration";
 
-export const PIPELINE_VERSION = "pipeline-1.0.0";
+export const PIPELINE_VERSION = "pipeline-1.1.0"; // Phase 7: walk-forward + Platt
 
 export const DEFAULT_LABELING: TripleBarrierConfig = {
   tpPct: 0.03,
@@ -68,7 +70,14 @@ export interface PipelineOptions {
   validationFraction?: number;
   /** Default maxHoldingBars + 1 (a label window can never span the boundary). */
   embargoBars?: number;
+  /** Phase 7: run purged anchored walk-forward on the same dataset when provided. */
+  walkForward?: { nFolds: number; embargoBars?: number };
 }
+
+/** Walk-forward either ran (result included) or honestly reports why not. */
+export type WalkForwardOutcome =
+  | { status: "APPLIED"; result: WalkForwardResult }
+  | { status: "NOT_JUSTIFIED"; reason: string };
 
 export interface OutOfSampleMetrics {
   rocAuc: number | null;
@@ -90,6 +99,10 @@ export interface TrainingArtifacts {
   threshold: ThresholdSelection;
   metrics: OutOfSampleMetrics;
   classBalance: ClassBalance;
+  /** Phase 7: purged walk-forward evaluation (or the documented reason it could not run). */
+  walkForward: WalkForwardOutcome;
+  /** Phase 7: Platt calibration fitted on walk-forward OOF logits (justification-gated). */
+  calibration: PlattCalibration | null;
 }
 
 /** Trailing 24h quote volume ending at bar i (Σ close × volume). */
@@ -212,6 +225,36 @@ export function runTrainingPipeline(
     calibrationBins: calibrationCurve(valY, probs, 10),
   };
 
+  // 7) Phase 7: purged anchored walk-forward over the SAME dataset rows.
+  // Data that cannot support the requested folds yields an honest
+  // NOT_JUSTIFIED outcome — never a degraded or fabricated evaluation.
+  let walkForward: WalkForwardOutcome = {
+    status: "NOT_JUSTIFIED",
+    reason: "NOT_REQUESTED",
+  };
+  let calibration: PlattCalibration | null = null;
+  if (opts.walkForward) {
+    try {
+      const wf = runWalkForward(dataset.rows, dataset.featureNames, {
+        nFolds: opts.walkForward.nFolds,
+        embargoBars: opts.walkForward.embargoBars ?? embargoBars,
+      });
+      walkForward = { status: "APPLIED", result: wf };
+      // Platt on out-of-fold logits: every OOF row was scored by a model that
+      // never trained on it. fitPlatt enforces its own justification gate
+      // (min rows + both classes) and returns NOT_JUSTIFIED otherwise.
+      calibration = fitPlatt(
+        wf.oof.map((o) => o.logit),
+        wf.oof.map((o) => o.y as number),
+      );
+    } catch (e) {
+      walkForward = {
+        status: "NOT_JUSTIFIED",
+        reason: e instanceof Error ? e.message : String(e),
+      };
+    }
+  }
+
   return {
     pipelineVersion: PIPELINE_VERSION,
     candidates,
@@ -222,5 +265,7 @@ export function runTrainingPipeline(
     threshold,
     metrics,
     classBalance: classBalance(valY),
+    walkForward,
+    calibration,
   };
 }

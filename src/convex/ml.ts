@@ -11,11 +11,11 @@
 // Producer: Mohammad Mahdi Soltani Kiyan
 
 import { v } from "convex/values";
-import { action, internalMutation, query } from "./_generated/server";
+import { action, internalMutation, internalQuery, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { fetchKlinesHistory, timeUnitFor } from "./exchanges";
-import { runTrainingPipeline } from "../engine/ml/pipeline";
+import { runTrainingPipeline, DEFAULT_LABELING } from "../engine/ml/pipeline";
 import type { Candle } from "../engine/indicators";
 
 const BAR_MS = {
@@ -99,6 +99,14 @@ export const trainMetaModel = action({
       threshold: artifacts.threshold.threshold,
       metrics: artifacts.metrics,
       classBalance: artifacts.classBalance,
+      // Phase 7: full scoring artifact (spec §43/§48 — scoreWithArtifact
+      // consumes exactly these fields at live-scan time).
+      selectedFeatures: artifacts.selectedFeatures,
+      standardizer: artifacts.model.standardizer,
+      modelWeights: artifacts.model.weights,
+      modelBias: artifacts.model.bias,
+      calibration: artifacts.calibration,
+      walkForward: artifacts.walkForward,
     })) as string;
 
     return {
@@ -141,9 +149,47 @@ export const recordModel = internalMutation({
     threshold: v.number(),
     metrics: v.any(),
     classBalance: v.any(),
+    selectedFeatures: v.optional(v.array(v.string())),
+    standardizer: v.optional(v.any()),
+    modelWeights: v.optional(v.array(v.number())),
+    modelBias: v.optional(v.number()),
+    calibration: v.optional(v.any()),
+    walkForward: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
     return await ctx.db.insert("mlModels", { ...args, trainedAt: Date.now() });
+  },
+});
+
+/**
+ * Newest model for an exact scope (spec §43 — the registry is append-only;
+ * "active" simply means most recent for that scope). User is resolved from
+ * the calling auth context (same pattern as loadWeightsInternal). Null when
+ * unauthenticated or no model exists.
+ */
+export const getActiveModelInternal = internalQuery({
+  args: {
+    symbol: v.string(),
+    exchange: v.string(),
+    timeframe: v.string(),
+    marketType: v.union(v.literal("SPOT"), v.literal("FUTURES")),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return null;
+    const rows = await ctx.db
+      .query("mlModels")
+      .withIndex("by_scope", (q) =>
+        q
+          .eq("userId", userId)
+          .eq("symbol", args.symbol)
+          .eq("exchange", args.exchange)
+          .eq("timeframe", args.timeframe)
+          .eq("marketType", args.marketType),
+      )
+      .order("desc")
+      .take(1);
+    return rows[0] ?? null;
   },
 });
 
