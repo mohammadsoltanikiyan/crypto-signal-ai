@@ -4,7 +4,8 @@
 // Producer: Mohammad Mahdi Soltani Kiyan
 
 import { describe, expect, test } from "bun:test";
-import { checkCandleQuality, TF_MS, type Candle } from "./dataQuality";
+import { checkCandleQuality, TF_MS } from "./dataQuality";
+import type { Candle } from "./indicators";
 
 const HOUR = 3_600_000;
 const NOW = 1_700_000_000_000;
@@ -142,8 +143,8 @@ describe("checkCandleQuality — warnings (degraded but usable)", () => {
   test("partial final candle (>4x prior max range) warns", () => {
     const cs = cleanSeries(60);
     // cleanSeries bars have range ≈ 0.4–0.9 (drift ±0.3 + 0.2 wicks) → the
-    // injected bar needs range > 4 × maxPriorRange; 5.0 clears it comfortably.
-    cs[59] = { time: cs[59].time, open: 100, high: 102.5, low: 100, close: 102, volume: 1000 };
+    // injected bar needs range > 4 × maxPriorRange (≈2.8); 5.0 clears it.
+    cs[59] = { time: cs[59].time, open: 100, high: 105, low: 100, close: 104, volume: 1000 };
     const r = checkCandleQuality(cs, "1h", "ms", NOW);
     expect(r.issues.some((i) => i.code === "PARTIAL_FINAL_CANDLE" && i.severity === "warn")).toBe(true);
     expect(r.ok).toBe(true);

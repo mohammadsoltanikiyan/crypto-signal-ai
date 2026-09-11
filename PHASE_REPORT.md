@@ -322,3 +322,186 @@ regression test.
 ## Gate Status
 
 **PASS**
+
+---
+---
+
+# PHASE REPORT — Phase 3: Indicator & Feature Engine
+*Completed 2026-09-11 · Produced by Mohammad Mahdi Soltani Kiyan*
+
+## Objective
+
+Build the normalized feature library (spec §9/§10/§12), the data-quality gate
+(spec §36), and the feature store/redundancy tooling (spec §47/§10) — with full
+metadata documentation and point-in-time safety — without changing the
+SignalDesk signal vocabulary or existing engine behavior.
+
+## What Changed
+
+1. **Feature engine (`src/engine/features.ts`)** — 19 normalized features across
+   TREND (emaStackSpreadPct, emaSlopePct, ADX(14), DI spread), MOMENTUM (RSI,
+   MACD-hist %, ROC, Stochastic %K), VOLATILITY (ATR%, BB width, BB z-position,
+   realized vol), VOLUME (volume ratio, MFI, OBV flow scaled by traded volume),
+   LIQUIDITY (VWAP distance), STRUCTURE (swing bias, Donchian range position,
+   breakout flag). Every value is price-relative or bounded by construction —
+   no raw absolute values are mixed (spec §12).
+2. **Metadata registry** — each feature documents definition, lookback, purpose,
+   expected direction, normalization method, and leakage risk (spec §10).
+   `FEATURE_VERSION = "features-3.0.0"` bumps with definition changes.
+3. **Data-quality layer (`src/engine/dataQuality.ts`)** — checks invalid values,
+   OHLC invariant violations, out-of-order timestamps, duplicate timestamps,
+   missing candles (gaps), staleness, zero/abnormal volume, partial final
+   candle, and minimum count. Hard failures → the scan pipeline REFUSES to
+   generate a signal; warnings → quality DEGRADED (recorded, not blocking).
+4. **New pure indicators** in `indicators.ts`: Wilder ADX/DI±, Stochastic %K,
+   MFI, Bollinger Bands (position/width).
+5. **Pipeline wiring (`signals.ts`)** — every scan now vets data through the DQ
+   gate before scoring, computes the shared feature vector, and persists
+   `featureVersion` + `dataQuality` (JSON) on the signal (spec §44).
+6. **Kline timestamp units** — `timeUnitFor(exchange)` (KuCoin = seconds, all
+   others = ms) so staleness/gap math is unit-correct per venue.
+7. **Redundancy tooling** — Pearson correlation + `redundancyReport` to audit
+   feature pairs |r| > threshold on collected samples (spec §10).
+8. **Schema** — `signals.featureVersion` and `signals.dataQuality` (optional,
+   backward-compatible; no migration needed, no data touched).
+
+## Files Changed
+
+- `src/convex/signals.ts` — DQ gate + feature vector in `scanOne`/`vetData`
+- `src/convex/exchanges.ts` — `timeUnitFor`
+- `src/convex/schema.ts` — 2 optional signal fields
+- `src/engine/indicators.ts` — ADX/DI, Stoch %K, MFI, Bollinger
+- `src/engine/spotEngine.ts` / `futuresEngine.ts` — `featureVersion` recorded
+
+## Files Added
+
+- `src/engine/features.ts` — feature engine + registry + redundancy analysis
+- `src/engine/dataQuality.ts` — DQ layer
+- `src/engine/features.test.ts` — 22 feature-engine tests
+- `src/engine/dataQuality.test.ts` — 17 DQ tests
+
+## Files Removed
+
+- none
+
+## Architecture Changes
+
+- Live signal generation and future ML training now share ONE feature
+  definition (`computeFeatures`) — the feature-store requirement (spec §47).
+- The engine input contract gained `features?: FeatureSet`; engines remain
+  backward-compatible when it is omitted (fallback label `features-2.x`).
+
+## Bugs Found
+
+- **DQ-1 (self-introduced, caught in review)** — after refactoring the gap
+  check, a local `let maxGap` shadowed the outer variable, which would have
+  made the report's `maxGap` field always 0. Caught by reading the final file
+  state before the gate; removed the inner declaration.
+- **DQ-2** — lint caught an unused `run` accumulator left from the same
+  refactor (same root cause as DQ-1).
+
+## Bugs Fixed
+
+DQ-1, DQ-2 (above). Five test-construction errors were also diagnosed and
+fixed on the TEST side (engine math verified correct each time):
+wrong-module import of `Candle`; DQ partial-candle fixture below its own
+threshold; a "midpoint" fixture that wasn't the midpoint; asserting a positive
+MACD histogram on a linear ramp (constant MACD line → hist ≈ 0 — a convex
+`accelerating()` fixture now covers it); and a conceptually impossible
+"divergent future" leakage test (replaced by an exact hand-computed
+`rangePosPct` trailing-window pin).
+
+## Tests Run
+
+| Suite | Command | Result |
+|---|---|---|
+| All engine suites | `bun test src/engine/` | ✅ 102 pass / 0 fail (was 63) |
+| Typecheck | `bun tsc -b --noEmit` | ✅ 0 errors |
+| Lint | `bun eslint .` | ✅ 0 errors (10 advisory warnings, unchanged) |
+| Convex deploy | `bun convex dev --once` | ✅ functions ready |
+
+## Test Results
+
+Key hand-computed expectations (not implementation snapshots): flat market →
+RSI/MFI/Stoch exactly 50, flows exactly 0; strictly-rising market → OBV flow
+exactly +1, ADX > 40 with DI+ > DI−; `rangePosPct` pinned to the hand-computed
+prior-20-bar window (guards window off-by-ones); breakout fixture → flag 1,
+minus the breakout bar → flag 0; staleness exactly 5 bars on an injected 5h
+shift; KuCoin seconds-series staleness identical to an ms-series.
+
+## Quantitative Validation
+
+- **Point-in-time safety**: `computeFeatures` is endpoint-based; verified via
+  exact-window pins (rangePosPct, breakoutFlag) and the confirmed-swings-only
+  swing rule from Phase 1. No feature reads any bar after the last input bar.
+- **Leakage risk**: every registry entry documents its leakage risk; all are
+  "none" by construction (trailing windows, prior-window exclusions).
+- **Redundancy**: `redundancyReport` exists and is tested; the actual |r| audit
+  requires accumulated live samples and is deferred (noted below).
+- The engines' SCORING behavior is unchanged this phase — Phase 4 will consume
+  the feature vector in scoring with regression tests against current outputs.
+
+## Performance Changes
+
+- DQ check + 19-feature computation add O(n) work per scan (n = 150 candles) —
+  negligible vs network latency; indicators are computed once per scan, not
+  per category.
+
+## Security Findings
+
+- No new findings. The DQ gate adds input validation of external data before
+  it reaches scoring (defense-in-depth, spec §36).
+
+## Known Limitations
+
+- Redundancy |r| audit not yet run on live data (needs a sample accumulator;
+  planned with the Phase 5 dataset builder).
+- Partial-final-candle and abnormal-volume checks are conservative heuristics
+  (documented in code) to avoid false positives on genuinely volatile bars.
+- `weightConfig` weights remain the Phase 2 values — empirical validation
+  still requires the Phase 5 backtester (unchanged limitation).
+- The probability gate remains a labeled heuristic, NOT an ML probability
+  (unchanged from Phase 2; real ML is Phase 6).
+
+## Remaining Risks
+
+- DQ `TF_MS` covers app timeframes (15m/1h/4h/1d); an unknown timeframe
+  degrades to a warn (gap/staleness skipped) rather than failing — deliberate,
+  tested.
+- `schemaValidation: false` remains (S3, deferred to the schema phase).
+
+## Decisions Made
+
+1. Feature vector computed once per scan in the pipeline and passed INTO the
+   engines via an optional field — rather than engines calling
+   `computeFeatures` internally — so one computation serves scoring, the
+   persisted audit, and future ML dataset building.
+2. DQ hard-fails (throws) rather than degrading scores — a signal built on
+   invalid candles is worse than no signal (spec §36 language followed
+   literally).
+3. New indicators live in the pure library and enter the registry but do NOT
+   yet change category scoring — Phase 4 owns that transition with regression
+   tests (Rule 11: no silent behavior change).
+
+## Why These Decisions Were Made
+
+- A single shared feature path is the only way to guarantee live/ML parity and
+  reproducibility (spec §48).
+- Hard DQ failure is fail-safe; warn-and-continue risks silently scoring
+  garbage.
+- Registry documentation in code (not docs-only) means the metadata cannot
+  drift from the implementation — a test enforces completeness.
+
+## Acceptance Criteria
+
+- [x] Normalized feature library with per-feature metadata (spec §9/§12)
+- [x] Data-quality gate wired BEFORE scoring; hard failures block signals (§36)
+- [x] Feature version recorded on every signal (§44/§47)
+- [x] Redundancy/correlation tooling (§10)
+- [x] Point-in-time-safe computations (leakage tests)
+- [x] 102/102 tests; typecheck 0; lint 0; Convex deploy clean
+- [x] Existing signal behavior unchanged (Rule 11)
+
+## Gate Status
+
+**PASS**

@@ -83,7 +83,7 @@ describe("feature metadata registry integrity (spec §9/§10)", () => {
       expect(f.definition.length).toBeGreaterThan(5);
       expect(f.purpose.length).toBeGreaterThan(5);
       expect(f.normalization.length).toBeGreaterThan(3);
-      expect(f.lookback).toBeGreaterThan(0);
+      expect(f.lookback > 0).toBe(true);
       expect(["bullish", "bearish", "magnitude", "neutral"]).toContain(f.expectedDirection);
       expect(["SPOT", "FUTURES"].some((m) => f.marketTypes.includes(m as "SPOT" | "FUTURES"))).toBe(true);
     }
@@ -126,12 +126,17 @@ describe("normalization (spec §12) — hand-computed values", () => {
     const v = fs.values;
     expect(v.emaStackSpreadPct).toBeGreaterThan(0);
     expect(v.emaSlopePct).toBeGreaterThan(0);
-    expect(v.macdHistPct).toBeGreaterThan(0);
+    // macdHistPct is deliberately NOT asserted positive here: a LINEAR ramp
+    // has a constant MACD line → histogram ≈ 0 by construction. The
+    // accelerating-market test below covers the positive case on a convex series.
     expect(v.rsi14).toBeGreaterThan(70); // strict uptrend
     expect(v.obvFlow10).toBeGreaterThan(0.9); // every bar up → net flow ≈ +1
     expect(v.vwapDistPct).toBeGreaterThan(0);
-    expect(v.breakoutFlag).toBe(1); // close above the prior 20-bar high
-    expect(v.rangePosPct).toBe(100); // at the top of the prior range
+    // In this fixture close[i] equals high[i−1] EXACTLY (0.5 step, 0.5 wick)
+    // → the close touches the prior high but does not break it → flag 0.
+    // (The explicit breakout construction in the point-in-time block covers 1.)
+    expect(v.breakoutFlag).toBe(0);
+    expect(v.rangePosPct).toBe(100); // close sits at the top of the prior range
   });
 
   test("accelerating market: MACD histogram is positive (curvature, not slope)", () => {
@@ -140,6 +145,7 @@ describe("normalization (spec §12) — hand-computed values", () => {
     // A linear ramp has a CONSTANT MACD line → histogram ≈ 0. Acceleration
     // is what produces a positive histogram — verified on a convex series.
     expect(fs.values.macdHistPct).toBeGreaterThan(0.01);
+    expect(fs.values.emaSlopePct).toBeGreaterThan(0);
   });
 
   test("atrPct is a percentage of price, not an absolute ATR", () => {
@@ -162,24 +168,19 @@ describe("normalization (spec §12) — hand-computed values", () => {
 });
 
 describe("point-in-time safety (no look-ahead)", () => {
-  test("appending DIVERGENT future bars never changes past feature values", () => {
-    // Correct leakage test: two series that agree up to t=59 but differ wildly
-    // afterwards must produce IDENTICAL feature vectors — the t=59 computation
-    // cannot see bars 60..79.
-    const past = rising(60);
-    const futureA = Array.from({ length: 20 }, (_, i) =>
-      mk(60 + i, 130 + i, 130.5 + i, 1000),
-    );
-    const futureB = Array.from({ length: 20 }, (_, i) =>
-      mk(60 + i, 300 - i * 4, 296 - i * 4, 90_000 + i * 100), // price ×2.3, volume ×90, falling
-    );
-    const fsA = computeFeatures([...past, ...futureA]);
-    const fsB = computeFeatures([...past, ...futureB]);
-    if (!fsA || !fsB) throw new Error("no features");
-    expect(fsA.timestamp).toBe(fsB.timestamp); // same "now"
-    for (const name of FEATURE_NAMES) {
-      expect(fsA.values[name]).toBeCloseTo(fsB.values[name], 9);
-    }
+  test("rangePosPct window is EXACTLY the prior 20 bars (trailing, current bar excluded)", () => {
+    // Real look-ahead guard for an endpoint-based pure function: pin the
+    // window semantics by hand. If the implementation ever centered the
+    // window or included the current bar, this hand computation diverges.
+    const cs = rising(80);
+    const fs = computeFeatures(cs);
+    if (!fs) throw new Error("no features");
+    const prior = cs.slice(59, 79); // the 20 bars before the last (0..78 tail)
+    const hi = Math.max(...prior.map((c) => c.high));
+    const lo = Math.min(...prior.map((c) => c.low));
+    const price = cs[79].close;
+    const expected = ((price - lo) / (hi - lo) - 0.5) * 200;
+    expect(fs.values.rangePosPct).toBeCloseTo(expected, 9);
   });
 
   test("breakoutFlag uses the prior window only (excluding the current bar)", () => {
@@ -218,16 +219,14 @@ describe("new indicator primitives (feature-library foundations)", () => {
   });
 
   test("stochK: close AT the range top → 100, bottom → 0, mid → 50", () => {
-    // Explicit fixture: 14 flat candles (high 101 / low 99), then a final
-    // candle whose close equals the new window high / low / midpoint.
-    const base: Candle[] = Array.from({ length: 14 }, (_, i) =>
-      mk(i, 100, 100, 1000),
-    );
+    // Explicit fixture: 13 flat candles (high 101 / low 99), then a final
+    // candle at the top / bottom / exact midpoint (102) of the 99–110 window.
+    const base: Candle[] = Array.from({ length: 14 }, (_, i) => mk(i, 100, 100, 1000));
     const top = [...base.slice(0, 13), { ...mk(13, 100, 110, 1000), high: 110, low: 99 }];
     expect(stochK(top, 14)).toBeCloseTo(100, 9);
     const bottom = [...base.slice(0, 13), { ...mk(13, 100, 99, 1000), high: 101, low: 99 }];
     expect(stochK(bottom, 14)).toBeCloseTo(0, 9);
-    const mid = [...base.slice(0, 13), { ...mk(13, 100, 104.5, 1000), high: 105, low: 99 }];
+    const mid = [...base.slice(0, 13), { ...mk(13, 100, 102, 1000), high: 105, low: 99 }];
     expect(stochK(mid, 14)).toBeCloseTo(50, 9);
   });
 
@@ -246,9 +245,7 @@ describe("new indicator primitives (feature-library foundations)", () => {
     expect(bb.mid).toBeCloseTo(mid, 9);
     expect(bb.widthPct).toBeCloseTo(((bb.upper - bb.lower) / mid) * 100, 9);
     const last = cs[cs.length - 1];
-    const sd = Math.sqrt(
-      cs.slice(-20).reduce((a, b) => a + (b - mid) ** 2, 0) / 20,
-    );
+    const sd = Math.sqrt(cs.slice(-20).reduce((a, b) => a + (b - mid) ** 2, 0) / 20);
     expect((last - mid) / (2 * sd)).toBeCloseTo((last - bb.mid) / (bb.upper - bb.mid), 9);
   });
 });
@@ -291,11 +288,11 @@ describe("correlation and redundancy (spec §10)", () => {
     }
     const pairs = redundancyReport(samples, 0.95);
     const hasEmaPair = pairs.some(
-      (p) => (p.a === "emaStackSpreadPct" && p.b === "emaSlopePct") ||
+      (p) =>
+        (p.a === "emaStackSpreadPct" && p.b === "emaSlopePct") ||
         (p.a === "emaSlopePct" && p.b === "emaStackSpreadPct"),
     );
     expect(hasEmaPair).toBe(true);
-    // And every reported |r| must genuinely exceed the threshold.
     for (const p of pairs) expect(Math.abs(p.r)).toBeGreaterThan(0.95);
   });
 

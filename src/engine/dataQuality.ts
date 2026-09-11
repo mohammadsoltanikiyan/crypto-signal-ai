@@ -183,11 +183,10 @@ export function checkCandleQuality(
     }
 
     // ---- Gaps: consecutive candles missing between the newest and oldest ----
-    let run = 0;
+    // (updates the outer `maxGap` read by the report)
     for (let i = 1; i < candles.length; i++) {
       const d = (candles[i].time - candles[i - 1].time) * unit;
       if (d > tf * 1.5) {
-        run += Math.floor(d / tf) - 1;
         maxGap = Math.max(maxGap, Math.floor(d / tf) - 1);
       }
     }
