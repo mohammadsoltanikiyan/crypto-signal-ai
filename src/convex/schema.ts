@@ -90,6 +90,12 @@ const schema = defineSchema(
       weightVersion: v.optional(v.string()),
       featureVersion: v.optional(v.string()), // feature definitions used (spec §44/47)
       dataQuality: v.optional(v.string()), // JSON DataQualityReport from the Phase 3 gate
+      regime: v.optional(v.string()), // Phase 4 regime name (e.g. STRONG_BULL)
+      riskVerdict: v.optional(v.union(v.literal("APPROVED"), v.literal("REJECTED"))),
+      riskRejects: v.optional(v.array(v.string())), // machine-readable guard codes
+      stopLoss: v.optional(v.number()), // planned SL (absolute price)
+      takeProfit: v.optional(v.number()), // planned TP (absolute price)
+      liquidationDistancePct: v.optional(v.number()), // futures only
       unavailable: v.optional(v.array(v.string())), // futures metrics excluded, with reasons
       basisPct: v.optional(v.number()),
       feedback: v.optional(

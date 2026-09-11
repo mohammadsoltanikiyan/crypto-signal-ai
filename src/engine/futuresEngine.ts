@@ -34,6 +34,8 @@ import {
 } from "./weightConfig";
 import { adaptiveMultiplier, winProbability, type AdaptiveWeights } from "./adaptive";
 import { fundingPercentile, type Deriv } from "./derivatives";
+import { assessRegime, unknownRegime, type RegimeAssessment } from "./regime";
+import { assessRisk, type RiskAssessment } from "./risk";
 
 export type { GateState } from "./spotEngine";
 
@@ -52,6 +54,8 @@ export interface FuturesScanInput {
     takerImbalance: Deriv<number>;
   };
   weights: AdaptiveWeights;
+  /** Requested leverage for the risk engine's liquidation guard (default 1). */
+  leverage?: number;
   /** Phase 3 feature vector — supplies the recorded featureVersion (spec §44). */
   features?: FeatureSet;
 }
@@ -68,6 +72,8 @@ export interface FuturesEngineResult {
   strategyVersion: string;
   weightVersion: string;
   featureVersion: string;
+  regime: RegimeAssessment;
+  risk: RiskAssessment;
   atrPct: number;
   basisPct: number | null;
 }
@@ -162,6 +168,26 @@ export function runFuturesScan(input: FuturesScanInput): FuturesEngineResult {
     reasons.push(`Gate PASS: win probability ${probability.toFixed(0)}%`);
   }
 
+  // --- REGIME + RISK (Phase 4) ---
+  const regime = input.features ? assessRegime(input.features) : unknownRegime();
+  const risk = assessRisk(
+    { marketType: "FUTURES", price: input.price, leverage: input.leverage ?? 1, features: input.features, regime },
+    side,
+  );
+  reasons.push(`Regime ${regime.regime}: ${regime.description}`);
+  reasons.push(
+    risk.verdict === "REJECTED" ? `Risk REJECTED (${risk.rejects.join(", ")})` : `Risk ${risk.verdict}`,
+  );
+  // Full risk reasons flow into the signal — explainability (spec §13/§30).
+  for (const rr of risk.reasons) reasons.push(rr);
+  // Spec §23: risk veto applies to directional entries (LONG/SHORT); NEUTRAL
+  // was already gated BLOCK above.
+  const finalGate: "PASS" | "WARN" | "BLOCK" =
+    (side === "LONG" || side === "SHORT") && risk.verdict === "REJECTED" ? "BLOCK" : gate;
+  if (finalGate !== gate) {
+    reasons.push("Gate BLOCK: risk engine veto on entry");
+  }
+
   const atrAbs = atr(
     input.candles.map((c) => c.high),
     input.candles.map((c) => c.low),
@@ -182,13 +208,15 @@ export function runFuturesScan(input: FuturesScanInput): FuturesEngineResult {
     side,
     score: r1(score),
     probability: r1(probability),
-    gate,
     categories,
     reasons,
     unavailable,
     strategyVersion: STRATEGY_VERSION,
     weightVersion: FUTURES_WEIGHT_VERSION,
     featureVersion: input.features?.featureVersion ?? "features-2.x", // pre-Phase-3 fallback label
+    regime,
+    risk,
+    gate: finalGate,
     atrPct: Math.round(atrPct * 100) / 100,
     basisPct: basis,
   };

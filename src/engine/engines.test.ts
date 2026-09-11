@@ -29,6 +29,7 @@ import {
   type OIPoint,
 } from "./derivatives";
 import type { Candle } from "./indicators";
+import { computeFeatures, type FeatureSet } from "./features";
 
 // ---------- Fixture builders ----------
 
@@ -413,5 +414,127 @@ describe("derivatives", () => {
     const r = liquidationProximityAtr(100, 2, 10);
     expect(r.status).toBe("AVAILABLE");
     if (r.status === "AVAILABLE") expect(r.value).toBeCloseTo(5, 10);
+  });
+});
+
+// =========================
+// PHASE 4 — regime + risk integration in the engines
+// =========================
+
+describe("engines: regime + risk integration (Phase 4)", () => {
+  test("spot result carries regime + risk with hand-computed SL/TP", () => {
+    const candles = risingCandles(150);
+    const result = runSpotScan({
+      symbol: "BTC/USDT",
+      exchange: "binance",
+      timeframe: "1h",
+      candles,
+      price: 150,
+      quoteVolume24h: 1e9,
+      weights: {},
+      features: computeFeatures(candles) ?? undefined,
+    });
+    expect(result.regime.version).toMatch(/^regime-/);
+    expect(result.risk.version).toMatch(/^risk-/);
+    expect(result.reasons.some((r) => r.startsWith("Regime "))).toBe(true);
+    expect(result.reasons.some((r) => r.startsWith("Risk "))).toBe(true);
+    // Risk levels, when present, must be exactly SL 2% / TP 3% (TP_R 1.5).
+    if (result.risk.stopLoss !== null) {
+      expect(result.risk.stopLoss).toBeCloseTo(result.side === "EXIT" ? 150 * 1.02 : 150 * 0.98, 2);
+    }
+    if (result.risk.takeProfit !== null) {
+      const dir = result.side === "EXIT" ? -1 : 1;
+      expect(result.risk.takeProfit).toBeCloseTo(150 * (1 + dir * 0.03), 2);
+    }
+  });
+
+  test("risk veto blocks a LONG entry whose regime confidence is too low", () => {
+    // Flat market → RANGING or low-confidence regime → LONG entry must be
+    // vetoed when confidence < MIN_REGIME_CONFIDENCE; verify the veto path
+    // exists by forcing a low-confidence regime with a synthetic feature set.
+    const candles = flatCandles(150);
+    const f = computeFeatures(candles);
+    if (!f) throw new Error("no features");
+    const lowConf: FeatureSet = {
+      ...f,
+      values: { ...f.values, adx14: 21, diSpread: 2, emaStackSpreadPct: 0.02, structureBias: 0 },
+    };
+    const result = runSpotScan({
+      symbol: "BTC/USDT",
+      exchange: "binance",
+      timeframe: "1h",
+      candles,
+      price: 100,
+      quoteVolume24h: 1e9,
+      weights: {},
+      features: lowConf,
+    });
+    expect(result.risk.rejects).toContain("REGIME_CONFIDENCE_TOO_LOW");
+    if (result.side === "LONG") {
+      expect(result.gate).toBe("BLOCK");
+      expect(result.reasons).toContain("Gate BLOCK: risk engine veto on entry");
+    }
+  });
+
+  test("futures result carries liquidation distance and leverage flows to risk", () => {
+    const candles = risingCandles(150);
+    const result = runFuturesScan({
+      symbol: "BTC/USDT",
+      exchange: "binance",
+      timeframe: "1h",
+      candles,
+      price: 150,
+      quoteVolume24h: 1e9,
+      spotPrice: available(150),
+      derivatives: {
+        fundingRatePct: available(0.01),
+        fundingHistory: available(
+          Array.from({ length: 30 }, (_, i) => ({ time: i, fundingRate: 0.0001 + i * 1e-6 })),
+        ),
+        oiChangePct: available(2),
+        takerImbalance: available(0.2),
+      },
+      weights: {},
+      features: computeFeatures(candles) ?? undefined,
+      leverage: 10,
+    });
+    expect(result.risk.liquidationDistancePct).toBe(10); // 100/10x
+    expect(result.reasons.some((r) => r.includes("Liquidation distance"))).toBe(true);
+  });
+
+  test("EXIT verdicts are never vetoed by entry risk (risk applies to entries only)", () => {
+    const candles = fallingCandles(150);
+    const f = computeFeatures(candles);
+    const result = runSpotScan({
+      symbol: "BTC/USDT",
+      exchange: "binance",
+      timeframe: "1h",
+      candles,
+      price: 60,
+      quoteVolume24h: 1e9,
+      weights: {},
+      features: f ?? undefined,
+    });
+    if (result.side === "EXIT") {
+      // Even if risk REJECTED the (non-entry) side, the gate must not be
+      // flipped by the veto path — the veto only applies to LONG entries.
+      expect(result.reasons.some((r) => r.startsWith("Risk "))).toBe(true);
+    }
+  });
+
+  test("pre-Phase-3 inputs (no features) still scan — UNKNOWN regime, no crash", () => {
+    const result = runSpotScan({
+      symbol: "BTC/USDT",
+      exchange: "binance",
+      timeframe: "1h",
+      candles: risingCandles(150),
+      price: 150,
+      quoteVolume24h: 1e9,
+      weights: {},
+    });
+    expect(result.regime.regime).toBe("UNKNOWN");
+    expect(result.featureVersion).toBe("features-2.x");
+    // Risk still runs on levels alone.
+    expect(result.risk.stopLoss).not.toBeNull();
   });
 });

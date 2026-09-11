@@ -29,6 +29,8 @@ import {
   type Category,
 } from "./weightConfig";
 import { adaptiveMultiplier, winProbability, type AdaptiveWeights } from "./adaptive";
+import { assessRegime, unknownRegime, type RegimeAssessment } from "./regime";
+import { assessRisk, type RiskAssessment } from "./risk";
 
 export type GateState = "PASS" | "WARN" | "BLOCK";
 
@@ -55,6 +57,8 @@ export interface SpotEngineResult {
   strategyVersion: string;
   weightVersion: string;
   featureVersion: string;
+  regime: RegimeAssessment;
+  risk: RiskAssessment;
   atrPct: number;
   vwap: number | null;
 }
@@ -126,6 +130,23 @@ export function runSpotScan(input: SpotScanInput): SpotEngineResult {
     reasons.push(`Gate PASS: win probability ${probability.toFixed(0)}%`);
   }
 
+  // --- REGIME + RISK (Phase 4) ---
+  const regime = input.features ? assessRegime(input.features) : unknownRegime();
+  const risk = assessRisk({ marketType: "SPOT", price: input.price, features: input.features, regime }, side);
+  reasons.push(`Regime ${regime.regime}: ${regime.description}`);
+  reasons.push(
+    risk.verdict === "REJECTED" ? `Risk REJECTED (${risk.rejects.join(", ")})` : `Risk ${risk.verdict}`,
+  );
+  // Full risk reasons flow into the signal — explainability (spec §13/§30).
+  for (const rr of risk.reasons) reasons.push(rr);
+  // Spec §23: the risk engine can veto an ENTRY (LONG) even when the score is
+  // high. EXIT closes an existing position and is never blocked by entry risk.
+  const finalGate: GateState =
+    side === "LONG" && risk.verdict === "REJECTED" ? "BLOCK" : gate;
+  if (finalGate !== gate) {
+    reasons.push("Gate BLOCK: risk engine veto on entry");
+  }
+
   const atrAbs = atr(
     input.candles.map((c) => c.high),
     input.candles.map((c) => c.low),
@@ -139,12 +160,14 @@ export function runSpotScan(input: SpotScanInput): SpotEngineResult {
     side,
     score: r1(score),
     probability: r1(probability),
-    gate,
     categories,
     reasons,
     strategyVersion: STRATEGY_VERSION,
     weightVersion: SPOT_WEIGHT_VERSION,
     featureVersion: input.features?.featureVersion ?? "features-2.x", // pre-Phase-3 fallback label
+    regime,
+    risk,
+    gate: finalGate,
     atrPct: Math.round(atrPct * 100) / 100,
     vwap: vwap(input.candles, 30),
   };

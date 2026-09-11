@@ -505,3 +505,165 @@ shift; KuCoin seconds-series staleness identical to an ms-series.
 ## Gate Status
 
 **PASS**
+
+---
+---
+
+# PHASE REPORT — Phase 4: Scoring Pipeline, Regime Detection & Risk Filter v0
+*Completed 2026-09-11 · Produced by Mohammad Mahdi Soltani Kiyan*
+
+## Objective
+
+Add the modular scoring-pipeline stages downstream of category blending (spec
+§13): regime detection (§21), a dedicated risk engine that can veto an entry
+regardless of score (§23), risk levels (SL/TP/R:R), and full explainability of
+the regime + risk decisions on every signal — without changing the existing
+category scoring itself (that regression-tested transition belongs to the
+weight-validation phase).
+
+## What Changed
+
+1. **`src/engine/regime.ts`** — `assessRegime(featureSet)` classifies
+   STRONG/WEAK BULL, STRONG/WEAK BEAR, RANGING from ADX (RANGING < 20, STRONG
+   ≥ 32), a direction consensus (0.4·DI + 0.4·EMA-stack + 0.2·structure,
+   each normalized), and an ATR%-based volatility flag (NORMAL/ELEVATED/
+   EXTREME). Versioned (`regime-1.0.0`), with documented priors and a
+   human-readable description. UNKNOWN fallback for pre-Phase-3 inputs.
+2. **`src/engine/risk.ts`** — `assessRisk()` returns APPROVED/REJECTED with
+   machine-readable reject codes + human reasons, and levels:
+   - Spot: SL 2%, TP 1.5R (3%), ATR% ≤ 10 entry cap, regime confidence ≥ 0.25
+   - Futures: tighter ATR% ≤ 6 cap, liquidation distance = 100/lev % with a
+     3% guard (rejects > ~33x; leverage clamped 1..125x)
+   - Non-directional sides (HOLD/EXIT/NEUTRAL) are never "approved entries"
+   - RANGING regime is advisory (de-prioritized), low confidence is a hard
+     reject
+   - Versioned (`risk-0.1.0`); all constants documented engineering priors
+3. **Engine integration** — both engines compute regime (from the Phase 3
+   feature vector when present) and run risk on the verdict. A REJECTED risk
+   on a directional ENTRY forces the gate to BLOCK with an explicit reason;
+   spot EXIT (closing a position) is never vetoed by entry risk. Full risk
+   reasons flow into the signal's reasons array (spec §13/§30).
+4. **Persistence** — signals now store `regime`, `riskVerdict`, `riskRejects`,
+   `stopLoss`, `takeProfit`, and (futures) `liquidationDistancePct` — all
+   optional/backward-compatible, no migration.
+
+## Files Changed
+
+- `src/engine/spotEngine.ts`, `src/engine/futuresEngine.ts` — regime + risk stage
+- `src/convex/signals.ts`, `src/convex/schema.ts` — persistence (optional fields)
+
+## Files Added
+
+- `src/engine/regime.ts`, `src/engine/risk.ts`
+- `src/engine/regime.test.ts` — 22 regime/risk tests
+
+## Files Removed
+
+- none
+
+## Bugs Found
+
+- **R-1 (design flaw caught in self-review)** — the original liquidation guard
+  (1.5%) was unreachable dead code: leverage was clamped to 20x, which yields
+  a 5% minimum liquidation distance. Fixed by widening the clamp to the full
+  retail range (125x) and setting the guard at 3% (rejections above ~33x) —
+  now reachable and boundary-tested.
+- **R-2 (explainability gap caught by the new tests)** — the integration
+  initially pushed only a one-line risk summary into signal reasons, dropping
+  the SL/TP and liquidation-distance explanations. Fixed: full risk reasons
+  flow into every signal.
+- **R-3** — duplicate `gate` key in both engine return literals (TS1117) after
+  adding `gate: finalGate`; removed the stale short-hand.
+
+## Bugs Fixed
+
+R-1, R-2, R-3 (above).
+
+## Tests Run
+
+| Suite | Command | Result |
+|---|---|---|
+| All engine suites | `bun test src/engine/` | ✅ 129 pass / 0 fail (was 102) |
+| Typecheck | `bun tsc -b --noEmit` | ✅ 0 errors |
+| Lint | `bun eslint .` | ✅ 0 errors (advisory warnings unchanged) |
+| Convex deploy | `bun convex dev --once` | ✅ functions ready |
+
+## Test Results
+
+Key hand-computed expectations: SL/TP levels exactly `price×0.98`/`price×1.03`
+(LONG) and mirrored (SHORT); liquidation distance exactly `100/lev` with the
+boundary case `lev = 100/3 → 3.00% → REJECTED` and `lev = 20 → 5% → APPROVED`;
+leverage clamped (500x → 125x distance, 0 → 1x); RANGING pinned exactly below
+the ADX prior; STRONG qualified via either ADX ≥ 32 or |direction| ≥ 0.5;
+volExpansion ratio semantics verified on a synthetic feature set; EXIT never
+vetoed; pre-Phase-3 inputs (no features) still scan with UNKNOWN regime.
+
+## Quantitative Validation
+
+- Regime classification is deterministic, versioned, and documented — the
+  ADX/direction/volatility thresholds are declared priors, not tuned values.
+- Risk guard constants (SL 2%, TP 1.5R, ATR caps, liquidation guard) are
+  declared, versioned, and boundary-tested. Empirical validation is deferred
+  to the Phase 5 backtester (same discipline as the weight configs).
+- Category scoring is UNCHANGED this phase (Rule 11) — regime and risk act as
+  downstream gates, so Phase 2/3 regression tests continue to pass untouched.
+
+## Performance Changes
+
+- Regime + risk add O(1) work per scan over the existing feature vector.
+
+## Security Findings
+
+- No new findings. Risk rejects are surfaced to the user, not silently
+  swallowed; the veto logic runs server-side in the pure engine, not client-side.
+
+## Known Limitations
+
+- Risk levels use fixed-percentage stops (not ATR-scaled or structure-based
+  stops) — deliberate v0 scope; ATR-based stops arrive with the backtester so
+  they can be validated rather than guessed.
+- Regime influences risk and confidence reporting only — indicator WEIGHT
+  adaptation by regime is explicitly NOT done yet (needs the Phase 5+)
+  regression harness.
+- Position sizing / capital allocation (spec §23 spot items) are Phase 9
+  (portfolio layer); structure-first inputs only here.
+
+## Remaining Risks
+
+- Prior thresholds are engineering judgment until validated on data (marked
+  as such in code comments and version constants).
+- `schemaValidation: false` remains (S3, deferred).
+
+## Decisions Made
+
+1. Risk veto applies to ENTRIES only — spot EXIT closes an existing position
+   and is exempt, because blocking an exit is how small losses become large ones.
+2. RANGING is advisory rather than a hard reject: the regime layer's job this
+   phase is honest context, not suppression (the probability gate already
+   blocks low-conviction setups).
+3. Regime + risk are recorded as structured fields (regime name, verdict,
+   reject codes) AND as human-readable reasons — machine-auditable and
+   human-explainable simultaneously (spec §13).
+
+## Why These Decisions Were Made
+
+- Exempting exits preserves the user's ability to always leave a position —
+  the least controversial risk rule possible for v0.
+- Downstream gating (instead of rewiring scoring) keeps this phase regression-
+  safe and makes each engine stage independently testable (§13's pipeline). 
+- Versioned, documented priors keep every threshold auditable and replaceable
+  by empirically validated values later without schema changes.
+
+## Acceptance Criteria
+
+- [x] Regime detection implemented, documented, versioned, tested (§21)
+- [x] Risk engine with DO-NOT-TRADE power over high-score entries (§23)
+- [x] Spot and futures risk models differ (ATR caps, liquidation guard) (§23)
+- [x] SL/TP/R:R levels computed and persisted
+- [x] Explainability: every signal carries regime + risk reasons (§13)
+- [x] 129/129 tests; typecheck 0; lint 0; Convex deploy clean
+- [x] No change to category scoring behavior (Rule 11)
+
+## Gate Status
+
+**PASS**

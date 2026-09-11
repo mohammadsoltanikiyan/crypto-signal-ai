@@ -204,6 +204,12 @@ export const insertSignalInternal = internalMutation({
     weightVersion: v.string(),
     featureVersion: v.string(),
     dataQuality: v.string(), // JSON-serialized DataQualityReport (spec §36/§44)
+    regime: v.string(),
+    riskVerdict: v.union(v.literal("APPROVED"), v.literal("REJECTED")),
+    riskRejects: v.array(v.string()),
+    stopLoss: v.optional(v.number()),
+    takeProfit: v.optional(v.number()),
+    liquidationDistancePct: v.optional(v.number()),
     unavailable: v.optional(v.array(v.string())),
     basisPct: v.optional(v.number()),
   },
@@ -279,6 +285,9 @@ function signalInsertFields(
   closes: number[],
   dq: DataQualityReport,
 ) {
+  const sl = result.risk.stopLoss;
+  const tp = result.risk.takeProfit;
+  const liq = result.risk.liquidationDistancePct;
   return {
     symbol: item.symbol,
     exchange: item.exchange,
@@ -300,6 +309,12 @@ function signalInsertFields(
     weightVersion: result.weightVersion,
     featureVersion: result.featureVersion,
     dataQuality: JSON.stringify(dq),
+    regime: result.regime.regime,
+    riskVerdict: result.risk.verdict,
+    riskRejects: result.risk.rejects,
+    ...(sl !== null ? { stopLoss: sl } : {}),
+    ...(tp !== null ? { takeProfit: tp } : {}),
+    ...(liq !== null && result.marketType === "FUTURES" ? { liquidationDistancePct: liq } : {}),
     ...(result.marketType === "FUTURES"
       ? { unavailable: result.unavailable, basisPct: result.basisPct ?? undefined }
       : {}),
