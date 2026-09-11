@@ -667,3 +667,50 @@ vetoed; pre-Phase-3 inputs (no features) still scan with UNKNOWN regime.
 ## Gate Status
 
 **PASS**
+
+---
+
+# Phase 5 — Triple-Barrier Labeling & Backtesting Framework
+
+## Objective
+
+Real outcome labels (spec §15) and a realistic execution backtester (spec §16) with baselines (spec §41) — the foundation every later phase (ML, walk-forward, portfolio, paper trading) validates against.
+
+## What Changed
+
+| Layer | Change |
+|---|---|
+| **labeling.ts** (`labeling-1.0.0`) | Triple-barrier labels: next-bar-open fill, TP/SL/vertical barriers, pessimistic intrabar tie-break (default, never overstates), slippage on every fill, MFE/MAE, `netReturnPct = gross − 2×fees` as the ML-facing variable. Unfillable signals return null — no fabricated outcomes |
+| **backtest.ts** (`backtest-1.0.0`) | Event-driven engine: fills at next open, barrier semantics SHARED with labeling via `checkBarrier`/`entryFill`/`exitFill` (labels and trades cannot diverge), exact quote accounting, fees both ways, adverse slippage, per-bar funding accrual, leverage, configurable position fraction, `maxConcurrent` with signal expiration (no queueing), bankruptcy guard, end-of-data force-close, mark-to-market equity, full metrics (Sharpe/Sortino/Calmar, PF null when no losses — never Infinity-as-metric) |
+| **baselines.ts** | Buy&hold, EMA cross, RSI cross (reuses the engine's exact `rsi()`), seeded-random — all emit the same signal shape through the same backtester |
+
+## Files Added
+
+`src/engine/labeling.ts`, `src/engine/backtest.ts`, `src/engine/baselines.ts`, `src/engine/labeling.test.ts`, `src/engine/backtest.test.ts`, `src/engine/baselines.test.ts`
+
+## Bugs Found (all in my own new tests, fixed on the test side)
+
+- **B-1** — used a nonexistent `.or()` matcher API in the fees assertion (would have failed at runtime)
+- **B-2** — `test.each` tuple typing wrong (compile error)
+- **B-3** — EMA-cross fill expectation hand-math error: close(26) = 116, not 118
+
+Engine math itself held up against every hand-computed number on first run.
+
+## Quantitative Validation
+
+- Every PnL hand-computed as exact quote accounting and matched to 8 decimals (fees on actual notionals, funding = rate × barMs/8h × notional × bars)
+- **Label↔backtest agreement invariant**: 3 solo trades, all fills/outcomes/excursions equal to 12 decimals
+- Pessimistic tie-break verified from both sides; slippage identity `(1+tp)(1−slip)−1` verified exactly
+- Bankruptcy guard, expiration (no queueing), force-close, null-statistics honesty all tested
+- Leverage/turnover consistency verified (leverage 5 → turnover 5×)
+
+## Known Limitations
+
+- Funding settled at exit as accrued notional cost — not per-interval mark-to-market (documented; adequate for v0)
+- Margin model is notional-based; maintenance-margin/wick-liquidation paths arrive with the live-trading architecture (spec §26)
+- No partial fills / order-book depth — modeled costs only
+- No walk-forward harness yet: that is Phase 7's job, and until then all results remain **NOT VALIDATED out-of-sample**
+
+## Gate Status
+
+**PASS** — 170/170 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅ (10 pre-existing react-refresh warnings)
