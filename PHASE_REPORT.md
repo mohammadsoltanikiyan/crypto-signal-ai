@@ -769,3 +769,71 @@ Engine math itself held up against every hand-computed number on first run.
 ## Gate Status
 
 **PASS** — 170/170 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅ (10 pre-existing react-refresh warnings)
+
+---
+
+# Phase 7 — Walk-Forward Validation, Calibration & Live ML Gate
+
+*Completed 2026-09-11 · Producer: Mohammad Mahdi Soltani Kiyan*
+
+## Objective
+
+Replace "evaluate once on a single split" with the spec §17 validation
+methodology: purged anchored walk-forward with embargo, out-of-fold (OOF)
+metrics, honest probability calibration (§20), §40 sanity checks, and wire
+the resulting ML probability into the live signal gate (§13) without ever
+letting it override a risk veto (§23).
+
+## What Changed
+
+| Layer | Change |
+|---|---|
+| **walkforward.ts** (`walkforward-1.0.0`) | Anchored expanding-window folds: data divided into `nFolds + 1` chunks, chunk 0 = fold 0's train window, fold k tests chunk k+1 after **purge + embargo** (train rows whose label window reaches `testStartIndex − embargo` are removed). Per fold: train-only feature selection, fit, and threshold (Rule 7). Pooled OOF metrics + per-fold stability table; raw OOF logits exported for calibration. Reason-coded throws, never silent degradation |
+| **calibration.ts** (`platt-1.0.0`) | Platt scaling on OOF logits with a **justification gate**: `NO_OOF_DATA` / `SINGLE_CLASS_OOF` / `INSUFFICIENT_OOF_ROWS (< 100)` return explicit `NOT_JUSTIFIED` — an uncalibrated score is never silently dressed up as a probability (§20). APPLIED fits report Brier before/after |
+| **Live ML gate** (`gate.ts applyMlGateToResult`) | When a trained model artifact exists for the exact (user, symbol, exchange, timeframe, marketType) scope, its calibrated P(net win) replaces the heuristic blend in the gate decision, using the platform's existing `ML_WARN_PROB` / `ML_HARD_BLOCK_PROB` thresholds. Semantics: non-actionable sides untouched; scoring failure degrades gracefully to the heuristic (§35); **risk vetoes are upheld** (§23); `mlModelVersion` attached for persistence (§44) |
+| **Convex** | `mlModels` registry extended with the full scoring artifact (selectedFeatures, standardizer, weights, bias, calibration, walk-forward outcome) + `by_scope` index; `getActiveModelInternal` (newest per scope); `recordModel` persists everything; `signals.ts` applies the live gate in `scanOne` for both SPOT and FUTURES and stores `mlModelVersion` on every ML-gated signal |
+| **Pipeline** (`pipeline-1.1.0`) | Optional `walkForward` option runs the fold harness on the same dataset; Platt fit on OOF logits; both flow into training artifacts |
+| **Scripts** | `scripts/walkforward.ts` — real-data walk-forward through the same fetcher + pipeline (§48) |
+
+## Bugs Found & Fixed
+
+- **WF-1 (design)** — initial fold layout (`testStart = k·blockSize` with `blockSize = n/nFolds`) gave fold 0 an **empty train window**; rewrote to the standard anchored scheme (nFolds+1 chunks, chunk 0 = initial train window) with a `MIN_TRAIN_ROWS` guard
+- **WF-2** — `foldIsLeakFree` audited by `signalIndex` instead of row position and would have missed rows inside the embargo band; rewritten to independently recompute the purge decision per fold and verify the recorded counts
+- **EX-1 (pre-existing, live)** — **MEXC 1h/1d klines silently returned empty**: MEXC v3 uses `60m`, not `1h` (silently-empty response, verified against their API). Fixed with an explicit `MEXC_INTERVAL` map; verified 15m/1h/4h/1d all return data now
+- **LG-1** — corrupted no-op conditional in `scoreWithArtifact` (generation glitch) removed; feature binding now strictly validated, missing features throw `SCORING_ERROR` (never a silent zero)
+
+## Tests Run (34 new — 233 total)
+
+- Fold layout: hand-computed train/purge/test counts, contiguous disjoint test blocks, exact-once OOF coverage, `p = sigmoid(logit)` consistency
+- Purge/embargo: exact purge counts for labelLag=0 (embargo only) and labelLag=5 windows; tampered report detected by the leak audit
+- **§40 sanity checks**: shuffled labels collapse (AUC > 0.9 → < 0.75); noise-only features ≤ 0.7; determinism (byte-identical JSON)
+- Platt: all three `NOT_JUSTIFIED` reason codes; overconfident fixture → A≈0.5 + Brier improves; already-calibrated fixture → A≈1; APPLIED vs fallback in `applyPlatt`
+- `scoreWithArtifact`: artifact ≡ training-time scoring to 12 decimals; APPLIED calibration routes through `sigmoid(A·z+B)`; missing feature → `SCORING_ERROR`
+- Live gate: heuristic replaced + non-gate reasons kept; strict `p < warn` boundary; HOLD/NEUTRAL untouched; **risk veto upheld at 90% ML probability**; graceful degradation on scoring failure; `mlModelVersion` attached
+- `compareGated`: gate keeps the winner / drops the loser through the same backtester; empty keep-list → zero trades honestly reported
+
+## Quantitative Validation (REAL DATA — MEXC BTC/USDT 1h, ~500 bars)
+
+- 56 candidates → 56 rows; single split: 30 train / 17 val (9 purged) — validation had only 2 winners in 39 (rare-win regime)
+- Walk-forward (3 folds, 25-bar embargo): per-fold AUC **0.986 → 0.534 → 0.641** — wildly unstable; pooled OOF AUC **0.622**, PR-AUC 0.411, leakFree ✅
+- Confusion (OOF): tp 14 / fp 48 / tn 36 / fn 4 — recall-heavy, precision 0.226
+- Platt calibration **APPLIED** on 102 OOF rows: Brier **0.410 → 0.139** (raw model was massively overconfident; calibration compressed honestly) — but post-calibration bins remain unreliable (e.g. 0.3–0.4 bin → 56% empirical)
+- **Honest conclusion: NO demonstrated edge.** Fold instability + post-calibration miscalibration mean the model is not production-trustworthy on this window. Per Rule 7, thresholds were NOT retuned after seeing these results
+- OKX (300 bars) / KuCoin / Bybit / Binance from this environment: walk-forward **honestly refuses** (`WALKFORWARD_INSUFFICIENT_DATA`) — the framework degrades with a reason code, never a fabricated evaluation
+
+## Files Changed / Added
+
+- Added: `src/engine/ml/walkforward.ts`, `src/engine/ml/calibration.ts`, `src/engine/ml/walkforward.test.ts`, `scripts/walkforward.ts`
+- Changed: `src/engine/ml/gate.ts` (live gate + compareGated), `src/engine/ml/logistic.ts` (artifact calibration + SCORING_ERROR), `src/engine/ml/pipeline.ts` (walk-forward + calibration stages, v1.1.0), `src/convex/schema.ts`, `src/convex/ml.ts`, `src/convex/signals.ts` (live gate wiring), `src/convex/exchanges.ts` (MEXC fix), `scripts/train-model.ts` (scope note), `PHASE_REPORT.md`
+
+## Known Limitations
+
+- CPCV (§18) still not justified: ~56 events ≪ defensible floor
+- Calibration is fit on OOF rows from the same training window; a truly untouched final holdout arrives with live-paper data accumulation (§25/§26)
+- Live gate activates only after a user trains a model for that exact scope; until then signals use the (clearly labeled) heuristic probability
+- Public candle history caps (OKX 300, MEXC 500) limit event counts; longer windows need an institutional data source
+- 10 pre-existing react-refresh warnings (template patterns) unchanged
+
+## Gate Status
+
+**PASS** — 233/233 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅ (10 pre-existing warnings) · real-data walk-forward executed with honest NOT-VALIDATED conclusion recorded

@@ -15,7 +15,7 @@ import { action, internalMutation, internalQuery, query } from "./_generated/ser
 import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { fetchKlinesHistory, timeUnitFor } from "./exchanges";
-import { runTrainingPipeline, DEFAULT_LABELING } from "../engine/ml/pipeline";
+import { runTrainingPipeline } from "../engine/ml/pipeline";
 import type { Candle } from "../engine/indicators";
 
 const BAR_MS = {

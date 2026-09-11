@@ -180,7 +180,7 @@ export function runWalkForward(
     );
 
     // Out-of-fold scoring (probability AND raw logit for calibration).
-    test.forEach((r, i) => {
+    test.forEach((r) => {
       const x = keepIdx.map((j) => r.x[j]!);
       const logit = predictLogit(model, x);
       const p = predictProbability(model, x);

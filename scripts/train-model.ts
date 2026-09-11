@@ -5,7 +5,8 @@
 //   bun scripts/train-model.ts [SYMBOL] [TIMEFRAME] [SPOT|FUTURES]
 //
 // Output is the full training artifact JSON plus honest-scope annotations.
-// Single-split results are NOT walk-forward validated — that is Phase 7.
+// Single-split results are NOT walk-forward validated — run
+// scripts/walkforward.ts for the purged anchored walk-forward evaluation.
 //
 // Producer: Mohammad Mahdi Soltani Kiyan
 
@@ -57,7 +58,7 @@ async function main() {
       windowEnd: candles[candles.length - 1]!.time,
       validationScheme: "single chronological split (30%) with purge + embargo",
       walkForwardValidated: false,
-      note: "NOT VALIDATED out-of-sample beyond the single chronological split — Phase 7 walk-forward pending",
+      note: "NOT VALIDATED out-of-sample beyond the single chronological split — use scripts/walkforward.ts for purged walk-forward evaluation",
     },
     versions: {
       pipeline: artifacts.pipelineVersion,

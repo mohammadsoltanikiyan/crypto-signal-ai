@@ -127,6 +127,9 @@ export interface KlineWithTaker extends Kline {
 const KLINE_LIMIT = 150;
 
 const TF_AS_IS: Record<Timeframe, string> = { "15m": "15m", "1h": "1h", "4h": "4h", "1d": "1d" };
+// MEXC v3 spot klines use minute-based tokens: "60m", not "1h" (verified
+// against their public API; "1h" returns an empty array silently).
+const MEXC_INTERVAL: Record<Timeframe, string> = { "15m": "15m", "1h": "60m", "4h": "4h", "1d": "1d" };
 const BYBIT_INTERVAL: Record<Timeframe, string> = { "15m": "15", "1h": "60", "4h": "240", "1d": "D" };
 const BYBIT_OI_INTERVAL: Record<Timeframe, string> = { "15m": "15min", "1h": "1h", "4h": "4h", "1d": "1d" };
 const KUCOIN_GRANULARITY: Record<Timeframe, string> = { "15m": "15", "1h": "60", "4h": "240", "1d": "1440" };
@@ -194,7 +197,7 @@ async function fetchKlines(
       layout = "binance";
     } else if (exchange === "mexc") {
       if (marketType === "FUTURES") return null; // unsupported (capability matrix)
-      url = `https://api.mexc.com/api/v3/klines?symbol=${base}&interval=${timeframe}&limit=${limit}`;
+      url = `https://api.mexc.com/api/v3/klines?symbol=${base}&interval=${MEXC_INTERVAL[timeframe]}&limit=${limit}`;
       layout = "binance"; // MEXC uses the Binance-style row layout
     } else if (exchange === "bybit") {
       const category = marketType === "SPOT" ? "spot" : "linear";
