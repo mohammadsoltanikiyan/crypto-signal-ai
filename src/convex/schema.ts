@@ -88,6 +88,8 @@ const schema = defineSchema(
       ),
       strategyVersion: v.optional(v.string()),
       weightVersion: v.optional(v.string()),
+      featureVersion: v.optional(v.string()), // feature definitions used (spec §44/47)
+      dataQuality: v.optional(v.string()), // JSON DataQualityReport from the Phase 3 gate
       unavailable: v.optional(v.array(v.string())), // futures metrics excluded, with reasons
       basisPct: v.optional(v.number()),
       feedback: v.optional(

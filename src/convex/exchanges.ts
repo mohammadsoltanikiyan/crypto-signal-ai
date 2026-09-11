@@ -38,6 +38,15 @@ export function supportsFutures(exchange: string): boolean {
 export const TIMEFRAMES = ["15m", "1h", "4h", "1d"] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];
 
+/**
+ * Kline open-time unit per exchange (data-quality layer needs this to compute
+ * staleness and gaps in the right units): every wired venue stamps
+ * milliseconds except KuCoin, which stamps seconds.
+ */
+export function timeUnitFor(exchange: ExchangeName): "ms" | "s" {
+  return exchange === "kucoin" ? "s" : "ms";
+}
+
 // =========================
 // CONFIG
 // =========================

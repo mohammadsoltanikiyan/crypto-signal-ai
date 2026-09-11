@@ -257,3 +257,139 @@ export function donchian(candles: Candle[], lookback = 20): { high: number; low:
   }
   return { high: hi, low: lo };
 }
+
+// ---------- Phase 3 additions (feature-library primitives) ----------
+
+export interface AdxResult {
+  adx: number;
+  diPlus: number;
+  diMinus: number;
+}
+
+/**
+ * Wilder ADX with DI+/DI- at the last bar.
+ * Returns zeros when fewer than 2*period+1 candles are available (ADX needs
+ * `period` DX values, each of which needs a full smoothing window).
+ * Flat/indecision market → DI+ ≈ DI- → ADX low. Directionless by design:
+ * ADX measures trend STRENGTH, never direction (see DI spread for that).
+ */
+export function adx(
+  highs: number[],
+  lows: number[],
+  closes: number[],
+  period = 14,
+): AdxResult {
+  const n = Math.min(highs.length, lows.length, closes.length);
+  if (n < 2 * period + 1) return { adx: 0, diPlus: 0, diMinus: 0 };
+
+  const trs: number[] = [];
+  const plusDMs: number[] = [];
+  const minusDMs: number[] = [];
+  for (let i = 1; i < n; i++) {
+    const up = highs[i] - highs[i - 1];
+    const down = lows[i - 1] - lows[i];
+    plusDMs.push(up > down && up > 0 ? up : 0);
+    minusDMs.push(down > up && down > 0 ? down : 0);
+    trs.push(
+      Math.max(
+        highs[i] - lows[i],
+        Math.abs(highs[i] - closes[i - 1]),
+        Math.abs(lows[i] - closes[i - 1]),
+      ),
+    );
+  }
+
+  const wilder = (arr: number[]): number[] => {
+    const out: number[] = [];
+    let s = 0;
+    for (let i = 0; i < period; i++) s += arr[i];
+    out.push(s);
+    for (let i = period; i < arr.length; i++) {
+      s = s - s / period + arr[i];
+      out.push(s);
+    }
+    return out;
+  };
+
+  const smTR = wilder(trs);
+  const smPlus = wilder(plusDMs);
+  const smMinus = wilder(minusDMs);
+
+  const dxs: number[] = [];
+  for (let i = 0; i < smTR.length; i++) {
+    const tr = smTR[i];
+    const dp = tr > 0 ? (100 * smPlus[i]) / tr : 0;
+    const dm = tr > 0 ? (100 * smMinus[i]) / tr : 0;
+    const sum = dp + dm;
+    dxs.push(sum > 0 ? (100 * Math.abs(dp - dm)) / sum : 0);
+  }
+
+  // Wilder-smooth the DX series over `period` (ADX).
+  if (dxs.length < period) return { adx: 0, diPlus: 0, diMinus: 0 };
+  let a = 0;
+  for (let i = 0; i < period; i++) a += dxs[i];
+  a /= period;
+  for (let i = period; i < dxs.length; i++) {
+    a = (a * (period - 1) + dxs[i]) / period;
+  }
+
+  const trLast = smTR[smTR.length - 1];
+  const diPlus = trLast > 0 ? (100 * smPlus[smPlus.length - 1]) / trLast : 0;
+  const diMinus = trLast > 0 ? (100 * smMinus[smMinus.length - 1]) / trLast : 0;
+  return { adx: a, diPlus, diMinus };
+}
+
+/**
+ * Stochastic %K(14) at the last bar: position of close within the 14-bar
+ * high/low range, 0..100. Flat range → 50 (neutral, not max-bullish).
+ */
+export function stochK(candles: Candle[], period = 14): number {
+  if (candles.length < period) return 50;
+  const window = candles.slice(-period);
+  let hh = -Infinity;
+  let ll = Infinity;
+  for (const c of window) {
+    if (c.high > hh) hh = c.high;
+    if (c.low < ll) ll = c.low;
+  }
+  if (hh <= ll) return 50;
+  const close = window[window.length - 1].close;
+  return ((close - ll) / (hh - ll)) * 100;
+}
+
+/**
+ * Money Flow Index(14) at the last bar: volume-weighted RSI analogue, 0..100.
+ * Zero net money flow (flat typical prices) → 50.
+ */
+export function mfi(candles: Candle[], period = 14): number {
+  if (candles.length < period + 1) return 50;
+  let pos = 0;
+  let neg = 0;
+  for (let i = candles.length - period; i < candles.length; i++) {
+    const tpPrev = (candles[i - 1].high + candles[i - 1].low + candles[i - 1].close) / 3;
+    const tp = (candles[i].high + candles[i].low + candles[i].close) / 3;
+    const flow = tp * candles[i].volume;
+    if (tp > tpPrev) pos += flow;
+    else if (tp < tpPrev) neg += flow;
+  }
+  if (pos + neg === 0) return 50;
+  return (100 * pos) / (pos + neg);
+}
+
+export interface BollingerBands {
+  mid: number;
+  upper: number;
+  lower: number;
+  widthPct: number; // (upper - lower) / mid * 100
+}
+
+/** Bollinger Bands (SMA + population stdev) at the last bar, or null when insufficient. */
+export function bollinger(closes: number[], period = 20, mult = 2): BollingerBands | null {
+  if (closes.length < period) return null;
+  const window = closes.slice(-period);
+  const mid = window.reduce((a, b) => a + b, 0) / period;
+  const sd = stdev(window);
+  const upper = mid + mult * sd;
+  const lower = mid - mult * sd;
+  return { mid, upper, lower, widthPct: mid !== 0 ? ((upper - lower) / mid) * 100 : 0 };
+}

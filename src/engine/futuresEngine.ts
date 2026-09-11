@@ -10,6 +10,7 @@
 
 import type { Candle } from "./indicators";
 import { atr } from "./indicators";
+import type { FeatureSet } from "./features";
 import {
   scoreTrend,
   scoreMomentum,
@@ -51,6 +52,8 @@ export interface FuturesScanInput {
     takerImbalance: Deriv<number>;
   };
   weights: AdaptiveWeights;
+  /** Phase 3 feature vector — supplies the recorded featureVersion (spec §44). */
+  features?: FeatureSet;
 }
 
 export interface FuturesEngineResult {
@@ -64,6 +67,7 @@ export interface FuturesEngineResult {
   unavailable: string[]; // derivatives metrics excluded, with reasons
   strategyVersion: string;
   weightVersion: string;
+  featureVersion: string;
   atrPct: number;
   basisPct: number | null;
 }
@@ -184,6 +188,7 @@ export function runFuturesScan(input: FuturesScanInput): FuturesEngineResult {
     unavailable,
     strategyVersion: STRATEGY_VERSION,
     weightVersion: FUTURES_WEIGHT_VERSION,
+    featureVersion: input.features?.featureVersion ?? "features-2.x", // pre-Phase-3 fallback label
     atrPct: Math.round(atrPct * 100) / 100,
     basisPct: basis,
   };

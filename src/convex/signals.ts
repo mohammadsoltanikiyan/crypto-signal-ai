@@ -21,6 +21,7 @@ import {
   fetchSpotData,
   fetchFuturesData,
   supportsFutures,
+  timeUnitFor,
   type ExchangeName,
   type Timeframe,
 } from "./exchanges";
@@ -28,6 +29,8 @@ import { runSpotScan, type SpotEngineResult } from "../engine/spotEngine";
 import { runFuturesScan, type FuturesEngineResult } from "../engine/futuresEngine";
 import type { AdaptiveWeights } from "../engine/adaptive";
 import { rsi, macd, ema } from "../engine/indicators";
+import { computeFeatures, type FeatureSet } from "../engine/features";
+import { checkCandleQuality, type DataQualityReport } from "../engine/dataQuality";
 
 const exchangeArg = v.union(...EXCHANGES.map((e) => v.literal(e)));
 const timeframeArg = v.union(...TIMEFRAMES.map((t) => v.literal(t)));
@@ -199,6 +202,8 @@ export const insertSignalInternal = internalMutation({
     categoryScores: v.array(v.object({ category: v.string(), score: v.number() })),
     strategyVersion: v.string(),
     weightVersion: v.string(),
+    featureVersion: v.string(),
+    dataQuality: v.string(), // JSON-serialized DataQualityReport (spec §36/§44)
     unavailable: v.optional(v.array(v.string())),
     basisPct: v.optional(v.number()),
   },
@@ -272,6 +277,7 @@ function signalInsertFields(
   price: number,
   priceChangePct24h: number,
   closes: number[],
+  dq: DataQualityReport,
 ) {
   return {
     symbol: item.symbol,
@@ -292,6 +298,8 @@ function signalInsertFields(
     categoryScores: result.categories.map((c) => ({ category: c.category, score: c.score })),
     strategyVersion: result.strategyVersion,
     weightVersion: result.weightVersion,
+    featureVersion: result.featureVersion,
+    dataQuality: JSON.stringify(dq),
     ...(result.marketType === "FUTURES"
       ? { unavailable: result.unavailable, basisPct: result.basisPct ?? undefined }
       : {}),
@@ -319,6 +327,7 @@ async function scanOne(
         `No futures market data for ${item.symbol} on ${exchange} ${timeframe}. Futures is supported on binance, bybit, okx only.`,
       );
     }
+    const { dq, features } = vetData(data.klines, item, exchange);
     const weights = await ctx.runQuery(internal.signals.loadWeightsInternal, {
       exchange: item.exchange,
       marketType,
@@ -338,6 +347,7 @@ async function scanOne(
         takerImbalance: data.derivatives.takerImbalance,
       },
       weights,
+      features,
     });
     await ctx.runMutation(internal.signals.insertSignalInternal, {
       ...signalInsertFields(
@@ -346,6 +356,7 @@ async function scanOne(
         data.ticker.price,
         data.ticker.changePct24h,
         data.klines.map((k) => k.close),
+        dq,
       ),
     });
     return result;
@@ -357,6 +368,7 @@ async function scanOne(
       `No market data for ${item.symbol} on ${exchange} ${timeframe}. Check that the pair is listed on this exchange.`,
     );
   }
+  const { dq, features } = vetData(data.klines, item, exchange);
   const weights = await ctx.runQuery(internal.signals.loadWeightsInternal, {
     exchange: item.exchange,
     marketType,
@@ -369,17 +381,47 @@ async function scanOne(
     price: data.ticker.price,
     quoteVolume24h: data.ticker.quoteVolume24h,
     weights,
+    features,
   });
-  await ctx.runMutation(internal.signals.insertSignalInternal, {
-    ...signalInsertFields(
-      { ...item, marketType },
-      result,
-      data.ticker.price,
-      data.ticker.changePct24h,
-      data.klines.map((k) => k.close),
-    ),
-  });
+  await ctx.runMutation(internal.signals.insertSignalInternal, {      ...signalInsertFields(
+        { ...item, marketType },
+        result,
+        data.ticker.price,
+        data.ticker.changePct24h,
+        data.klines.map((k) => k.close),
+        dq,
+      ),
+    });
   return result;
+}
+
+/**
+ * Phase 3 gate (spec §36): no signal may be generated from invalid market
+ * data. Throws on DQ failures; otherwise returns the report (persisted on the
+ * signal for auditability) and the shared feature vector.
+ */
+function vetData(
+  klines: { time: number }[],
+  item: { symbol: string; timeframe: string },
+  exchange: ExchangeName,
+): { dq: DataQualityReport; features: FeatureSet | undefined } {
+  const dq = checkCandleQuality(
+    klines as Parameters<typeof checkCandleQuality>[0],
+    item.timeframe,
+    timeUnitFor(exchange),
+    Date.now(),
+  );
+  if (!dq.ok) {
+    const errors = dq.issues
+      .filter((i) => i.severity === "error")
+      .map((i) => i.message)
+      .join("; ");
+    throw new Error(
+      `Data quality check failed for ${item.symbol} (${exchange} ${item.timeframe}): ${errors}`,
+    );
+  }
+  const features = computeFeatures(klines as Parameters<typeof computeFeatures>[0]);
+  return { dq, features: features ?? undefined };
 }
 
 export const runScanAction = action({

@@ -9,6 +9,7 @@
 
 import type { Candle } from "./indicators";
 import { atr, vwap } from "./indicators";
+import type { FeatureSet } from "./features";
 import {
   scoreTrend,
   scoreMomentum,
@@ -39,6 +40,8 @@ export interface SpotScanInput {
   price: number;
   quoteVolume24h: number;
   weights: AdaptiveWeights;
+  /** Phase 3 feature vector — supplies the recorded featureVersion (spec §44). */
+  features?: FeatureSet;
 }
 
 export interface SpotEngineResult {
@@ -51,6 +54,7 @@ export interface SpotEngineResult {
   reasons: string[];
   strategyVersion: string;
   weightVersion: string;
+  featureVersion: string;
   atrPct: number;
   vwap: number | null;
 }
@@ -140,6 +144,7 @@ export function runSpotScan(input: SpotScanInput): SpotEngineResult {
     reasons,
     strategyVersion: STRATEGY_VERSION,
     weightVersion: SPOT_WEIGHT_VERSION,
+    featureVersion: input.features?.featureVersion ?? "features-2.x", // pre-Phase-3 fallback label
     atrPct: Math.round(atrPct * 100) / 100,
     vwap: vwap(input.candles, 30),
   };
