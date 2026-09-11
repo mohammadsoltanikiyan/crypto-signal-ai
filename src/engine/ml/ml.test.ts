@@ -11,7 +11,8 @@ import {
   prAuc, precisionRecallF1, rocAuc,
 } from "./metrics";
 import {
-  fitModel, predictProbability, selectThresholdOnTrain, sigmoid,
+  fitModel, predictProbability, selectFeaturesByCorrelation,
+  selectThresholdOnTrain, sigmoid,
   THRESHOLD_GRID, transformRow, fitStandardizer,
 } from "./logistic";
 import { buildDataset, chronologicalSplit, type DatasetRow } from "./dataset";
@@ -183,6 +184,29 @@ describe("logistic model", () => {
     const sel = selectThresholdOnTrain(m, X, y);
     expect(THRESHOLD_GRID).toContain(sel.threshold);
     expect(sel.trainF1).not.toBeNull();
+  });
+
+  test("selectFeaturesByCorrelation ranks the informative feature first", () => {
+    // f0 separates classes perfectly; f1 is noise; f2 constant.
+    const X = [
+      [-2, 5, 1], [-1, -3, 1], [1, 4, 1], [2, -5, 1],
+      [-1.5, 2, 1], [1.5, -2, 1], [-0.5, 7, 1], [0.5, -7, 1],
+    ];
+    const y = [0, 0, 1, 1, 0, 1, 0, 1];
+    const { selected, keepIdx } = selectFeaturesByCorrelation(X, y, ["f0", "f1", "f2"], 2);
+    expect(selected[0]).toBe("f0");
+    expect(selected.length).toBe(2);
+    expect(keepIdx).toEqual([0, 1]); // f2 (zero variance) must rank last
+  });
+
+  test("selectFeaturesByCorrelation: deterministic ties and degenerate-label fallback", () => {
+    const X = [[1, 2], [3, 4], [5, 6], [7, 8]];
+    const same = selectFeaturesByCorrelation(X, [0, 0, 1, 1], ["a", "b"], 1);
+    const again = selectFeaturesByCorrelation(X, [0, 0, 1, 1], ["a", "b"], 1);
+    expect(same).toEqual(again);
+    // All-one-class labels: correlation undefined → registry-order fallback.
+    const fallback = selectFeaturesByCorrelation(X, [1, 1, 1, 1], ["a", "b"], 1);
+    expect(fallback.selected).toEqual(["a"]);
   });
 });
 

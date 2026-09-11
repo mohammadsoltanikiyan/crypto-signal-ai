@@ -176,26 +176,29 @@ async function fetchKlines(
   symbol: string,
   timeframe: Timeframe,
   marketType: MarketType,
+  limit: number = KLINE_LIMIT, // training/history callers may pass more; scans keep 150
 ): Promise<KlineWithTaker[] | null> {
   const base = symbol.replace("/", "").toUpperCase();
   const pair = symbol.replace("/", "-").toUpperCase();
   const kind = marketType === "SPOT" ? "s" : "f";
-  return cachedFetch(`k:${kind}:${exchange}:${symbol}:${timeframe}`, async () => {
+  // Limit is part of the cache key so a 1000-bar history fetch can never be
+  // served as a 150-bar scan fetch (and vice versa).
+  return cachedFetch(`k:${kind}:${exchange}:${symbol}:${timeframe}:${limit}`, async () => {
     let url: string;
     let layout: KlineLayout;
     if (exchange === "binance" && marketType === "SPOT") {
-      url = `https://api.binance.com/api/v3/klines?symbol=${base}&interval=${TF_AS_IS[timeframe]}&limit=${KLINE_LIMIT}`;
+      url = `https://api.binance.com/api/v3/klines?symbol=${base}&interval=${TF_AS_IS[timeframe]}&limit=${limit}`;
       layout = "binance";
     } else if (exchange === "binance") {
-      url = `https://fapi.binance.com/fapi/v1/klines?symbol=${base}&interval=${TF_AS_IS[timeframe]}&limit=${KLINE_LIMIT}`;
+      url = `https://fapi.binance.com/fapi/v1/klines?symbol=${base}&interval=${TF_AS_IS[timeframe]}&limit=${limit}`;
       layout = "binance";
     } else if (exchange === "mexc") {
       if (marketType === "FUTURES") return null; // unsupported (capability matrix)
-      url = `https://api.mexc.com/api/v3/klines?symbol=${base}&interval=${timeframe}&limit=${KLINE_LIMIT}`;
+      url = `https://api.mexc.com/api/v3/klines?symbol=${base}&interval=${timeframe}&limit=${limit}`;
       layout = "binance"; // MEXC uses the Binance-style row layout
     } else if (exchange === "bybit") {
       const category = marketType === "SPOT" ? "spot" : "linear";
-      url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${base}&interval=${BYBIT_INTERVAL[timeframe]}&limit=${KLINE_LIMIT}`;
+      url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${base}&interval=${BYBIT_INTERVAL[timeframe]}&limit=${limit}`;
       layout = "bybit";
     } else if (exchange === "kucoin") {
       if (marketType === "FUTURES") return null; // unsupported (capability matrix)
@@ -203,7 +206,7 @@ async function fetchKlines(
       layout = "kucoin";
     } else {
       const instId = marketType === "SPOT" ? pair : `${pair}-SWAP`;
-      url = `https://www.okx.com/api/v5/market/candles?instId=${instId}&bar=${OKX_BAR[timeframe]}&limit=${KLINE_LIMIT}`;
+      url = `https://www.okx.com/api/v5/market/candles?instId=${instId}&bar=${OKX_BAR[timeframe]}&limit=${limit}`;
       layout = "okx";
     }
     const raw = await fetchJson(url, exchange);
@@ -488,11 +491,26 @@ async function fetchOkxDerivatives(
 // =========================
 // PUBLIC DATA FETCHERS
 // =========================
+/**
+ * Extended kline history for the ML pipeline / backtests. Scans keep their
+ * 150-bar default (unchanged behavior); training explicitly requests more.
+ * Per-exchange maximums: binance/mexc/bybit 1000, okx 300, kucoin server-side
+ * (no limit param). Returns null when the exchange cannot serve the request.
+ */
+export async function fetchKlinesHistory(
+  exchange: ExchangeName,
+  symbol: string,
+  timeframe: Timeframe,
+  marketType: MarketType,
+  limit: number,
+): Promise<KlineWithTaker[] | null> {
+  return fetchKlines(exchange, symbol, timeframe, marketType, limit);
+}
+
 export interface SpotData {
   klines: KlineWithTaker[];
   ticker: Ticker;
 }
-
 export async function fetchSpotData(
   exchange: ExchangeName,
   symbol: string,

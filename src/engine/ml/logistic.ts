@@ -138,6 +138,55 @@ export function predictProbability(model: LogisticModel, x: number[]): number {
 
 export const THRESHOLD_GRID = Array.from({ length: 21 }, (_, i) => 0.3 + i * 0.02);
 
+/**
+ * Train-only univariate feature filter (spec Rule 8/§14 — small-sample guard).
+ * Ranks features by |point-biserial correlation| with the label computed on
+ * TRAIN ROWS ONLY and keeps the top `maxFeatures`. With 30 training rows and
+ * 19 features an unregularized-in-practice logistic fit is overparameterized;
+ * this filter is the minimal, deterministic, documented remedy. Fitting on
+ * train only means no leakage (spec Rule 4/§39).
+ */
+export function selectFeaturesByCorrelation(
+  X: number[][],
+  y: number[],
+  featureNames: string[],
+  maxFeatures: number,
+): { selected: string[]; keepIdx: number[] } {
+  const d = X[0]?.length ?? 0;
+  if (X.length === 0 || d === 0) return { selected: [], keepIdx: [] };
+  const n = X.length;
+  const pos = y.filter((v) => v === 1).length;
+  const neg = n - pos;
+  if (pos === 0 || neg === 0) {
+    // Degenerate labels: keep the first maxFeatures in registry order —
+    // ranking by correlation is undefined without both classes.
+    const keepIdx = featureNames.map((_, i) => i).slice(0, Math.max(1, maxFeatures));
+    return { selected: keepIdx.map((i) => featureNames[i]!), keepIdx };
+  }
+  const scores: Array<{ i: number; r: number }> = [];
+  for (let j = 0; j < d; j++) {
+    let meanAll = 0;
+    for (let i = 0; i < n; i++) meanAll += X[i]![j]!;
+    meanAll /= n;
+    let meanPos = 0;
+    let meanNeg = 0;
+    for (let i = 0; i < n; i++) {
+      if (y[i] === 1) meanPos += X[i]![j]!;
+      else meanNeg += X[i]![j]!;
+    }
+    meanPos /= pos;
+    meanNeg /= neg;
+    let varAll = 0;
+    for (let i = 0; i < n; i++) varAll += (X[i]![j]! - meanAll) ** 2;
+    const sd = Math.sqrt(varAll / n);
+    const r = sd < 1e-12 ? 0 : ((meanPos - meanNeg) / sd) * Math.sqrt(pos * neg / n);
+    scores.push({ i: j, r: Math.abs(r) });
+  }
+  scores.sort((a, b) => b.r - a.r || a.i - b.i); // deterministic ties by index
+  const keepIdx = scores.slice(0, Math.max(1, maxFeatures)).map((s) => s.i).sort((a, b) => a - b);
+  return { selected: keepIdx.map((i) => featureNames[i]!), keepIdx };
+}
+
 export interface ThresholdSelection {
   threshold: number;
   trainF1: number | null;

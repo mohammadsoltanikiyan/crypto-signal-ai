@@ -670,6 +670,61 @@ vetoed; pre-Phase-3 inputs (no features) still scan with UNKNOWN regime.
 
 ---
 
+# Phase 6 — Real ML Pipeline (Meta-Labeling)
+
+## Objective
+
+Replace the heuristic "win probability" with a REAL trained model (spec §14): historical data → decision-time features → triple-barrier outcome labels → chronological purge/embargo split → logistic baseline → calibration/AUC metrics → versioned model registry. Never call an untrained score a probability again.
+
+## What Was Built
+
+| Layer | Change |
+|---|---|
+| **metrics.ts** (`ml-metrics-1.0.0`) | ROC-AUC (midrank Mann–Whitney), PR-AUC (average precision), precision/recall/F1, Brier, calibration curve, confusion, class balance — all null-safe, never fabricated |
+| **logistic.ts** (`logreg-l2-1.0.0`) | Deterministic full-batch GD (zero init), train-only standardizer, numerically stable sigmoid, train-only max-F1 threshold over a fixed grid, versioned artifact; train-only univariate feature filter for small samples |
+| **dataset.ts** (`dataset-1.0.0`) | Meta-label rows (features ≤ i + triple-barrier outcome), offline candle-validity floor, chronological split with purge + embargo; no shuffling anywhere |
+| **gate.ts** (`gate-1.0.0`) | Probability gate scoring with decision-time features |
+| **pipeline.ts** (`pipeline-1.0.0`) | ONE shared orchestration used by both the Convex action and the CLI script (spec §48) |
+| **Convex** | `mlModels` append-only registry (§43 fields), `trainMetaModel` action (extended 1000/300-bar history fetch), `listModels` query |
+| **scripts/train-model.ts** | Runnable real-data training with scope annotations |
+
+## REAL Training Run (measured, live OKX BTC/USDT 1h SPOT, 300 bars)
+
+- 54 engine candidates → 54 dataset rows → split train 30 / validation 17, **7 purged** (embargo = maxHoldingBars+1)
+- Threshold 0.30 selected on train only; train F1 = 1.0 (red flag by itself)
+- **Out-of-sample: ROC-AUC null (validation had 0 winning trades in 17), Brier 0.947, precision 0**
+- First run (19 features, 30 rows — n < d) collapsed identically; fixed with train-only feature selection → 3 features (`emaStackSpreadPct`, `bbWidthPct`, `realizedVolPct`)
+
+**Honest conclusion: NO out-of-sample edge is demonstrated on this window.** The validation block contained zero positive outcomes — any model scores badly there. Per Rule 7, the threshold and grid were NOT retuned after seeing validation. Numbers are reported as measured, not manufactured.
+
+## Bugs Found & Fixed
+
+- **M-1** — two corrupted `write_file` generations (invalid tokens/stubs) landed on disk; caught by the Convex compile gate, both files rewritten cleanly
+- **M-2** — n < d overfitting (30 rows × 19 features) → added train-only feature selection (small-sample guard), tested
+- **Environment** — Binance geo-blocked (HTTP 451), Bybit 403 from this host; OKX works → exchange parameterized; scans unaffected (150-bar path unchanged, Rule 11)
+
+## Quantitative Validation
+
+- 199/199 tests (up from 170): hand-computed metric references (0.75 ROC-AUC, 5/6 AP), midrank ties, determinism, point-in-time dataset safety, purge/embargo boundary properties (strict-overlap rule verified), gate behavior, separable-synthetic end-to-end (AUC > 0.9, Brier beats base rate)
+- Live run reproduced end-to-end through the same shared code path as the Convex action
+
+## CPCV Status
+
+**CPCV NOT YET JUSTIFIED** (spec §18): ~54 events per symbol-window is far below any defensible floor for combinatorial validation.
+
+## Known Limitations
+
+1. Single chronological split — NOT walk-forward validated (Phase 7)
+2. Historical futures candidates run with derivatives UNAVAILABLE (no wired historical funding/OI) — price/volume features only
+3. ~54 events/window is small; more symbols/timeframes per user are needed before any edge claim
+4. Live gate integration deferred (spec §13 ordering: ML sits after regime/risk; wiring is Phase 7+)
+
+## Gate Status
+
+**PASS_WITH_LIMITATIONS** — 199/199 tests ✅ · Convex ✅ · tsc 0 ✅ · eslint 0 ✅ · real training run executed and recorded honestly; **edge NOT VALIDATED out-of-sample** (stated, per Rule 14).
+
+---
+
 # Phase 5 — Triple-Barrier Labeling & Backtesting Framework
 
 ## Objective

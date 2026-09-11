@@ -1,0 +1,226 @@
+// Shared meta-label training pipeline — Phase 6.
+//
+// ONE orchestration used by BOTH entry points (spec §48 reproducibility):
+//   • the Convex action (src/convex/ml.ts) — persists to the model registry
+//   • scripts/train-model.ts — runnable, prints the full artifact JSON
+//
+// Stages (all documented, all pure):
+//   1. candidates   — the REAL spot/futures engines run over history
+//                     (prefix series, quote-volume rollups; no future bars)
+//   2. dataset      — decision-time features + triple-barrier outcome labels
+//   3. split        — chronological with purge + embargo (no shuffling)
+//   4. train        — deterministic logistic regression, train rows only
+//   5. threshold    — max-F1 over a fixed grid on TRAIN predictions only
+//   6. evaluate     — OUT-OF-SAMPLE metrics on the validation block
+//
+// Failure is explicit: every insufficiency throws a reason-coded Error.
+// Never fabricates metrics or imputes data.
+//
+// Producer: Mohammad Mahdi Soltani Kiyan
+
+import type { Candle } from "../indicators";
+import { runSpotScan } from "../spotEngine";
+import { runFuturesScan } from "../futuresEngine";
+import { unavailable } from "../derivatives";
+import { buildDataset, chronologicalSplit, type Dataset, type ChronologicalSplit } from "./dataset";
+import {
+  fitModel,
+  predictProbability,
+  selectFeaturesByCorrelation,
+  selectThresholdOnTrain,
+  DEFAULT_TRAIN_CONFIG,
+  type LogisticModel,
+  type ThresholdSelection,
+} from "./logistic";
+import {
+  brierScore,
+  calibrationCurve,
+  classBalance,
+  confusionMatrix,
+  precisionRecallF1,
+  prAuc,
+  rocAuc,
+  type ClassBalance,
+} from "./metrics";
+import { FEATURE_VERSION } from "../features";
+import type { StrategySignal, TripleBarrierConfig } from "../labeling";
+
+export const PIPELINE_VERSION = "pipeline-1.0.0";
+
+export const DEFAULT_LABELING: TripleBarrierConfig = {
+  tpPct: 0.03,
+  slPct: 0.02,
+  maxHoldingBars: 24,
+  feesPct: 0.0004,
+  slippagePct: 0.0002,
+  intrabarAssumption: "pessimistic",
+};
+
+export interface PipelineOptions {
+  marketType: "SPOT" | "FUTURES";
+  exchange: string;
+  symbol: string;
+  timeframe: string;
+  barMs: number;
+  /** Bars skipped before the first candidate (engine warmup). Default 60. */
+  warmupBars?: number;
+  labeling?: TripleBarrierConfig;
+  validationFraction?: number;
+  /** Default maxHoldingBars + 1 (a label window can never span the boundary). */
+  embargoBars?: number;
+}
+
+export interface OutOfSampleMetrics {
+  rocAuc: number | null;
+  prAuc: number | null;
+  brier: number | null;
+  precisionRecallF1: { precision: number | null; recall: number | null; f1: number | null };
+  confusion: { tp: number; fp: number; tn: number; fn: number };
+  calibrationBins: ReturnType<typeof calibrationCurve>;
+}
+
+export interface TrainingArtifacts {
+  pipelineVersion: string;
+  candidates: StrategySignal[];
+  dataset: Dataset;
+  split: ChronologicalSplit;
+  /** Feature subset selected on train rows only (small-sample guard). */
+  selectedFeatures: string[];
+  model: LogisticModel;
+  threshold: ThresholdSelection;
+  metrics: OutOfSampleMetrics;
+  classBalance: ClassBalance;
+}
+
+/** Trailing 24h quote volume ending at bar i (Σ close × volume). */
+export function quoteVolume24h(candles: ReadonlyArray<Candle>, i: number, barMs: number): number {
+  const span = Math.min(candles.length, Math.max(1, Math.round(86_400_000 / barMs)));
+  let sum = 0;
+  for (let j = Math.max(0, i - span + 1); j <= i; j++) {
+    sum += candles[j]!.close * candles[j]!.volume;
+  }
+  return sum;
+}
+
+/** Generate candidate signals by running the real engine over history. */
+export function historicalCandidates(
+  opts: PipelineOptions,
+  candles: Candle[],
+): StrategySignal[] {
+  const out: StrategySignal[] = [];
+  const start = Math.max(opts.warmupBars ?? 60, 0);
+  for (let i = start; i < candles.length - 1; i++) {
+    const prefix = candles.slice(0, i + 1);
+    const last = prefix[prefix.length - 1]!;
+    const qv = quoteVolume24h(candles, i, opts.barMs);
+    if (opts.marketType === "SPOT") {
+      const res = runSpotScan({
+        symbol: opts.symbol, exchange: opts.exchange, timeframe: opts.timeframe,
+        candles: prefix,
+        price: last.close,
+        quoteVolume24h: qv,
+        weights: {},
+      });
+      if (res.side === "LONG") out.push({ index: i, side: "LONG" });
+    } else {
+      // Historical futures run WITHOUT derivatives (no wired historical
+      // funding/OI endpoints yet): UNAVAILABLE with a reason — never today's
+      // values projected backward (leakage).
+      const res = runFuturesScan({
+        symbol: opts.symbol, exchange: opts.exchange, timeframe: opts.timeframe,
+        candles: prefix,
+        price: last.close,
+        quoteVolume24h: qv,
+        spotPrice: unavailable("historical spot series not wired for training"),
+        derivatives: {
+          fundingRatePct: unavailable("historical funding not wired for training"),
+          fundingHistory: unavailable("historical funding not wired for training"),
+          oiChangePct: unavailable("historical OI not wired for training"),
+          takerImbalance: unavailable("historical taker flow not wired for training"),
+        },
+        weights: {},
+      });
+      if (res.side === "LONG" || res.side === "SHORT") out.push({ index: i, side: res.side });
+    }
+  }
+  return out;
+}
+
+export function runTrainingPipeline(
+  candles: Candle[],
+  opts: PipelineOptions,
+): TrainingArtifacts {
+  if (candles.length < 200) {
+    throw new Error(`INSUFFICIENT_DATA: got ${candles.length} candles, need >= 200`);
+  }
+  const labeling = opts.labeling ?? DEFAULT_LABELING;
+  const validationFraction = opts.validationFraction ?? 0.3;
+  const embargoBars = opts.embargoBars ?? labeling.maxHoldingBars + 1;
+
+  const candidates = historicalCandidates(opts, candles);
+  if (candidates.length < 20) {
+    throw new Error(
+      `INSUFFICIENT_SIGNALS: engine emitted ${candidates.length} candidates, need >= 20`,
+    );
+  }
+
+  const dataset = buildDataset(candles, candidates, labeling);
+  if (dataset.report.built < 20) {
+    throw new Error(`INSUFFICIENT_DATASET: built ${dataset.report.built} rows`);
+  }
+
+  const split = chronologicalSplit(dataset.rows, { validationFraction, embargoBars });
+  if (!split) throw new Error("SPLIT_FAILED: dataset too small after filtering");
+
+  // 4) Feature selection on TRAIN ROWS ONLY (small-sample guard, no leakage),
+  // then train on the reduced vector.
+  const trainRows = split.train;
+  const selection = selectFeaturesByCorrelation(
+    trainRows.map((r) => r.x),
+    trainRows.map((r) => r.y),
+    dataset.featureNames,
+    Math.max(2, Math.floor(trainRows.length / 10)),
+  );
+  const keepIdx = selection.keepIdx;
+  const model = fitModel(
+    trainRows.map((r) => keepIdx.map((j) => r.x[j]!)),
+    trainRows.map((r) => r.y),
+    selection.selected,
+    FEATURE_VERSION,
+    DEFAULT_TRAIN_CONFIG,
+  );
+
+  // 5) Threshold from TRAIN predictions ONLY (spec Rule 7).
+  const threshold = selectThresholdOnTrain(
+    model,
+    trainRows.map((r) => keepIdx.map((j) => r.x[j]!)),
+    trainRows.map((r) => r.y),
+  );
+
+  // 6) OUT-OF-SAMPLE evaluation on the untouched validation block (same
+  // train-selected features).
+  const valY = split.validation.map((r) => r.y);
+  const probs = split.validation.map((r) => predictProbability(model, keepIdx.map((j) => r.x[j]!)));
+  const preds = probs.map((p) => (p >= threshold.threshold ? 1 : 0));
+  const cm = confusionMatrix(valY, preds);
+  const metrics: OutOfSampleMetrics = {
+    rocAuc: rocAuc(valY, probs),
+    prAuc: prAuc(valY, probs),
+    brier: brierScore(valY, probs),
+    precisionRecallF1: precisionRecallF1(cm),
+    confusion: cm,
+    calibrationBins: calibrationCurve(valY, probs, 10),
+  };
+
+  return {
+    pipelineVersion: PIPELINE_VERSION,
+    candidates,
+    dataset,
+    split,
+    selectedFeatures: selection.selected,
+    model,
+    threshold,
+    metrics,
+    classBalance: classBalance(valY),
+  };
+}
