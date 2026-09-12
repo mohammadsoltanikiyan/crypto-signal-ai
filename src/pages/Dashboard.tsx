@@ -70,6 +70,22 @@ interface CalibrationView {
   oofBrierBefore?: number | null;
   oofBrierAfter?: number | null;
 }
+// Phase 3 data-quality report is persisted as a JSON string — read defensively.
+function dataQualityView(raw: string | undefined): { quality: string } | null {
+  if (!raw) return null;
+  try {
+    const r = JSON.parse(raw) as { quality?: unknown };
+    return typeof r?.quality === "string" ? { quality: r.quality } : null;
+  } catch {
+    return null;
+  }
+}
+
+const dqChipStyles: Record<string, string> = {
+  GOOD: "border-gate-pass/30 bg-gate-pass/5 text-gate-pass",
+  DEGRADED: "border-gate-warn/30 bg-gate-warn/5 text-gate-warn",
+  BAD: "border-gate-block/30 bg-gate-block/5 text-gate-block",
+};
 
 const gateStyles: Record<string, string> = {
   PASS: "border-gate-pass/40 bg-gate-pass/10 text-gate-pass",
@@ -208,6 +224,7 @@ function SignalCard({
   signal,
   analysis,
   model,
+  history,
   scanning,
   analyzing,
   training,
@@ -224,6 +241,7 @@ function SignalCard({
   signal?: Signal;
   analysis?: Analysis;
   model?: MlModel;
+  history?: { score: number; probability: number }[];
   scanning: boolean;
   analyzing: boolean;
   training: boolean;
@@ -239,6 +257,8 @@ function SignalCard({
   const canFeedback =
     signal && signal.side !== "NEUTRAL" && !signal.feedback;
   const canPaper = signal && (signal.side === "LONG" || signal.side === "SHORT");
+
+  const dq = signal ? dataQualityView(signal.dataQuality) : null;
 
   // Model artifact views (persisted as v.any() — read defensively, Phase 6/7).
   const mv: MetricsView = (model?.metrics as MetricsView) ?? {};
@@ -365,6 +385,14 @@ function SignalCard({
         )}
         {signal && (
           <>
+            {(history?.length ?? 0) >= 2 && (
+              <div className="flex items-center justify-end gap-2">
+                <span className="font-mono text-[10px] tracking-wider text-muted-foreground">
+                  SCORE HISTORY ({history!.length})
+                </span>
+                <ScoreSpark points={history!} />
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
               {[
                 { label: "PRICE", value: `$${fmtPrice(signal.price)}` },
@@ -415,6 +443,16 @@ function SignalCard({
               {signal.regime && (
                 <span className={`rounded border px-2 py-0.5 font-mono text-xs ${regimeStyle(signal.regime)}`}>
                   {signal.regime.replace(/_/g, " ")}
+                </span>
+              )}
+              {dq && (
+                <span className={`rounded border px-2 py-0.5 font-mono text-xs ${dqChipStyles[dq.quality] ?? "border-border text-muted-foreground"}`}>
+                  DQ {dq.quality}
+                </span>
+              )}
+              {signal.basisPct != null && (
+                <span className="rounded border border-border/60 bg-secondary/30 px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                  BASIS {signal.basisPct >= 0 ? "+" : ""}{signal.basisPct.toFixed(2)}%
                 </span>
               )}
               {signal.riskVerdict && (
@@ -533,6 +571,124 @@ function SignalCard({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+// Score sparkline over this scope's recent scans (chronological left→right).
+// Pure SVG from props — deterministic, no hooks, no time reads.
+function ScoreSpark({ points }: { points: { score: number }[] }) {
+  if (points.length < 2) return null;
+  const w = 96;
+  const h = 28;
+  const step = w / (points.length - 1);
+  const y = (score: number) => h / 2 - (Math.max(-100, Math.min(100, score)) / 100) * (h / 2 - 2);
+  const d = points
+    .map((p, i) => `${i === 0 ? "M" : "L"}${(i * step).toFixed(2)},${y(p.score).toFixed(2)}`)
+    .join(" ");
+  const last = points[points.length - 1].score;
+  const color = last > 0 ? "text-gate-pass" : last < 0 ? "text-gate-block" : "text-muted-foreground";
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className={`h-7 w-24 ${color}`} aria-hidden>
+      <line x1="0" y1={h / 2} x2={w} y2={h / 2} stroke="currentColor" strokeOpacity="0.25" strokeDasharray="2 3" strokeWidth="1" />
+      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+// ---------- Terminal list (Phase 10) ----------
+// Market-type-scoped view: one terminal per SPOT / FUTURES with its own empty
+// state and futures capability note (T7 — differentiated terminals). All data
+// flows in from the Dashboard; the component stays presentational.
+function TerminalList({
+  marketType,
+  items,
+  signals,
+  analyses,
+  models,
+  history,
+  scanningIds,
+  analyzingIds,
+  trainingIds,
+  paperIds,
+  onScan,
+  onAnalyze,
+  onTrain,
+  onPaper,
+  onFeedback,
+  onRemove,
+}: {
+  marketType: "SPOT" | "FUTURES";
+  items: WatchlistItem[];
+  signals: Map<string, Signal>;
+  analyses: Map<string, Analysis>;
+  models: Map<string, MlModel>;
+  history: Map<string, { score: number; probability: number }[]>;
+  scanningIds: Set<string>;
+  analyzingIds: Set<string>;
+  trainingIds: Set<string>;
+  paperIds: Set<string>;
+  onScan: (id: Id<"watchlist">) => void;
+  onAnalyze: (symbol: string, exchange: string, timeframe: string, marketType: string, id: string) => void;
+  onTrain: (symbol: string, exchange: string, timeframe: string, marketType: string, id: string) => void;
+  onPaper: (
+    signal: Signal,
+    item: { symbol: string; exchange: string; timeframe: string; marketType?: "SPOT" | "FUTURES" },
+  ) => void;
+  onFeedback: (signalId: Id<"signals">, outcome: "win" | "loss") => void;
+  onRemove: (id: Id<"watchlist">) => void;
+}) {
+  const scoped = items.filter((i) => (i.marketType ?? "SPOT") === marketType);
+  return (
+    <div className="space-y-4">
+      {marketType === "FUTURES" && (
+        <p className="font-mono text-xs leading-5 text-muted-foreground">
+          Derivatives categories (FUNDING / OPEN_INTEREST / POSITIONING) are scored where
+          the venue exposes them — binance, bybit, okx. MEXC/KuCoin futures scans return
+          UNSUPPORTED_EXCHANGE by design; missing metrics render UNAVAILABLE, never 0.
+        </p>
+      )}
+      {scoped.length === 0 ? (
+        <Card className="border-dashed border-border/60 bg-card/40">
+          <CardContent className="py-8 text-center font-mono text-sm text-muted-foreground">
+            No {marketType.toLowerCase()} pairs on the watchlist yet — add one above and scan it.
+          </CardContent>
+        </Card>
+      ) : (
+        scoped.map((item) => {
+          const key = `${item.symbol}|${item.exchange}|${item.timeframe}|${item.marketType ?? "SPOT"}`;
+          const signal = signals.get(key);
+          return (
+            <SignalCard
+              key={item._id}
+              item={item}
+              signal={signal}
+              analysis={analyses.get(key)}
+              model={models.get(key)}
+              history={history.get(key)}
+              scanning={scanningIds.has(item._id)}
+              analyzing={analyzingIds.has(item._id)}
+              training={trainingIds.has(item._id)}
+              paperBusy={paperIds.has(item._id)}
+              hasModel={models.has(key)}
+              onScan={() => onScan(item._id)}
+              onAnalyze={() =>
+                onAnalyze(item.symbol, item.exchange, item.timeframe, item.marketType ?? "SPOT", item._id)
+              }
+              onTrain={() =>
+                onTrain(item.symbol, item.exchange, item.timeframe, item.marketType ?? "SPOT", item._id)
+              }
+              onPaper={() => {
+                if (signal) onPaper(signal, item);
+              }}
+              onRemove={() => onRemove(item._id)}
+              onFeedback={(outcome) => {
+                if (signal) onFeedback(signal._id, outcome);
+              }}
+            />
+          );
+        })
+      )}
+    </div>
   );
 }
 
@@ -839,6 +995,8 @@ export default function Dashboard() {
   const watchlist = useQuery(api.signals.listWatchlist, {});
   const signals = useQuery(api.signals.listSignals, { limit: 60 });
   const analyses = useQuery(api.signals.listAnalyses, {});
+  // Phase 10: slim per-scope scan history for the terminal sparklines.
+  const history = useQuery(api.signals.listSignalHistory, {});
   const adaptive = useQuery(api.signals.getAdaptiveStats, {});
   const runScan = useAction(api.signals.runScanAction);
   const scanAll = useAction(api.signals.scanAllAction);
@@ -854,14 +1012,6 @@ export default function Dashboard() {
     api.ml.listModels,
     user ? { userId: user._id } : "skip",
   );
-  const modelScopeKeys = useMemo(() => {
-    const set = new Set<string>();
-    for (const m of models ?? []) {
-      set.add(`${m.symbol}|${m.exchange}|${m.timeframe}|${m.marketType ?? "SPOT"}`);
-    }
-    return set;
-  }, [models]);
-
   const [scanningIds, setScanningIds] = useState<Set<string>>(new Set());
   const [analyzingIds, setAnalyzingIds] = useState<Set<string>>(new Set());
   const [trainingIds, setTrainingIds] = useState<Set<string>>(new Set());
@@ -894,6 +1044,19 @@ export default function Dashboard() {
     }
     return map;
   }, [models]);
+
+  // Chronological score/probability series per scope (query is newest-first).
+  const historyByKey = useMemo(() => {
+    const map = new Map<string, { score: number; probability: number }[]>();
+    for (const h of history ?? []) {
+      const key = `${h.symbol}|${h.exchange}|${h.timeframe}|${h.marketType ?? "SPOT"}`;
+      const arr = map.get(key);
+      if (arr) arr.push({ score: h.score, probability: h.probability });
+      else map.set(key, [{ score: h.score, probability: h.probability }]);
+    }
+    for (const arr of map.values()) arr.reverse();
+    return map;
+  }, [history]);
 
   const handleSignOut = async () => {
     await signOut();
@@ -1137,18 +1300,45 @@ export default function Dashboard() {
             </TabsTrigger>
           </TabsList>
           <TabsContent value="spot" className="space-y-4">
-            <TerminalList marketType="SPOT" />
+            <TerminalList
+              marketType="SPOT"
+              items={watchlist ?? []}
+              signals={signalByKey}
+              analyses={analysisByKey}
+              models={modelByKey}
+              history={historyByKey}
+              scanningIds={scanningIds}
+              analyzingIds={analyzingIds}
+              trainingIds={trainingIds}
+              paperIds={paperIds}
+              onScan={scan}
+              onAnalyze={analyzePair}
+              onTrain={train}
+              onPaper={paperOpen}
+              onFeedback={grade}
+              onRemove={remove}
+            />
           </TabsContent>
           <TabsContent value="futures" className="space-y-4">
-            <TerminalList marketType="FUTURES" />
+            <TerminalList
+              marketType="FUTURES"
+              items={watchlist ?? []}
+              signals={signalByKey}
+              analyses={analysisByKey}
+              models={modelByKey}
+              history={historyByKey}
+              scanningIds={scanningIds}
+              analyzingIds={analyzingIds}
+              trainingIds={trainingIds}
+              paperIds={paperIds}
+              onScan={scan}
+              onAnalyze={analyzePair}
+              onTrain={train}
+              onPaper={paperOpen}
+              onFeedback={grade}
+              onRemove={remove}
+            />
           </TabsContent>
-          <TabsContent value="adaptive">
-            <AdaptivePanel rows={adaptive ?? []} />
-          </TabsContent>
-          <TabsContent value="paper" className="space-y-4">
-            <PaperPanel />
-          </TabsContent>
-        </Tabs>
           <TabsContent value="adaptive">
             <AdaptivePanel rows={adaptive ?? []} />
           </TabsContent>

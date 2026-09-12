@@ -1182,3 +1182,122 @@ OPEN marks, funding accrual), manual fill direction, versioned constants.
 **PASS** — 273/273 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅
 (fees/slippage/sizing priors declared and NOT empirically tuned; validation
 deferred to outcome data per Rule 14.)
+
+---
+
+# Phase 10 — Differentiated SPOT / FUTURES Terminals (Frontend, T7)
+
+*Completed 2026-09-12 · Producer: Mohammad Mahdi Soltani Kiyan*
+
+## Objective
+
+Close debt T7 ("UI single-page; no Spot/Futures differentiated terminals, no signal
+detail"): replace the single undifferentiated signal list with market-type-scoped
+terminals, give each scope a per-scope score-history sparkline, and surface the
+per-signal audit details (data quality, basis) the engine has produced since Phase 3
+but the UI never displayed.
+
+## What Changed
+
+| Layer | Change |
+|---|---|
+| **SPOT / FUTURES terminals** | The signal list split into two `TabsContent` terminals, each rendered by a new presentational `TerminalList` component that filters the watchlist by market type (same `marketType ?? "SPOT"` convention as the backend) and shows only that market's signals/analyses/models. Each terminal has its own empty state; FUTURES states the derivatives capability matrix (binance/bybit/okx score FUNDING/OPEN_INTEREST/POSITIONING; MEXC/KuCoin return UNSUPPORTED_EXCHANGE; missing metrics render UNAVAILABLE, never 0). |
+| **Score history sparkline** | The interrupted prior turn had already added a slim backend projection `listSignalHistory` (score/probability per scan, capped 400 rows, user-scoped) for "terminal sparklines" but built no consumer. Completed it: `historyByKey` groups scans chronologically per scope; a pure-SVG `ScoreSpark` (no hooks, no time reads, clamped to -100..100) draws the recent score path on every card, green when the last score is positive, red when negative. Hidden until >= 2 scans exist. |
+| **Signal detail chips** | Cards now render a **DQ** chip (GOOD/DEGRADED/BAD from the persisted Phase 3 data-quality JSON, parsed defensively — invalid JSON means no chip, never a crash) and a **BASIS** chip (futures basis %, futures signals only) alongside regime/risk/SL/TP/liquidation details. |
+| **Dashboard refactor** | The Dashboard keeps ALL data fetching (watchlist, signals, analyses, models, history, busy-state sets) and ALL handlers; per-market rendering is delegated to `TerminalList` via props. Dead `modelScopeKeys` memo removed (superseded by `modelByKey`). |
+| **No engine changes** | Category scoring, regime, risk, ML gate, paper trading untouched — Rule 11. All schema fields consumed already existed; the only backend addition is the read-only projection query from the interrupted turn, now verified deployed. |
+
+## Files Changed
+
+- `src/pages/Dashboard.tsx` — TerminalList + ScoreSpark components, terminal tabs, DQ/basis chips, history map, dead-memo removal, broken-tail repair (below)
+- `src/convex/signals.ts` — no change this phase (the `listSignalHistory` projection landed in the interrupted edit; verified + deployed here)
+- `PHASE_REPORT.md` — this report
+
+## Bugs Found & Fixed
+
+- **F-1 (self-introduced, caught by tsc)** — the previous turn's Phase 10 edit was
+  interrupted mid-write: the JSX tail of Dashboard.tsx contained a duplicated
+  `TabsContent`/`</Tabs>` block (TS17002 x2, TS1005, TS1109 — the app could not
+  compile at all), and `TerminalList` was referenced but never defined. Both
+  repaired: the duplicate block removed and the component actually implemented.
+- **F-2 (caught by eslint after the refactor)** — `modelScopeKeys` became dead code;
+  removed rather than fake-referenced.
+- **F-3 (caught by tsc)** — `ScoreSpark` initially read the history map from module
+  scope (`history` resolved to the DOM `History` global, `key` out of scope);
+  history is now a proper prop threaded TerminalList → SignalCard, and a duplicated
+  type annotation introduced while threading was removed.
+
+## Tests Run
+
+| Suite | Command | Result |
+|---|---|---|
+| All engine suites | `bun test` | ✅ 289 pass / 0 fail |
+| Typecheck | `bun tsc -b --noEmit` | ✅ 0 errors |
+| Lint | `bun eslint .` | ✅ 0 errors (10 pre-existing fast-refresh warnings) |
+| Convex deploy | `bun convex dev --once` | ✅ functions ready |
+
+## Quantitative Validation
+
+- UI is a pure consumer: every displayed value (DQ quality, basis %, regime, risk
+  verdict, gate, adaptive multiplier, sparkline points) comes from persisted server
+  fields computed by the regression-tested engine — no client-side engine math, so
+  UI and engine cannot drift.
+- Market-type scoping verified by construction: `TerminalList` filters with the same
+  `marketType ?? "SPOT"` convention the backend and all key-maps use, so a SPOT scan
+  can never appear in the FUTURES terminal or vice versa (legacy rows remain visible
+  in SPOT, matching backend defaults).
+- `listSignalHistory` returns a user-scoped, capped projection (max 400 rows, 7
+  fields, schema-validated returns) — no unbounded payload from one hot pair.
+- 289/289 engine tests pass untouched — zero scoring/ML/risk/paper behavior change.
+
+## Security Findings
+
+- No new findings. The one new query is read-only, user-scoped via `getAuthUserId`,
+  and projects only non-sensitive numeric fields. No new mutations/actions.
+
+## Known Limitations
+
+- Terminal differentiation is presentational scoping; both terminals render the same
+  card component. Deeper per-terminal layouts are future polish.
+- The sparkline shows score only (probability is carried by the projection but not
+  yet drawn); a dedicated drill-down page and candlestick charts are not built —
+  charts were never part of T7's core.
+- The DQ chip shows the report's top-level quality only; the full issue list stays
+  in the persisted JSON (per-issue rendering per card was judged noise).
+
+## Decisions Made
+
+1. Data fetching stays in the Dashboard; `TerminalList` is presentational — one
+   source of truth for busy-state sets and handlers instead of duplicated query
+   trees per terminal.
+2. Completed the interrupted turn's backend projection rather than reverting it:
+   the file could not compile, so the only honest path was finishing the phase —
+   and the projection was sound (capped, scoped, schema-validated).
+3. FUTURES capability note lives in the terminal, not per card — venue-level facts
+   stated once.
+4. Sparkline is pure SVG from props, not a chart library: deterministic, zero
+   dependency weight, and honest about its clamped domain.
+
+## Why These Decisions Were Made
+
+- T7's essence is that a SPOT user and a FUTURES user see different, correct context.
+  Scoping by the backend's own convention avoids a display/backend drift class.
+- Pure-presentational decomposition keeps the diff to one file + one already-deployed
+  read-only query, preserves every regression-tested backend behavior, and makes the
+  terminals independently testable later.
+
+## Acceptance Criteria
+
+- [x] SPOT and FUTURES terminals with per-market scoping and empty states (T7)
+- [x] Futures capability matrix stated in the FUTURES terminal
+- [x] Per-scope score-history sparkline from the listSignalHistory projection
+- [x] Signal detail: DQ quality + basis chips rendered from persisted fields (§30)
+- [x] No engine, schema, or backend behavior change (Rule 11) — 289/289 tests untouched
+- [x] tsc 0 errors; eslint 0 errors; Convex deploy clean
+- [x] Broken-tail generation defect repaired; dead code removed
+
+## Gate Status
+
+**PASS** — 289/289 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅
+(10 pre-existing advisory warnings) · UI-only phase: no scoring/ML/risk/paper
+behavior changed.
