@@ -1493,3 +1493,68 @@ One write incident during this phase: a `signals.ts` overwrite was truncated mid
 by the edit layer. It was caught immediately and the file was restored in full from the
 byte-complete content read at the start of the phase, then re-verified by codegen,
 typecheck, and the full test suite. Net diff on `signals.ts` is exactly the P12-2 fix.
+
+---
+
+# Phase 13 — Deferred Decisions Closure (Schema Validation + Scan Performance)
+*Completed 2026-09-12 · Produced by Mohammad Mahdi Soltani Kiyan*
+
+## Objective
+
+The 12-phase mandate completed in Phase 12. This phase closes the two decisions the
+project's own documents explicitly deferred:
+
+1. **T10 / S3 — `schemaValidation: false`**: the baseline said enabling it is "a
+   migration decision (deferred to a dedicated phase with data check)". This is that
+   phase.
+2. **Baseline §9 performance**: "each item re-loads ALL weight rows for the exchange —
+   fine at personal scale, quadratic at scale."
+
+## Data check for the validation flip (required precondition)
+
+The Phase 12 audit enumerated and inspected every write path in the codebase:
+
+- `watchlist` (addWatchlist), `signals` (insertSignalInternal), `adaptiveWeights`
+  (giveFeedback insert + patch, removeWatchlist deletes), `aiAnalyses`
+  (saveAnalysisInternal), `mlModels` (recordModel), `paperAccounts`
+  (createAccountInternal / resetAccountInternal), `paperPositions`
+  (insertPaperPositionInternal / applySettlementInternal / markPositionInternal),
+  `actionLog` (limits.log + prune), `systemEvents` (recordEventInternal + prune) —
+  every insert/patch was verified field-by-field against its table validator.
+- Every value type in the app tables is covered by a Convex validator
+  (optionals for legacy tolerance; `category: v.string()` covers both market-type
+  category sets verbatim).
+- The `users`/auth tables are written exclusively by @convex-dev/auth against the same
+  `authTables` definitions, and the "do not remove" template fields are all declared.
+
+## Changes
+
+| ID | Change |
+|---|---|
+| P13-1 | `schemaValidation: true` in `schema.ts`, with a comment recording the audit basis. Convex validates **writes only** — historical documents are untouched, and the push itself performs the live data check (a schema/data conflict fails the deployment). The push succeeded: validation is now enforced on every write, so typo'd field names can no longer be silently stored. |
+| P13-2 | `scanAll` pre-loads adaptive weights **once per (exchange, marketType) group** and passes them into `scanOne`; a single scan (`runScanAction`) still loads internally. Removes the quadratic per-pair weight re-load. Semantics are unchanged (and more consistent): every pair in a run is scored against the same weight snapshot taken at run start — weights only change via feedback mutations between runs. |
+
+## Verification
+
+| Check | Command | Result |
+|---|---|---|
+| Convex push (schema + live data validation) | `bun convex dev --once` | functions ready — schema accepted with validation ON |
+| Unit tests | `bun test` | 301 pass / 0 fail |
+| Typecheck | `bun tsc -b --noEmit` | 0 errors |
+| Lint | `bun eslint .` | 0 errors (10 pre-existing advisory warnings) |
+
+## Register status after this phase
+
+- **T10/S3**: CLOSED (validation enforced).
+- **Baseline §9 weights re-load**: CLOSED (per-group pre-load).
+- Remaining, documented as accepted in Phase 12: S4 (concurrent feedback double-patch —
+  idempotent per signal, negligible at scale) and the collect-then-filter JS queries /
+  busy-wait limiter (correct, bounded, deferred until data growth demands rework).
+
+## Gate Status
+
+**PASS** — 301/301 tests · tsc 0 · eslint 0 errors · Convex clean with
+`schemaValidation: true`. No engine, scoring, ML, risk, or paper behavior changed:
+P13-2 only removes redundant DB reads, and the weight snapshot semantics are
+identical-or-stricter than before. Live trading remains disabled; Signal generation
+is not execution.

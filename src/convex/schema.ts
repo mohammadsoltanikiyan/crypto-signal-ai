@@ -266,7 +266,13 @@ const schema = defineSchema(
     }).index("by_user_symbol", ["userId", "symbol"]),
   },
   {
-    schemaValidation: false,
+    // Phase 13 (T10/S3 closure): validation enabled after the full write-path
+    // audit (Phase 12 P12-1..P12-4) confirmed every insert/patch in the
+    // codebase matches its table's validator. Convex validates WRITES only,
+    // so historical documents are untouched; app-table writers pass Convex
+    // validators by construction, and the auth tables are written by
+    // @convex-dev/auth against these same authTables definitions.
+    schemaValidation: true,
   },
 );
 

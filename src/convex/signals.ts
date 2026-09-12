@@ -395,6 +395,10 @@ async function scanOne(
     timeframe: string;
     marketType?: "SPOT" | "FUTURES";
   },
+  // Phase 13 (baseline §9): scanAll pre-loads adaptive weights once per
+  // (exchange, marketType) group and passes them here; a single scan
+  // (runScanAction) omits this and loads internally as before.
+  weightsOverride?: AdaptiveWeights,
 ): Promise<EngineResult> {
   const marketType = item.marketType ?? "SPOT"; // pre-Phase-2 rows default to SPOT
   const exchange = item.exchange as ExchangeName;
@@ -408,10 +412,12 @@ async function scanOne(
       );
     }
     const { dq, features } = vetData(data.klines, item, exchange);
-    const weights = await ctx.runQuery(internal.signals.loadWeightsInternal, {
-      exchange: item.exchange,
-      marketType,
-    });
+    const weights =
+      weightsOverride ??
+      (await ctx.runQuery(internal.signals.loadWeightsInternal, {
+        exchange: item.exchange,
+        marketType,
+      }));
     const result = runFuturesScan({
       symbol: item.symbol,
       exchange: item.exchange,
@@ -451,10 +457,12 @@ async function scanOne(
     );
   }
   const { dq, features } = vetData(data.klines, item, exchange);
-  const weights = await ctx.runQuery(internal.signals.loadWeightsInternal, {
-    exchange: item.exchange,
-    marketType,
-  });
+  const weights =
+    weightsOverride ??
+    (await ctx.runQuery(internal.signals.loadWeightsInternal, {
+      exchange: item.exchange,
+      marketType,
+    }));
   const result = runSpotScan({
     symbol: item.symbol,
     exchange: item.exchange,
@@ -546,6 +554,26 @@ export const scanAllAction = action({
     if (userId === null) throw new Error("Not authenticated");
     await enforceRateLimit(ctx, userId, "scan_all");
     const items = await ctx.runQuery(internal.signals.listWatchlistInternal, {});
+    // Phase 13 (baseline §9): one indexed weights query per (exchange,
+    // marketType) group per run instead of one per pair — removes the
+    // quadratic re-load. Semantics are unchanged and arguably more
+    // consistent: every pair in a run is scored against the same weight
+    // snapshot taken at run start (weights only change via feedback
+    // mutations between runs).
+    const weightsByGroup = new Map<string, AdaptiveWeights>();
+    const weightsFor = async (item: { exchange: string; marketType?: "SPOT" | "FUTURES" }) => {
+      const marketType = item.marketType ?? "SPOT";
+      const key = `${item.exchange}|${marketType}`;
+      let w = weightsByGroup.get(key);
+      if (!w) {
+        w = await ctx.runQuery(internal.signals.loadWeightsInternal, {
+          exchange: item.exchange,
+          marketType,
+        });
+        weightsByGroup.set(key, w);
+      }
+      return w;
+    };
     // Sequential to respect per-exchange rate limits. The whole run is the
     // measured unit: the ledger row covers every pair, partial failures are
     // recorded through the outcome callback (scanAll reports per-item errors
@@ -567,7 +595,7 @@ export const scanAllAction = action({
         }[] = [];
         for (const item of items) {
           try {
-            await scanOne(ctx, item);
+            await scanOne(ctx, item, await weightsFor(item));
             results.push({
               symbol: item.symbol,
               exchange: item.exchange,
