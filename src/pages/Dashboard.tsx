@@ -531,11 +531,27 @@ export default function Dashboard() {
   const runScan = useAction(api.signals.runScanAction);
   const scanAll = useAction(api.signals.scanAllAction);
   const analyze = useAction(api.signals.analyzeWithAI);
+  const trainModel = useAction(api.ml.trainMetaModel);
   const feedback = useMutation(api.signals.giveFeedback);
   const removeItem = useMutation(api.signals.removeWatchlist);
 
+  // Newest trained model per scope (registry is append-only; first hit wins
+  // since listModels is newest-first) — used for the Train/Retrain card state.
+  const models = useQuery(
+    api.ml.listModels,
+    user ? { userId: user._id } : "skip",
+  );
+  const modelScopeKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of models ?? []) {
+      set.add(`${m.symbol}|${m.exchange}|${m.timeframe}|${m.marketType ?? "SPOT"}`);
+    }
+    return set;
+  }, [models]);
+
   const [scanningIds, setScanningIds] = useState<Set<string>>(new Set());
   const [analyzingIds, setAnalyzingIds] = useState<Set<string>>(new Set());
+  const [trainingIds, setTrainingIds] = useState<Set<string>>(new Set());
   const [bulkScanning, setBulkScanning] = useState(false);
 
   const signalByKey = useMemo(() => {
@@ -647,6 +663,43 @@ export default function Dashboard() {
     }
   };
 
+  const train = useCallback(
+    async (
+      symbol: string,
+      exchange: string,
+      timeframe: string,
+      marketType: string,
+      id: string,
+    ) => {
+      setTrainingIds((prev) => new Set(prev).add(id));
+      try {
+        const res = await trainModel({
+          symbol,
+          exchange: exchange as (typeof EXCHANGES)[number],
+          timeframe: timeframe as (typeof TIMEFRAMES)[number],
+          marketType: marketType as "SPOT" | "FUTURES",
+        });
+        const auc = res.walkForward.status === "APPLIED" ? res.walkForward.result?.pooledAuc : null;
+        const wfNote =
+          auc != null
+            ? ` · OOF AUC ${auc.toFixed(3)}`
+            : ` · ${res.walkForward.status === "APPLIED" ? "no OOF AUC" : (res.walkForward.reason ?? "walk-forward not run")}`;
+        toast.success(`Model trained for ${symbol} (train ${res.split.train} rows)${wfNote}`, {
+          duration: 8000,
+        });
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Training failed", { duration: 8000 });
+      } finally {
+        setTrainingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }
+    },
+    [trainModel],
+  );
+
   return (
     <main className="min-h-screen bg-background text-foreground">
       {/* Header */}
@@ -751,6 +804,11 @@ export default function Dashboard() {
                   }
                   onRemove={() => void remove(item._id)}
                   onFeedback={(o) => signalByKey.get(key) && void grade(signalByKey.get(key)!._id, o)}
+                  training={trainingIds.has(item._id)}
+                  hasModel={modelScopeKeys.has(key)}
+                  onTrain={() =>
+                    void train(item.symbol, item.exchange, item.timeframe, itemMarket, item._id)
+                  }
                 />
               );
             })}
