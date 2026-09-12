@@ -984,6 +984,108 @@ marked NOT empirically tuned (validation deferred to Phase 9+ outcome data, per 
 
 ---
 
+# Phase 9 — Risk-Aware Paper Trading (Portfolio Layer)
+
+*Completed 2026-09-12 · Producer: Mohammad Mahdi Soltani Kiyan*
+
+## Objective
+
+Close debt T6 ("no risk/portfolio/paper-trading engines"): give gated signals a path
+into simulated execution with realistic fills, exact quote accounting, portfolio
+position/margin guards, and a full UI desk — while keeping live trading disabled and
+reusing the labeling.ts fill/barrier functions so paper results and backtests can
+never diverge (spec §25/§16).
+
+## What Changed
+
+| Layer | Change |
+|---|---|
+| **portfolio.ts** (`paper-1.0.0`) | Pure engine: `planPaperEntry` (10% equity fraction, futures leverage multiplier, risk-approved SL/TP when on the correct side of the fill, documented SL 2% / TP 1.5R priors otherwise), `entryGuards` (max 5 open positions, 80% margin-use cap), `settlePaperPosition` (candles strictly after the entry anchor, shared `checkBarrier` semantics pessimistic-intrabar, TIME exit at the max-holding-bar close, positions open at end-of-data stay OPEN — live paper is never force-closed), `manualExitFill`. Fees on both notionals, adverse slippage on every fill, funding accrual modeled but 0 (not fetched — disclosed). |
+| **Convex** | `paperAccounts` / `paperPositions` tables (one account per user+marketType; `cashQuote` holds REALIZED equity only — unrealized is computed live, never stored as equity). `resetPaperAccount`, `openPaperPosition` (rate-limited via the scan ledger, guards run against live state, margin reserved before insert), `settlePaperPositions` (marks open rows, settles exits, idempotent patch), `closePaperPosition` (manual close at latest close with adverse slippage). Append-only position inserts; reset refuses while positions are open. |
+| **UI — PAPER tab** | New third dashboard tab: create/reset account (100..10M equity; futures leverage cap 1..20), six live stats (cash, unrealized, mark-to-market equity, open margin, realized PnL, win rate/profit factor), open positions with live marks and manual Close, last 50 closed trades with outcome badges and fees. Explicit funding-not-modeled disclosure. |
+| **UI — Signal cards** | "Paper" action on every directional (LONG/SHORT) signal: opens a paper position from the signal's price and risk-approved SL/TP levels (priors applied with an honest note when the levels are unusable). |
+
+## Bugs Found & Fixed
+
+- **P-1 (caught by lint)** — three defensive type declarations in Dashboard.tsx
+  (`PaperAccount`, `PaperPosition`, `PaperStatsView`) were unused (Convex's generated
+  query types already provide the shapes); removed rather than fake-used.
+- **P-2 (generation glitch caught in review)** — a duplicate `fmtQuote` declaration
+  from an interrupted write landed in Dashboard.tsx (TS1116 duplicate-identifier);
+  removed the stale one-line variant, kept the null-safe formatter.
+
+## Tests Run (21 new — 273 total)
+
+Hand-computed, not snapshots: entry fill = price with adverse slippage, qty/notional
+exact quote math, futures leverage multiplier and margin = notional/leverage,
+risk levels accepted only on the correct side of the fill (else priors 2%/3% with
+`usedPriorLevels`), guards reject at the exact caps (5th open, 80% margin) and pass
+just under, settlement walks strictly-after-entry candles, pessimistic intrabar tie,
+TIME exit at the exact max-holding bar, end-of-data → OPEN with mark-to-market,
+fees on both notionals, funding = per-bar fraction × notional × bars, MFE/MAE
+extremes, LONG/SHORT symmetric, manual fill includes slippage.
+
+| Suite | Command | Result |
+|---|---|---|
+| All engine suites | `bun test` | ✅ 273 pass / 0 fail (was 252; +21 Phase 9) |
+| Typecheck | `bun tsc -b --noEmit` | ✅ 0 errors |
+| Lint | `bun eslint .` | ✅ 0 errors (10 pre-existing fast-refresh warnings) |
+| Convex deploy | `bun convex dev --once` | ✅ functions ready |
+
+## Security Findings
+
+- No real orders, no exchange keys, no withdrawals anywhere in the paper path —
+  simulated fills only, stated in the UI and in code.
+- Entries/closes are auth-gated, rate-limited through the existing scan ledger
+  (they fetch candles), user-scoped (`getAuthUserId` + ownership check on position
+  reads), and margin reservation is a single authoritative debit per entry.
+- S2 posture extended to the new cost-bearing actions; no new findings.
+
+## Known Limitations
+
+- Funding is not modeled per position (the app does not fetch per-instrument funding
+  rates) — accrued-cost machinery exists and is disclosed as zero in the UI.
+- Margin model is notional-based; maintenance-margin/wick-liquidation paths remain
+  a live-trading concern (documented; out of scope for paper).
+- No partial fills / order-book depth — modeled costs only.
+- Position fraction, fees, slippage, holding window, and caps are declared priors
+  (`paper-1.0.0`), NOT empirically tuned; `compareGated` + accumulating closed
+  trades are the validation path.
+
+## Decisions Made
+
+1. Entry fills reuse `entryFill` and exits reuse `checkBarrier`/`exitFill` from
+   labeling.ts — one execution model across labels, backtests, and paper so the
+   three can never disagree (spec §16/§25 discipline).
+2. `cashQuote` holds realized equity only; unrealized PnL is computed live and
+   displayed separately — equity figures cannot double-count marks.
+3. Reset never destroys history: it refuses while positions are open and keeps
+   closed trades (append-only settlement history).
+4. Positions still open at the end of available data stay OPEN — force-closing
+   would fabricate an exit the market hasn't provided.
+5. Risk-approved SL/TP from the signal are honored only when they sit on the
+   correct side of the actual fill; otherwise documented priors apply with an
+   explicit note surfaced to the user (no silent level substitution).
+
+## Acceptance Criteria
+
+- [x] Paper account lifecycle (create/reset, spot + futures) with guards
+- [x] Open from signals with realistic fills, fees, slippage, barriers
+- [x] Settle pass with shared barrier semantics + live marks (user-triggered API spend)
+- [x] Manual close with adverse slippage and exact quote accounting
+- [x] Stats: realized/unrealized/equity/win-rate/profit-factor/fees (never Infinity — null when no losses)
+- [x] Full UI desk + per-signal Paper action; funding disclosure
+- [x] 273/273 tests; typecheck 0; lint 0; Convex deploy clean
+- [x] Live trading remains disabled; signal generation ≠ execution
+
+## Gate Status
+
+**PASS** — 273/273 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅
+(10 pre-existing advisory warnings) · paper execution priors declared and marked
+NOT empirically tuned (validation via accumulating closed trades, per Rule 14).
+
+---
+
 # Phase 9 — Portfolio, Paper Trading & Per-User Rate Limits
 
 *Closes debt T6 ("No risk/portfolio/paper-trading engines") and security finding S2

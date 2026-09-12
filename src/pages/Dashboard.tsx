@@ -45,25 +45,6 @@ type Signal = Doc<"signals">;
 type AdaptiveRow = Doc<"adaptiveWeights">;
 type Analysis = Doc<"aiAnalyses">;
 type MlModel = Doc<"mlModels">;
-type PaperAccount = Doc<"paperAccounts">;
-type PaperPosition = Doc<"paperPositions">;
-
-// getPaperStats return shape (read defensively — computed server-side object).
-interface PaperStatsView {
-  startingEquity: number;
-  cashQuote: number;
-  openCount: number;
-  openUnrealizedQuote: number;
-  openMargin: number;
-  closedCount: number;
-  winCount: number;
-  lossCount: number;
-  winRate: number | null;
-  profitFactor: number | null;
-  totalFeesQuote: number;
-  totalFundingQuote: number;
-  realizedPnlQuote: number;
-}
 
 // Walk-forward outcome persisted as v.any() — read defensively (Phase 7).
 interface WalkForwardView {
