@@ -233,12 +233,18 @@ export const getActiveModelInternal = internalQuery({
   },
 });
 
+// Phase 12 audit (P12-1): this query previously accepted an arbitrary userId
+// argument with no auth check — any caller could read another user's model
+// registry (weights, dataset reports, metrics). It is now strictly
+// self-scoped: the user is resolved from the calling auth context only.
 export const listModels = query({
-  args: { userId: v.id("users") },
-  handler: async (ctx, args) => {
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return [];
     return await ctx.db
       .query("mlModels")
-      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .withIndex("by_user", (q) => q.eq("userId", userId))
       .order("desc")
       .take(50);
   },

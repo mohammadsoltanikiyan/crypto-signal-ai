@@ -1155,10 +1155,8 @@ export default function Dashboard() {
 
   // Newest trained model per scope (registry is append-only; first hit wins
   // since listModels is newest-first) — used for the Train/Retrain card state.
-  const models = useQuery(
-    api.ml.listModels,
-    user ? { userId: user._id } : "skip",
-  );
+  // Phase 12 audit P12-1: the query is auth-scoped server-side; no userId arg.
+  const models = useQuery(api.ml.listModels, user ? {} : "skip");
   const [scanningIds, setScanningIds] = useState<Set<string>>(new Set());
   const [analyzingIds, setAnalyzingIds] = useState<Set<string>>(new Set());
   const [trainingIds, setTrainingIds] = useState<Set<string>>(new Set());

@@ -10,7 +10,7 @@
 // Producer: Mohammad Mahdi Soltani Kiyan
 
 import { v } from "convex/values";
-import { internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
+import { internalMutation, internalQuery, type ActionCtx, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 
@@ -24,6 +24,29 @@ export const RATE_LIMITS = {
   /** ML training action (fetches long history through exchange APIs). */
   train_model: { max: 5, windowMs: 60 * 60_000 },
 } as const;
+
+// Phase 12 audit (P12-4): the actionLog ledger is bounded per (user, kind) —
+// no (user, kind) can ever need more rows than its own window cap, so older
+// rows are pure garbage. The writer prunes them on insert (same pattern as
+// the Phase 11 systemEvents retention) so the table stays O(cap) per user
+// per kind forever, with no cron dependency.
+const ACTION_LOG_HEADROOM = 10;
+
+async function pruneActionLog(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  kind: string,
+  cap: number,
+): Promise<void> {
+  const rows = await ctx.db
+    .query("actionLog")
+    .withIndex("by_user_kind_time", (q) => q.eq("userId", userId).eq("kind", kind))
+    .order("desc")
+    .collect();
+  for (const row of rows.slice(cap)) {
+    await ctx.db.delete(row._id);
+  }
+}
 
 export type RateLimitKind = keyof typeof RATE_LIMITS;
 
@@ -44,6 +67,11 @@ export const log = internalMutation({
   args: { userId: v.id("users"), kind: v.string() },
   handler: async (ctx, { userId, kind }) => {
     await ctx.db.insert("actionLog", { userId, kind, createdAt: Date.now() });
+    // Bounded ledger: prune older rows beyond the window cap + headroom.
+    const cfg = RATE_LIMITS[kind as RateLimitKind];
+    if (cfg) {
+      await pruneActionLog(ctx, userId, kind, cfg.max + ACTION_LOG_HEADROOM);
+    }
   },
 });
 

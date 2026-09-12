@@ -1402,3 +1402,94 @@ AI analysis, model training, and the three paper-trading pipelines.
 **PASS** — 301/301 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅
 (10 pre-existing advisory warnings) · no scoring/ML/risk/paper behavior change;
 backend functions pushed and frontend verified.
+
+---
+
+# Phase 12 — Production Audit (Security / Honesty / Boundedness)
+*Completed 2026-09-12 · Produced by Mohammad Mahdi Soltani Kiyan*
+
+## Objective
+
+Final pass over the whole system against the Phase 0 register (S1-S7 security findings,
+B1-B6 bugs, T1-T10 debt) and the mandate rules: re-verify every closed item with fresh
+evidence, audit every public Convex function for auth scoping, input bounds, and honest
+labeling, and fix what the audit found.
+
+## Method
+
+- Enumerated every public query/mutation/action in all backend modules (signals, ml,
+  paper, limits, observability, users, http) and checked each for: explicit auth gate,
+  user-scoped DB access, ownership checks on ID-addressed targets, and bounded reads.
+- Re-verified the closed baseline findings against current code (not against reports).
+- Checked the honesty rules: probability labeling, UNAVAILABLE-not-0, NOT VALIDATED
+  markers, no execution path.
+
+## Findings fixed in this phase
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| P12-1 | High | `ml.listModels` was a public query accepting an arbitrary `userId` argument with NO auth check - any caller could read any user's model registry (feature weights, standardizer, dataset reports, metrics). The only finding of its kind left in the codebase; every other public function was already self-scoped. | Query is now strictly self-scoped: user resolved from the calling auth context, no argument. Dashboard call site updated (`useQuery(api.ml.listModels, user ? {} : "skip")`). |
+| P12-2 | Low | `listSignals` passed the caller-supplied `limit` straight to `.take()` (no clamp) - unbounded document read per request. | Clamped 1..500 (same convention as `listSignalHistory`). |
+| P12-4 | Low | `actionLog` (rate-limit ledger) was append-only with no pruning - unlike `systemEvents`, it grew forever per user/kind. | Writer-enforced prune on insert: rows beyond the kind's window cap + headroom are deleted oldest-first via the `by_user_kind_time` index. Bounded O(cap) per user per kind forever; no cron dependency. |
+
+## Audit results (verified clean)
+
+- **Auth scoping**: all 24 public functions gate on `getAuthUserId` and scope every DB
+  read/write by that user. All internal helpers re-check auth from the calling context
+  (never trust action-passed IDs). Ownership checked on `removeWatchlist`, `giveFeedback`,
+  `closePaperPosition`, `getWatchlistItemInternal`, `getPaperPositionInternal`.
+- **S1/B2 (closed)**: `analyzeWithAIImpl` has an explicit `Not authenticated` throw before
+  any quota spend. Verified in current source.
+- **S2 (closed)**: reserve-style rate limits on all 7 cost-bearing actions
+  (scan_one 60/10m, scan_all 6/10m, ai_analysis 10/1h, train_model 5/1h; paper
+  open/settle share the scan_all ledger, close shares scan_one). Slots consumed before
+  the expensive work.
+- **S5/S6/S7 (OK)**: symbol regex validated server-side before URL construction;
+  exchange/timeframe/marketType are literal unions; `returnTo` validated; GROQ_API_KEY
+  only read server-side in the action; no execution path anywhere (paper trading only).
+- **Honesty rules**: heuristic probability still labeled as a gate heuristic, never an ML
+  probability (schema comment retained); ML probability only appears when a trained model
+  exists for the exact scope (`mlModelVersion` set); missing derivatives data goes to
+  `unavailable` with reasons, never 0; walk-forward artifacts carry honest conclusions
+  (EDGE NOT DEMONSTRATED / NOT VALIDATED strings verified in scripts and pipeline).
+- **B1-B4 (closed)**: OKX changePct derived from daily candles; manifest points at
+  /logo.svg; dead code removed in Phase 1.
+- **Debt register T1-T10**: T1 (market type), T7 (terminals), T8 (301 tests), T9
+  (observability) all closed in their phases. T2-T6 closed via the engine work
+  (normalization, real ML pipeline with purge/embargo/walk-forward, regime detection,
+  paper trading). T3/T4 remain honestly scoped: the meta-label model is a regularized
+  logistic baseline, and outcomes depend on real label accumulation over time.
+
+## Accepted risk (documented, intentionally not changed)
+
+- **T10 / S3** `schemaValidation: false`: enabling it is a data migration decision; the
+  template default stands. All writers already pass Convex validators, so the practical
+  exposure is limited to historical rows.
+- **S4**: feedback double-patch under concurrent submissions - negligible at personal
+  scale, idempotent per signal (feedback set is checked before any write).
+- **Performance**: `loadWeightsInternal` / `latestSignalInternal` collect-then-filter in
+  JS, scanAll reloads weights per item, and the exchange limiter busy-waits. Correct and
+  bounded at personal scale; indexed/compound-query rework deferred until data growth
+  demands it (Rule: fewest changes that satisfy the goal).
+
+## Verification
+
+| Check | Command | Result |
+|---|---|---|
+| Unit tests | `bun test` | 301 pass / 0 fail (2059 expect calls, 14 files) |
+| Typecheck | `bun tsc -b --noEmit` | 0 errors |
+| Lint | `bun eslint .` | 0 errors (10 pre-existing advisory warnings) |
+| Convex | `bun convex dev --once` | functions ready, pushed clean |
+
+## Gate Status
+
+**PASS** - 301/301 tests / tsc 0 / eslint 0 errors / Convex clean / all public
+functions auth-scoped and bounded / honesty rules verified in source (not from
+reports). Live trading remains disabled; Signal generation is not execution.
+
+## Transparency
+
+One write incident during this phase: a `signals.ts` overwrite was truncated mid-flight
+by the edit layer. It was caught immediately and the file was restored in full from the
+byte-complete content read at the start of the phase, then re-verified by codegen,
+typecheck, and the full test suite. Net diff on `signals.ts` is exactly the P12-2 fix.

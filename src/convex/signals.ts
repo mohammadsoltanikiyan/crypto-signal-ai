@@ -609,11 +609,15 @@ export const listSignals = query({
   handler: async (ctx, { limit }) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return [];
+    // Phase 12 audit (P12-2): clamp the caller-supplied page size to a bounded
+    // range (same convention as listSignalHistory) so no caller can request an
+    // unbounded document read.
+    const cap = Math.max(1, Math.min(500, limit ?? 50));
     const rows = await ctx.db
       .query("signals")
       .withIndex("by_user_created", (q) => q.eq("userId", userId))
       .order("desc")
-      .take(limit ?? 50);
+      .take(cap);
     return rows;
   },
 });
@@ -815,106 +819,106 @@ async function analyzeWithAIImpl(
     marketType: "SPOT" | "FUTURES";
   },
 ) {
-    // Explicit auth gate — never burn LLM quota for unauthenticated callers.
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) throw new Error("Not authenticated");
-    // S2: paid LLM tokens are rate-limited per user (reserve-style: the slot
-    // is consumed even when the Groq call fails, since capacity was reserved).
-    await enforceRateLimit(ctx, userId, "ai_analysis");
-    const signal = await ctx.runQuery(internal.signals.latestSignalInternal, {
-      symbol,
-      exchange,
-      timeframe,
-      marketType,
+  // Explicit auth gate — never burn LLM quota for unauthenticated callers.
+  const userId = await getAuthUserId(ctx);
+  if (userId === null) throw new Error("Not authenticated");
+  // S2: paid LLM tokens are rate-limited per user (reserve-style: the slot
+  // is consumed even when the Groq call fails, since capacity was reserved).
+  await enforceRateLimit(ctx, userId, "ai_analysis");
+  const signal = await ctx.runQuery(internal.signals.latestSignalInternal, {
+    symbol,
+    exchange,
+    timeframe,
+    marketType,
+  });
+  if (!signal) {
+    throw new Error(`Scan ${symbol} first, then run the AI analysis.`);
+  }
+
+  const context = [
+    `Symbol: ${symbol} (${exchange}, ${marketType}, ${timeframe})`,
+    `Side: ${signal.side} | Score: ${signal.score} | Gate: ${signal.gate} | Win probability: ${signal.probability}%`,
+    `Price: ${signal.price} | 24h change: ${signal.priceChangePct24h}%`,
+    `RSI: ${signal.rsi} | MACD hist: ${signal.macdHist} | ATR: ${signal.atrPct}% | EMA stack: ${signal.emaStack}`,
+    `Category scores: ${signal.categoryScores.map((c) => `${c.category} ${c.score}`).join(", ")}`,
+    ...(signal.marketType === "FUTURES" && signal.unavailable?.length
+      ? [`Derivatives data excluded: ${signal.unavailable.join("; ")}`]
+      : []),
+    `Reasons: ${signal.reasons.join("; ")}`,
+  ].join("\n");
+
+  const apiKey = process.env.GROQ_API_KEY;
+  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+
+  let summary: string;
+  let usedModel: string;
+
+  if (apiKey) {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model,
+        temperature: 0.4,
+        max_tokens: 600,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are a crypto trading signal analyst. Given a quantitative scan of a market, write a concise trading-desk note (max 180 words). Structure: verdict line, then 3-5 bullet points covering trend, momentum, volatility/volume risk, the ML gate, and (for futures) derivatives positioning. Use plain text with dashes for bullets. Be direct and quantitative; no disclaimers.",
+          },
+          { role: "user", content: context },
+        ],
+      }),
+      signal: AbortSignal.timeout(20_000),
     });
-    if (!signal) {
-      throw new Error(`Scan ${symbol} first, then run the AI analysis.`);
+    if (!res.ok) {
+      throw new Error(`Groq API error ${res.status}: ${(await res.text()).slice(0, 200)}`);
     }
-
-    const context = [
-      `Symbol: ${symbol} (${exchange}, ${marketType}, ${timeframe})`,
-      `Side: ${signal.side} | Score: ${signal.score} | Gate: ${signal.gate} | Win probability: ${signal.probability}%`,
-      `Price: ${signal.price} | 24h change: ${signal.priceChangePct24h}%`,
-      `RSI: ${signal.rsi} | MACD hist: ${signal.macdHist} | ATR: ${signal.atrPct}% | EMA stack: ${signal.emaStack}`,
-      `Category scores: ${signal.categoryScores.map((c) => `${c.category} ${c.score}`).join(", ")}`,
-      ...(signal.marketType === "FUTURES" && signal.unavailable?.length
-        ? [`Derivatives data excluded: ${signal.unavailable.join("; ")}`]
-        : []),
-      `Reasons: ${signal.reasons.join("; ")}`,
-    ].join("\n");
-
-    const apiKey = process.env.GROQ_API_KEY;
-    const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
-
-    let summary: string;
-    let usedModel: string;
-
-    if (apiKey) {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({
-          model,
-          temperature: 0.4,
-          max_tokens: 600,
-          messages: [
-            {
-              role: "system",
-              content:
-                "You are a crypto trading signal analyst. Given a quantitative scan of a market, write a concise trading-desk note (max 180 words). Structure: verdict line, then 3-5 bullet points covering trend, momentum, volatility/volume risk, the ML gate, and (for futures) derivatives positioning. Use plain text with dashes for bullets. Be direct and quantitative; no disclaimers.",
-            },
-            { role: "user", content: context },
-          ],
-        }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!res.ok) {
-        throw new Error(`Groq API error ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    const content = data.choices?.[0]?.message?.content?.trim();
+    if (!content) throw new Error("Groq returned an empty response.");
+    summary = content;
+    usedModel = model;
+  } else {
+    // Rule-based fallback so the feature works without a key
+    const lines: string[] = [];
+    lines.push(
+      `${signal.side} bias on ${symbol} ${marketType} ${timeframe} — score ${signal.score}, gate ${signal.gate} at ${signal.probability}% win probability.`,
+    );
+    const trend = signal.categoryScores.find((c) => c.category === "TREND");
+    if (trend) lines.push(`- Trend: EMA stack ${signal.emaStack} (score ${trend.score}).`);
+    const mom = signal.categoryScores.find((c) => c.category === "MOMENTUM");
+    if (mom) lines.push(`- Momentum: RSI ${signal.rsi}, MACD hist ${signal.macdHist} (score ${mom.score}).`);
+    lines.push(`- Volatility: ATR ${signal.atrPct}% of price; 24h move ${signal.priceChangePct24h}%.`);
+    if (signal.marketType === "FUTURES") {
+      const fund = signal.categoryScores.find((c) => c.category === "FUNDING");
+      const oi = signal.categoryScores.find((c) => c.category === "OPEN_INTEREST");
+      if (fund) lines.push(`- Funding: score ${fund.score}.`);
+      if (oi) lines.push(`- Open interest: score ${oi.score}.`);
+      if (signal.unavailable?.length) {
+        lines.push(`- Data excluded: ${signal.unavailable.join("; ")}.`);
       }
-      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-      const content = data.choices?.[0]?.message?.content?.trim();
-      if (!content) throw new Error("Groq returned an empty response.");
-      summary = content;
-      usedModel = model;
-    } else {
-      // Rule-based fallback so the feature works without a key
-      const lines: string[] = [];
-      lines.push(
-        `${signal.side} bias on ${symbol} ${marketType} ${timeframe} — score ${signal.score}, gate ${signal.gate} at ${signal.probability}% win probability.`,
-      );
-      const trend = signal.categoryScores.find((c) => c.category === "TREND");
-      if (trend) lines.push(`- Trend: EMA stack ${signal.emaStack} (score ${trend.score}).`);
-      const mom = signal.categoryScores.find((c) => c.category === "MOMENTUM");
-      if (mom) lines.push(`- Momentum: RSI ${signal.rsi}, MACD hist ${signal.macdHist} (score ${mom.score}).`);
-      lines.push(`- Volatility: ATR ${signal.atrPct}% of price; 24h move ${signal.priceChangePct24h}%.`);
-      if (signal.marketType === "FUTURES") {
-        const fund = signal.categoryScores.find((c) => c.category === "FUNDING");
-        const oi = signal.categoryScores.find((c) => c.category === "OPEN_INTEREST");
-        if (fund) lines.push(`- Funding: score ${fund.score}.`);
-        if (oi) lines.push(`- Open interest: score ${oi.score}.`);
-        if (signal.unavailable?.length) {
-          lines.push(`- Data excluded: ${signal.unavailable.join("; ")}.`);
-        }
-      }
-      lines.push(
-        signal.gate === "PASS"
-          ? `- Gate passed — setup meets the ${ML_WARN_PROB}% confidence threshold.`
-          : signal.gate === "WARN"
-            ? `- Gate warning — confidence below ${ML_WARN_PROB}%; reduce size or wait.`
-            : `- Gate blocked — confidence under ${ML_HARD_BLOCK_PROB}%; stand aside.`,
-      );
-      summary = lines.join("\n");
-      usedModel = "rule-based";
     }
+    lines.push(
+      signal.gate === "PASS"
+        ? `- Gate passed — setup meets the ${ML_WARN_PROB}% confidence threshold.`
+        : signal.gate === "WARN"
+          ? `- Gate warning — confidence below ${ML_WARN_PROB}%; reduce size or wait.`
+          : `- Gate blocked — confidence under ${ML_HARD_BLOCK_PROB}%; stand aside.`,
+    );
+    summary = lines.join("\n");
+    usedModel = "rule-based";
+  }
 
-    await ctx.runMutation(internal.signals.saveAnalysisInternal, {
-      symbol,
-      exchange,
-      timeframe,
-      marketType,
-      summary,
-      model: usedModel,
-    });
+  await ctx.runMutation(internal.signals.saveAnalysisInternal, {
+    symbol,
+    exchange,
+    timeframe,
+    marketType,
+    summary,
+    model: usedModel,
+  });
   return { summary, model: usedModel };
 }
 
