@@ -87,12 +87,41 @@ const MIN_INTERVAL_MS: Record<string, number> = {
   binance: 100, mexc: 150, bybit: 150, kucoin: 150, okx: 150,
 };
 
+// P14-1 (baseline §9): promise-gate FIFO semaphore replacing the busy-wait
+// poll ("while active >= max: sleep 40ms"). Waiters park on a resolver queue
+// and are woken exactly once when a slot frees — no polling CPU waste.
+// Concurrency/interval semantics are IDENTICAL to the old limiter.
+const limiterWaiters: Record<string, (() => void)[]> = {};
+
+async function acquireSlot(exchange: ExchangeName): Promise<void> {
+  const state = (limiterState[exchange] ??= { last: 0, active: 0 });
+  const max = MAX_CONCURRENT[exchange] ?? 4;
+  if (state.active < max) {
+    state.active++;
+    return;
+  }
+  // Park until releaseSlot hands this waiter the slot directly (ownership
+  // transfer — the woken waiter must NOT increment again, or two callers
+  // could both claim the same slot).
+  await new Promise<void>((resolve) => {
+    (limiterWaiters[exchange] ??= []).push(resolve);
+  });
+}
+
+function releaseSlot(exchange: ExchangeName): void {
+  const state = limiterState[exchange];
+  if (!state) return;
+  const next = limiterWaiters[exchange]?.shift();
+  if (next) {
+    next(); // transfer slot ownership directly; active count unchanged
+  } else {
+    state.active--;
+  }
+}
+
 export async function fetchJson(url: string, exchange: ExchangeName): Promise<unknown | null> {
   const state = (limiterState[exchange] ??= { last: 0, active: 0 });
-  while (state.active >= (MAX_CONCURRENT[exchange] ?? 4)) {
-    await new Promise((r) => setTimeout(r, 40));
-  }
-  state.active++;
+  await acquireSlot(exchange);
   try {
     const now = Date.now();
     const wait = (MIN_INTERVAL_MS[exchange] ?? 150) - (now - state.last);
@@ -107,7 +136,7 @@ export async function fetchJson(url: string, exchange: ExchangeName): Promise<un
   } catch {
     return null;
   } finally {
-    state.active--;
+    releaseSlot(exchange);
   }
 }
 

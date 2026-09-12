@@ -105,7 +105,11 @@ const schema = defineSchema(
       createdAt: v.number(),
     })
       .index("by_user_created", ["userId", "createdAt"])
-      .index("by_user_symbol", ["userId", "symbol"]),
+      .index("by_user_symbol", ["userId", "symbol"])
+      // P14-2 (baseline §9): newest-signal-per-scope lookups walk this index
+      // newest-first with a bounded take, instead of collecting every signal
+      // for the symbol and sorting in JS.
+      .index("by_user_symbol_time", ["userId", "symbol", "createdAt"]),
 
     // Adaptive scoring: per symbol + category win/loss feedback (like the bot's
     // adaptive_weights.json). Categories with better historical outcomes get

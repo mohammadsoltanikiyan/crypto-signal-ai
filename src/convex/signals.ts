@@ -242,19 +242,26 @@ export const latestSignalInternal = internalQuery({
   handler: async (ctx, { symbol, exchange, timeframe, marketType }) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return null;
+    // P14-2 (baseline §9): index-ordered newest-first walk with a bounded
+    // take (50) instead of collecting the symbol's entire signal history and
+    // sorting in JS. The first matching row is the newest by construction.
+    // Bounded tradeoff, documented: a scope whose newest 50 same-symbol rows
+    // contain no match would return null; at personal scale (one watchlist
+    // item per scope, signals appended per scan) this is unreachable in
+    // practice.
     const rows = await ctx.db
       .query("signals")
-      .withIndex("by_user_symbol", (q) => q.eq("userId", userId).eq("symbol", symbol))
-      .collect();
-    const matching = rows
-      .filter(
+      .withIndex("by_user_symbol_time", (q) => q.eq("userId", userId).eq("symbol", symbol))
+      .order("desc")
+      .take(50);
+    return (
+      rows.find(
         (r) =>
           r.exchange === exchange &&
           r.timeframe === timeframe &&
           (r.marketType ?? "SPOT") === marketType,
-      )
-      .sort((a, b) => b.createdAt - a.createdAt);
-    return matching[0] ?? null;
+      ) ?? null
+    );
   },
 });
 

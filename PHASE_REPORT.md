@@ -1558,3 +1558,50 @@ The Phase 12 audit enumerated and inspected every write path in the codebase:
 P13-2 only removes redundant DB reads, and the weight snapshot semantics are
 identical-or-stricter than before. Live trading remains disabled; Signal generation
 is not execution.
+---
+
+# Phase 14 — Concurrency & Read-Path Performance (Baseline §9 Final Closure)
+*Completed 2026-09-12 · Produced by Mohammad Mahdi Soltani Kiyan*
+
+## Objective
+
+Close the last open items from the baseline's §9 performance observations. After
+Phase 13 (per-group weight pre-load), three remained: the busy-wait exchange limiter,
+the collect-then-filter latestSignalInternal read, and the S4 concurrent-feedback
+note.
+
+## Changes
+
+| ID | Change |
+|---|---|
+| P14-1 | Exchange limiter rewritten from a busy-wait poll (while active >= max, polling every 40 ms) to a **promise-gate FIFO semaphore with slot-transfer semantics**: waiters park on a resolver queue and are woken exactly once when a slot frees; the release path hands the slot directly to the next waiter (no re-increment race). Concurrency caps and minimum intervals are byte-identical to the old config, so exchange-goodwill behavior is unchanged; only the wait mechanism differs (zero polling CPU, FIFO fairness instead of polling order). |
+| P14-2 | New compound index signals.by_user_symbol_time (userId, symbol, createdAt); latestSignalInternal (the AI-narrative "scan first" lookup) now walks it newest-first with take(50) and finds the first row matching the exact scope, instead of collecting the symbol's entire signal history and sorting in JS. Documented bounded tradeoff: a scope whose newest 50 same-symbol rows contain no match returns null — unreachable at personal scale (signals are appended per scan per scope). |
+| P14-3 | S4 disposition (documentation, no code change): Convex mutations are **serializable transactions with optimistic concurrency control** — a giveFeedback transaction reads the signal, checks feedback is unset, and patches the weight row inside one atomic unit. Two truly concurrent submissions cannot interleave reads and writes: one commits, the other re-runs against the post-commit state, sees feedback set, and returns idempotently. The double-patch scenario the baseline worried about cannot occur; the earlier "negligible at scale" caveat is resolved as structurally impossible, not merely unlikely. |
+
+## Verification
+
+| Check | Command | Result |
+|---|---|---|
+| Convex push + index backfill | convex CLI (--once) | [+] signals.by_user_symbol_time added; functions ready (schemaValidation stays ON from Phase 13) |
+| Unit tests | bun test | 301 pass / 0 fail |
+| Typecheck | bun tsc -b --noEmit | 0 errors |
+| Lint | bun eslint . | 0 errors (10 pre-existing advisory warnings) |
+
+## Baseline §9 status after this phase
+
+- Weight re-load per item — CLOSED (Phase 13, per-group pre-load).
+- latestSignalInternal collect-then-filter — CLOSED (P14-2, index-ordered bounded read;
+  loadWeightsInternal remains a single indexed collect for the user's weight rows —
+  O(rows the user actually has), intentionally left as-is).
+- Busy-wait limiter — CLOSED (P14-1, promise-gate semaphore).
+- Dashboard virtualization — unchanged by decision: correct for < 100 items (defer
+  until data growth demands it).
+- S4 — CLOSED (P14-3: impossible under Convex OCC, documented).
+
+## Gate Status
+
+**PASS** — 301/301 tests · tsc 0 · eslint 0 errors · Convex clean (new index
+backfilled, validation ON). No engine, scoring, ML, risk, or paper behavior changed:
+P14-1 changes only HOW callers wait for an exchange slot; P14-2 changes only HOW the
+newest signal is located. Live trading remains disabled; Signal generation is not
+execution.
