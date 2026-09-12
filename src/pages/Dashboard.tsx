@@ -36,6 +36,7 @@ import {
   ThumbsDown,
   ThumbsUp,
   Trash2,
+  Wallet,
 } from "lucide-react";
 import type { Doc } from "@/convex/_generated/dataModel";
 
@@ -44,6 +45,25 @@ type Signal = Doc<"signals">;
 type AdaptiveRow = Doc<"adaptiveWeights">;
 type Analysis = Doc<"aiAnalyses">;
 type MlModel = Doc<"mlModels">;
+type PaperAccount = Doc<"paperAccounts">;
+type PaperPosition = Doc<"paperPositions">;
+
+// getPaperStats return shape (read defensively — computed server-side object).
+interface PaperStatsView {
+  startingEquity: number;
+  cashQuote: number;
+  openCount: number;
+  openUnrealizedQuote: number;
+  openMargin: number;
+  closedCount: number;
+  winCount: number;
+  lossCount: number;
+  winRate: number | null;
+  profitFactor: number | null;
+  totalFeesQuote: number;
+  totalFundingQuote: number;
+  realizedPnlQuote: number;
+}
 
 // Walk-forward outcome persisted as v.any() — read defensively (Phase 7).
 interface WalkForwardView {
@@ -93,6 +113,15 @@ function fmtPrice(p: number): string {
   if (p >= 1000) return p.toLocaleString("en-US", { maximumFractionDigits: 0 });
   if (p >= 1) return p.toFixed(2);
   return p.toPrecision(4);
+}
+
+function fmtQuote(q: number | null | undefined): string {
+  if (q == null || !Number.isFinite(q)) return "—";
+  const sign = q < 0 ? "−" : "";
+  const abs = Math.abs(q);
+  if (abs >= 1000) return `${sign}${abs.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  if (abs >= 1) return `${sign}${abs.toFixed(2)}`;
+  return `${sign}${abs.toPrecision(4)}`;
 }
 
 function timeAgo(ts: number): string {
@@ -201,10 +230,12 @@ function SignalCard({
   scanning,
   analyzing,
   training,
+  paperBusy,
   hasModel,
   onScan,
   onAnalyze,
   onTrain,
+  onPaper,
   onRemove,
   onFeedback,
 }: {
@@ -215,15 +246,18 @@ function SignalCard({
   scanning: boolean;
   analyzing: boolean;
   training: boolean;
+  paperBusy: boolean;
   hasModel: boolean;
   onScan: () => void;
   onAnalyze: () => void;
   onTrain: () => void;
+  onPaper: () => void;
   onRemove: () => void;
   onFeedback: (outcome: "win" | "loss") => void;
 }) {
   const canFeedback =
     signal && signal.side !== "NEUTRAL" && !signal.feedback;
+  const canPaper = signal && (signal.side === "LONG" || signal.side === "SHORT");
 
   // Model artifact views (persisted as v.any() — read defensively, Phase 6/7).
   const mv: MetricsView = (model?.metrics as MetricsView) ?? {};
@@ -315,6 +349,21 @@ function SignalCard({
                 <Cpu className="size-3.5" />
               )}
               {hasModel ? "Retrain" : "Train"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onPaper}
+              disabled={paperBusy || !canPaper}
+              title={canPaper ? "Open a paper position from this signal" : "Only LONG/SHORT signals can be paper-traded"}
+              className="gap-1.5 font-mono text-xs"
+            >
+              {paperBusy ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Wallet className="size-3.5" />
+              )}
+              Paper
             </Button>
             <Button
               size="sm"
@@ -581,6 +630,227 @@ function AdaptivePanel({ rows }: { rows: AdaptiveRow[] }) {
   );
 }
 
+// ---------- Paper trading (Phase 9) ----------
+function PaperPanel() {
+  const [marketType, setMarketType] = useState<"SPOT" | "FUTURES">("SPOT");
+  const account = useQuery(api.paper.getPaperAccount, { marketType });
+  const stats = useQuery(api.paper.getPaperStats, { marketType });
+  const positions = useQuery(api.paper.listPaperPositions, { marketType });
+  const resetAcct = useAction(api.paper.resetPaperAccount);
+  const settle = useAction(api.paper.settlePaperPositions);
+  const closePos = useAction(api.paper.closePaperPosition);
+
+  const [equityInput, setEquityInput] = useState("10000");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const reset = async () => {
+    const eq = Number(equityInput);
+    if (!Number.isFinite(eq) || eq < 100) {
+      toast.error("Starting equity must be at least 100");
+      return;
+    }
+    setBusy("reset");
+    try {
+      await resetAcct({ marketType, startingEquity: eq });
+      toast.success(`Paper ${marketType.toLowerCase()} account ${account ? "reset" : "created"} — ${fmtQuote(eq)} quote`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Reset failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runSettle = async () => {
+    setBusy("settle");
+    try {
+      const res = await settle({ marketType });
+      const closed = res.filter((r) => r.outcome !== "OPEN" && r.outcome !== "NO_DATA");
+      if (closed.length === 0) {
+        toast.success(res.length ? `No exits triggered — ${res.length} position(s) marked to market` : "No open paper positions");
+      } else {
+        for (const c of closed) {
+          const pnl = c.pnlQuote ?? 0;
+          (pnl >= 0 ? toast.success : toast.error)(
+            `${c.symbol} ${c.outcome} — ${pnl >= 0 ? "+" : ""}${fmtQuote(pnl)} quote`,
+          );
+        }
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Settle failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const manualClose = async (id: Id<"paperPositions">, symbol: string) => {
+    setBusy(id);
+    try {
+      const res = await closePos({ positionId: id });
+      (res.pnlQuote >= 0 ? toast.success : toast.error)(
+        `${symbol} closed manually — ${res.pnlQuote >= 0 ? "+" : ""}${fmtQuote(res.pnlQuote)} quote`,
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Close failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const equity = (account?.cashQuote ?? 0) + (stats?.openUnrealizedQuote ?? 0);
+  return (
+    <div className="space-y-4">
+      <Card className="border-border/70 bg-card/60">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 font-mono text-sm tracking-wider">
+              <Wallet className="size-4" /> PAPER ACCOUNT
+            </CardTitle>
+            <div className="flex items-center gap-2">
+              <Select value={marketType} onValueChange={(v) => setMarketType(v as "SPOT" | "FUTURES")}>
+                <SelectTrigger className="h-8 w-24 font-mono text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="SPOT">SPOT</SelectItem>
+                  <SelectItem value="FUTURES">FUTURES</SelectItem>
+                </SelectContent>
+              </Select>
+              <Input
+                value={equityInput}
+                onChange={(e) => setEquityInput(e.target.value)}
+                inputMode="decimal"
+                className="h-8 w-28 font-mono text-xs"
+                placeholder="10000"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void reset()}
+                disabled={busy === "reset"}
+                className="gap-1.5 font-mono text-xs"
+              >
+                {busy === "reset" ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                {account ? "Reset" : "Create"}
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {!account ? (
+            <p className="font-mono text-sm text-muted-foreground">
+              No paper {marketType.toLowerCase()} account yet. Enter a starting equity and create one.
+              Simulated fills only — no real orders, no keys, no withdrawals.
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 font-mono text-xs sm:grid-cols-3 lg:grid-cols-6">
+              {[
+                { label: "CASH (REALIZED)", value: fmtQuote(account.cashQuote) },
+                { label: "UNREALIZED", value: `${stats && stats.openUnrealizedQuote >= 0 ? "+" : ""}${fmtQuote(stats?.openUnrealizedQuote ?? 0)}` },
+                { label: "EQUITY (M2M)", value: fmtQuote(equity) },
+                { label: "OPEN MARGIN", value: fmtQuote(stats?.openMargin ?? 0) },
+                { label: "REALIZED PNL", value: `${(stats?.realizedPnlQuote ?? 0) >= 0 ? "+" : ""}${fmtQuote(stats?.realizedPnlQuote ?? 0)}` },
+                {
+                  label: "WIN RATE",
+                  value: stats?.winRate != null ? `${Math.round(stats.winRate * 100)}% (${stats.winCount}/${stats.closedCount})` : "—",
+                },
+              ].map((m) => (
+                <div key={m.label}>
+                  <p className="text-[10px] tracking-wider text-muted-foreground">{m.label}</p>
+                  <p className="text-sm">{m.value}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {account && (
+        <>
+          <div className="flex justify-end">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void runSettle()}
+              disabled={busy === "settle"}
+              className="gap-1.5 font-mono text-xs"
+            >
+              {busy === "settle" ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+              Settle / mark to market
+            </Button>
+          </div>
+
+          {(positions?.open.length ?? 0) > 0 && (
+            <Card className="border-border/70 bg-card/60">
+              <CardHeader className="pb-2">
+                <CardTitle className="font-mono text-xs tracking-wider text-muted-foreground">OPEN POSITIONS</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {positions!.open.map((p) => (
+                  <div key={p._id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 px-3 py-2 font-mono text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={p.side === "LONG" ? "default" : "secondary"} className="font-mono">{p.side}</Badge>
+                      <span>{p.symbol}</span>
+                      <span className="text-muted-foreground">{p.exchange} {p.timeframe}</span>
+                      {p.leverage > 1 && <Badge variant="outline" className="font-mono">{p.leverage}×</Badge>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="text-muted-foreground">
+                        fill {fmtPrice(p.entryPrice)} · mark {p.markPrice != null ? fmtPrice(p.markPrice) : "—"}
+                      </span>
+                      <span className={(p.unrealizedPnlQuote ?? 0) >= 0 ? "text-gate-pass" : "text-gate-block"}>
+                        {(p.unrealizedPnlQuote ?? 0) >= 0 ? "+" : ""}{fmtQuote(p.unrealizedPnlQuote ?? 0)}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void manualClose(p._id, p.symbol)}
+                        disabled={busy === p._id}
+                        className="h-7 font-mono text-[10px]"
+                      >
+                        {busy === p._id ? <Loader2 className="size-3 animate-spin" /> : "Close"}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                <p className="font-mono text-[10px] text-muted-foreground">
+                  Funding is not modeled per position (no per-instrument funding fetch) — PnL is fees-inclusive only.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
+          {(positions?.closed.length ?? 0) > 0 && (
+            <Card className="border-border/70 bg-card/60">
+              <CardHeader className="pb-2">
+                <CardTitle className="font-mono text-xs tracking-wider text-muted-foreground">CLOSED TRADES (LAST 50)</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {positions!.closed.map((p) => (
+                  <div key={p._id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 px-3 py-2 font-mono text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={p.outcome === "TP" ? "default" : p.outcome === "SL" ? "destructive" : "secondary"} className="font-mono">{p.outcome}</Badge>
+                      <span>{p.symbol}</span>
+                      <Badge variant="outline" className="font-mono">{p.side}</Badge>
+                      <span className="text-muted-foreground">{p.barsHeld ?? 0} bars</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="text-muted-foreground">{fmtPrice(p.entryPrice ?? 0)} → {p.exitPrice != null ? fmtPrice(p.exitPrice) : "—"}</span>
+                      <span className={(p.pnlQuote ?? 0) >= 0 ? "text-gate-pass" : "text-gate-block"}>
+                        {(p.pnlQuote ?? 0) >= 0 ? "+" : ""}{fmtQuote(p.pnlQuote ?? 0)}
+                      </span>
+                      <span className="text-muted-foreground">fees {fmtQuote(p.feesQuote ?? 0)}</span>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 // ---------- Page ----------
 export default function Dashboard() {
   const { user, signOut } = useAuth();
@@ -595,6 +865,7 @@ export default function Dashboard() {
   const trainModel = useAction(api.ml.trainMetaModel);
   const feedback = useMutation(api.signals.giveFeedback);
   const removeItem = useMutation(api.signals.removeWatchlist);
+  const openPaper = useAction(api.paper.openPaperPosition);
 
   // Newest trained model per scope (registry is append-only; first hit wins
   // since listModels is newest-first) — used for the Train/Retrain card state.
@@ -613,6 +884,7 @@ export default function Dashboard() {
   const [scanningIds, setScanningIds] = useState<Set<string>>(new Set());
   const [analyzingIds, setAnalyzingIds] = useState<Set<string>>(new Set());
   const [trainingIds, setTrainingIds] = useState<Set<string>>(new Set());
+  const [paperIds, setPaperIds] = useState<Set<string>>(new Set());
   const [bulkScanning, setBulkScanning] = useState(false);
 
   const signalByKey = useMemo(() => {
@@ -646,6 +918,41 @@ export default function Dashboard() {
     await signOut();
     navigate("/");
   };
+
+  const paperOpen = useCallback(
+    async (
+      signal: Signal,
+      item: { symbol: string; exchange: string; timeframe: string; marketType?: "SPOT" | "FUTURES" },
+    ) => {
+      const id = signal._id;
+      setPaperIds((prev) => new Set(prev).add(id));
+      try {
+        const res = await openPaper({
+          symbol: item.symbol,
+          exchange: item.exchange,
+          timeframe: item.timeframe,
+          marketType: item.marketType ?? "SPOT",
+          signalId: signal._id,
+          side: signal.side as "LONG" | "SHORT",
+          price: signal.price,
+          stopLoss: signal.stopLoss ?? undefined,
+          takeProfit: signal.takeProfit ?? undefined,
+        });
+        toast.success(
+          `Paper ${signal.side} ${item.symbol} filled @ ${fmtPrice(res.fill)}${res.note ? ` — ${res.note}` : ""}`,
+        );
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Paper entry failed");
+      } finally {
+        setPaperIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }
+    },
+    [openPaper],
+  );
 
   const scan = useCallback(
     async (id: Id<"watchlist">) => {
@@ -841,6 +1148,9 @@ export default function Dashboard() {
             <TabsTrigger value="adaptive" className="text-xs">
               ADAPTIVE STATS
             </TabsTrigger>
+            <TabsTrigger value="paper" className="text-xs">
+              PAPER
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="active" className="space-y-4">
             {watchlist === undefined && (
@@ -876,16 +1186,24 @@ export default function Dashboard() {
                   onRemove={() => void remove(item._id)}
                   onFeedback={(o) => signalByKey.get(key) && void grade(signalByKey.get(key)!._id, o)}
                   training={trainingIds.has(item._id)}
+                  paperBusy={paperIds.has(item._id)}
                   hasModel={modelScopeKeys.has(key)}
                   onTrain={() =>
                     void train(item.symbol, item.exchange, item.timeframe, itemMarket, item._id)
                   }
+                  onPaper={() => {
+                    const sig = signalByKey.get(key);
+                    if (sig) void paperOpen(sig, item);
+                  }}
                 />
               );
             })}
           </TabsContent>
           <TabsContent value="adaptive">
             <AdaptivePanel rows={adaptive ?? []} />
+          </TabsContent>
+          <TabsContent value="paper" className="space-y-4">
+            <PaperPanel />
           </TabsContent>
         </Tabs>
 

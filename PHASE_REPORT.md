@@ -981,3 +981,102 @@ together.
 **PASS** — 252/252 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅
 (6 pre-existing advisory warnings) · decay/shrinkage priors declared and
 marked NOT empirically tuned (validation deferred to Phase 9+ outcome data, per Rule 14).
+
+---
+
+# Phase 9 — Portfolio, Paper Trading & Per-User Rate Limits
+
+*Closes debt T6 ("No risk/portfolio/paper-trading engines") and security finding S2
+("No per-user rate/cost limits on scanAllAction / analyzeWithAI").*
+
+## Scope
+
+Phase 8–9 block of BASELINE_REPORT §11: risk + portfolio + paper trading. The risk
+engine landed in Phase 4 (`src/engine/risk.ts`, verdicts + SL/TP levels); this phase
+adds the **portfolio layer** (what may open, at what size) and **paper trading**
+(simulated lifecycle with fills, barriers, and exact accounting), plus the deferred
+S2 guard.
+
+## 1. Pure engine: `src/engine/portfolio.ts` (`paper-1.0.0`)
+
+Execution model — deliberately the SAME primitives as the backtester (labels and
+paper trades can never diverge):
+
+- **Entry fill**: `entryFill()` from `labeling.ts` — adverse slippage on every fill.
+- **Barriers**: risk-engine-approved absolute levels when they sit on the correct
+  side of the fill; otherwise priors (SL 2%, TP 3% from the fill, per-level fallback).
+- **Settlement**: `checkBarrier()` (pessimistic intrabar) strictly after the entry
+  anchor; TIME exit at the close of the `maxHoldingBars`-th bar; positions still open
+  at the end of data remain OPEN (live positions are never force-closed, unlike a
+  backtest window boundary).
+- **Accounting**: quote-currency exact — fees on entry+exit notional, funding per 8h
+  fraction × bars held (0 when not modeled, disclosed in the UI).
+
+Documented, versioned priors (NOT empirically tuned, Rule 14): fees 4 bps,
+slippage 5 bps, position fraction 10%, default futures leverage 3, max holding
+24 bars, **portfolio guards**: max 5 open positions and margin use ≤ 80% of equity.
+
+## 2. Backend: `src/convex/paper.ts` + schema
+
+- `paperAccounts` (one per user+marketType): `cashQuote` holds REALIZED equity only;
+  unrealized PnL is never stored as equity — computed live by the settle pass.
+- `paperPositions`: append-only lifecycle. Opening reserves margin from cash
+  (spot: full notional; futures: notional/leverage); closing releases margin +
+  realizes exact PnL (fees/funding inclusive). `cashQuote` may go negative on
+  futures losses — surfaced honestly.
+- Guards run at entry against live state: `MAX_OPEN_POSITIONS`, `MARGIN_USE_CAP`,
+  plus a cash-sufficiency check. One authoritative margin debit per entry.
+- `entryGuards`/`planPaperEntry`/`settlePaperPosition` are pure and unit-tested.
+- Reset refuses to run while positions are open (no implicit history destruction).
+
+## 3. S2 — `src/convex/limits.ts` + `actionLog` table
+
+Reserve-style per-user rate limits on all cost-bearing actions; a slot is consumed
+BEFORE the expensive work so bursts are blocked even when the upstream call fails:
+
+| Kind | Limit | Window | Applied to |
+|---|---|---|---|
+| scan_one | 60 | 10 min | `runScanAction`, `closePaperPosition` |
+| scan_all | 6 | 10 min | `scanAllAction`, `openPaperPosition`, `settlePaperPositions` |
+| ai_analysis | 10 | 60 min | `analyzeWithAI` (Groq quota) |
+| train_model | 5 | 60 min | `trainMetaModel` (long history pulls) |
+
+Ledger rows are append-only in `actionLog`, indexed `by_user_kind_time` so counting
+is an index range query, not a scan.
+
+## 4. UI: PAPER tab
+
+- Account panel: SPOT/FUTURES selector, create/reset with starting equity,
+  six live metrics (cash, unrealized, mark-to-market equity, open margin,
+  realized PnL, win rate).
+- Settle button runs the shared barrier evaluation per open position and toasts
+  each exit (TP/SL/TIME with exact quote PnL); open positions get live marks.
+- Manual close prices the exit at the latest candle close with the same adverse
+  slippage; closed trades list shows outcome, side, bars held, fills, PnL, fees.
+- TERMINAL cards gained a **Paper** button (LONG/SHORT signals only) that opens a
+  position from the signal's price and risk-approved SL/TP levels.
+- Funding is explicitly disclosed as not modeled per position.
+
+## 5. Tests — 21 new, all hand-computed (Rule 2/3)
+
+`src/engine/portfolio.test.ts`: entry math (fill/qty/notional/margin, leverage
+clamping, wrong-side level fallback per level), portfolio guards (count cap,
+margin-use cap boundaries), settlement (TP/SL fills with slippage, exact fees/PnL,
+SHORT inversions, TIME exit, pessimistic double-touch, anchor-bar exclusion,
+OPEN marks, funding accrual), manual fill direction, versioned constants.
+
+## Checklist
+
+- [x] Portfolio guards + paper lifecycle pure, versioned, tested (T6)
+- [x] Shared fill/barrier primitives with the backtester — no divergence path
+- [x] Realized-only cash accounting; unrealized never stored as equity
+- [x] S2 reserve-style limits on every cost-bearing action (S2 closed)
+- [x] Paper ≠ execution: no orders, no keys, no withdrawals (signals ≠ execution)
+- [x] Backward-compatible schema additions; no migration needed
+- [x] 273/273 tests; typecheck 0; lint 0; Convex deploy clean
+
+## Gate Status
+
+**PASS** — 273/273 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅
+(fees/slippage/sizing priors declared and NOT empirically tuned; validation
+deferred to outcome data per Rule 14.)

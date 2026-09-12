@@ -215,7 +215,7 @@ export function settlePaperPosition(
   const pessimistic = true; // shared with the backtester default
   const fundingPerBarPct = ((pos.fundingPctPer8h ?? 0) * pos.barMs) / (8 * 3_600_000);
 
-  let startIdx = candles.findIndex((c) => c.time > pos.entryTime);
+  const startIdx = candles.findIndex((c) => c.time > pos.entryTime);
   if (startIdx < 0) {
     // No bar after the entry anchor yet.
     const last = candles.length ? candles[candles.length - 1] : null;

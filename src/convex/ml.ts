@@ -15,6 +15,7 @@ import { action, internalMutation, internalQuery, query } from "./_generated/ser
 import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { fetchKlinesHistory, timeUnitFor } from "./exchanges";
+import { enforceRateLimit } from "./limits";
 import { runTrainingPipeline } from "../engine/ml/pipeline";
 import type { Candle } from "../engine/indicators";
 
@@ -44,6 +45,8 @@ export const trainMetaModel = action({
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new Error("Unauthenticated");
+    // S2: training pulls long history through exchange APIs — rate-limited.
+    await enforceRateLimit(ctx, userId, "train_model");
 
     const barMs = BAR_MS[args.timeframe as keyof typeof BAR_MS] ?? 3_600_000;
 

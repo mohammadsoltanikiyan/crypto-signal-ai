@@ -25,6 +25,7 @@ import {
   type ExchangeName,
   type Timeframe,
 } from "./exchanges";
+import { enforceRateLimit } from "./limits";
 import { runSpotScan, type SpotEngineResult } from "../engine/spotEngine";
 import { runFuturesScan, type FuturesEngineResult } from "../engine/futuresEngine";
 import type { AdaptiveWeights } from "../engine/adaptive";
@@ -504,6 +505,9 @@ function vetData(
 export const runScanAction = action({
   args: { watchlistId: v.id("watchlist") },
   handler: async (ctx, { watchlistId }): Promise<EngineResult> => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Not authenticated");
+    await enforceRateLimit(ctx, userId, "scan_one");
     const item = await ctx.runQuery(internal.signals.getWatchlistItemInternal, { id: watchlistId });
     if (!item) throw new Error("Watchlist item not found");
     return await scanOne(ctx, item);
@@ -524,6 +528,9 @@ export const scanAllAction = action({
       error?: string;
     }[]
   > => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Not authenticated");
+    await enforceRateLimit(ctx, userId, "scan_all");
     const items = await ctx.runQuery(internal.signals.listWatchlistInternal, {});
     const results: {
       symbol: string;
@@ -738,6 +745,9 @@ export const analyzeWithAI = action({
     // Explicit auth gate — never burn LLM quota for unauthenticated callers.
     const userId = await getAuthUserId(ctx);
     if (userId === null) throw new Error("Not authenticated");
+    // S2: paid LLM tokens are rate-limited per user (reserve-style: the slot
+    // is consumed even when the Groq call fails, since capacity was reserved).
+    await enforceRateLimit(ctx, userId, "ai_analysis");
     const signal = await ctx.runQuery(internal.signals.latestSignalInternal, {
       symbol,
       exchange,

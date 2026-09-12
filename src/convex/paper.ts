@@ -17,7 +17,7 @@
 
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { action, internalMutation, internalQuery, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { fetchKlinesHistory, timeUnitFor, type ExchangeName, type Timeframe } from "./exchanges";
 import { TF_MS } from "../engine/dataQuality";
