@@ -195,6 +195,7 @@ function SignalCard({
   item,
   signal,
   analysis,
+  model,
   scanning,
   analyzing,
   training,
@@ -208,6 +209,7 @@ function SignalCard({
   item: WatchlistItem;
   signal?: Signal;
   analysis?: Analysis;
+  model?: MlModel;
   scanning: boolean;
   analyzing: boolean;
   training: boolean;
@@ -220,6 +222,11 @@ function SignalCard({
 }) {
   const canFeedback =
     signal && signal.side !== "NEUTRAL" && !signal.feedback;
+
+  // Model artifact views (persisted as v.any() — read defensively, Phase 6/7).
+  const mv: MetricsView = (model?.metrics as MetricsView) ?? {};
+  const wfv: WalkForwardView | undefined = model?.walkForward as WalkForwardView | undefined;
+  const cal = model?.calibration as CalibrationView | undefined;
 
   return (
     <Card className="border-border/70 bg-card/60">
@@ -465,6 +472,33 @@ function SignalCard({
             </pre>
           </div>
         )}
+        {model && (
+          <div className="rounded-lg border border-border/60 bg-secondary/20 p-3">
+            <p className="mb-1.5 flex items-center gap-1.5 font-mono text-xs text-primary">
+              <FlaskConical className="size-3.5" />
+              MODEL · {model.modelVersion} · {model.algorithm} · trained {timeAgo(model.trainedAt)}
+            </p>
+            <p className="font-mono text-xs leading-5 text-muted-foreground">
+              SPLIT AUC {mv.rocAuc != null ? mv.rocAuc.toFixed(3) : "—"} · PR{" "}
+              {mv.prAuc != null ? mv.prAuc.toFixed(3) : "—"} · Brier{" "}
+              {mv.brier != null ? mv.brier.toFixed(3) : "—"} · τ {model.threshold.toFixed(2)}
+            </p>
+            <p className="font-mono text-xs leading-5 text-muted-foreground">
+              {wfv?.status === "APPLIED"
+                ? `WALK-FORWARD OOF AUC ${
+                    wfv.result?.pooledAuc != null ? wfv.result.pooledAuc.toFixed(3) : "—"
+                  } · ${wfv.result?.folds?.length ?? 0} folds`
+                : `WALK-FORWARD: ${wfv?.reason ?? "not justified"}`}
+            </p>
+            {cal?.status === "APPLIED" && (
+              <p className="font-mono text-xs leading-5 text-muted-foreground">
+                CALIBRATED OOF BRIER{" "}
+                {cal.oofBrierBefore != null ? cal.oofBrierBefore.toFixed(3) : "—"} →{" "}
+                {cal.oofBrierAfter != null ? cal.oofBrierAfter.toFixed(3) : "—"} ({cal.oofRows ?? 0} rows)
+              </p>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -571,6 +605,15 @@ export default function Dashboard() {
     }
     return map;
   }, [analyses]);
+
+  const modelByKey = useMemo(() => {
+    const map = new Map<string, MlModel>();
+    for (const m of models ?? []) {
+      const key = `${m.symbol}|${m.exchange}|${m.timeframe}|${m.marketType ?? "SPOT"}`;
+      if (!map.has(key)) map.set(key, m); // newest-first → first hit is the active model
+    }
+    return map;
+  }, [models]);
 
   const handleSignOut = async () => {
     await signOut();
@@ -796,6 +839,7 @@ export default function Dashboard() {
                   item={item}
                   signal={signalByKey.get(key)}
                   analysis={analysisByKey.get(key)}
+                  model={modelByKey.get(key)}
                   scanning={scanningIds.has(item._id)}
                   analyzing={analyzingIds.has(item._id)}
                   onScan={() => void scan(item._id)}
