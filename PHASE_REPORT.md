@@ -1301,3 +1301,104 @@ but the UI never displayed.
 **PASS** — 289/289 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅
 (10 pre-existing advisory warnings) · UI-only phase: no scoring/ML/risk/paper
 behavior changed.
+
+---
+
+# Phase 11 — Observability (T9: structured action ledger)
+
+*Recorded 2026-09-12 · Produced by Mohammad Mahdi Soltani Kiyan*
+
+## Scope
+
+Close debt item T9 ("No structured logging/observability") with a per-user
+system-event ledger covering every cost-bearing action: scans (single + all),
+AI analysis, model training, and the three paper-trading pipelines.
+
+## What Was Built
+
+1. **Pure engine module** (`src/engine/observability.ts`): event summarization
+   and retention math with injected clock only — `summarizeEvents` (per-kind
+   count / errorCount / errorRate / avg / nearest-rank p95 / last-outcome over
+   a 24 h window), `nearestRankPercentile` (documented 1-based definition),
+   `pruneCount`, `truncateDetail`, `RETENTION_MAX_EVENTS = 500`,
+   `OBS_VERSION = obs-1.0.0`. Honesty rules: percentiles null when no duration
+   was recorded, never fabricated; error rate is count-based.
+2. **Schema** (`systemEvents`): userId, kind, ok, durationMs, scope, truncated
+   detail, createdAt — indexed `by_user_time` (retention prune + reads) and
+   `by_user_kind_time`.
+3. **Convex layer** (`src/convex/observability.ts`):
+   - `recordEventInternal` — bounded write + oldest-first prune by the writer
+     (retention holds even if the UI is never opened).
+   - `withEventRecording` — fail-safe instrumentation wrapper: measures the
+     action, records ok:false + first error on throw (then rethrows), supports
+     an outcome callback for actions that report failure in their return value
+     (scanAll), and can never alter the observed action's result. A ledger
+     failure is swallowed; the action result stands.
+   - `listRecentEvents` (newest-first, capped 100) and `getEventSummary`
+     (24 h window, server-side summarize) — both auth-scoped.
+4. **Wiring** — every cost-bearing action now records one row per run:
+   - `runScanAction` (kind scan_one, scope "exchange SYMBOL tf MARKET")
+   - `scanAllAction` (kind scan_all, whole run as measured unit, partial
+     failures recorded via outcome callback with first error as detail)
+   - `analyzeWithAI` + `trainMetaModel` + the three paper actions — body
+     extracted into a typed impl function (zero behavior change), public
+     action = auth + ledger wrapper.
+5. **UI** — new SYSTEM tab: per-kind ledger summary (runs, error rate with
+   pass/warn/block coloring, avg/p95 latency, last outcome + age) and a
+   recent-events feed (ok/failed dot, kind, scope, duration, error detail).
+
+## Verification (measured)
+
+| Check | Command | Result |
+|---|---|---|
+| Unit tests | `bun test` | 301/301 pass (12 new observability tests) |
+| Typecheck | `bun tsc -b --noEmit` | 0 errors |
+| Lint | `bun eslint .` | 0 errors (10 pre-existing warnings) |
+| Codegen/deploy | `bun convex dev --once` | functions ready, pushed clean |
+
+## Design Rules Honored
+
+- Engine stays pure (no Convex/clock imports); all I/O in the Convex layer.
+- Ledger is per-user, read-scoped via getAuthUserId; no cross-user leakage.
+- Instrumentation cannot break the instrumented: recording errors never
+  propagate into the action result (fail-safe contract, documented).
+- Retention bounded server-side (500 events/user, detail truncated 300 chars,
+  scope 80 chars) — no unbounded row growth from a hot watchlist.
+- No engine scoring/ML/risk/paper behavior change — 289 prior tests untouched,
+  only new tests added.
+
+## Known Limitations
+
+- The ledger records outcomes, not payloads; debugging a failed scan still
+  needs the error detail (first message only).
+- Summary window is fixed at 24 h; no export/streaming.
+- scanAll counts one ledger row per run (per-pair outcomes are in its return
+  value, not the ledger) — per-pair rows were judged noise at personal scale.
+
+## Decisions Made
+
+1. Impl-function extraction over internal-base-action wrappers: the wrapper
+   pattern requires regenerated Convex API types to typecheck (codegen is
+   gated on tsc passing — a chicken-and-egg loop). Plain functions avoid new
+   API surface entirely and keep the public contract byte-identical.
+2. Writer-enforced retention over cron: boundedness must not depend on a
+   scheduled job existing.
+3. Outcome callback over re-throwing per-item errors in scanAll: the action's
+   public return shape (per-pair results) is a contract the frontend already
+   consumes; honesty is preserved by recording the aggregated failure.
+
+## Acceptance Criteria
+
+- [x] systemEvents table, user-scoped, retention-pruned (T9)
+- [x] Pure summarize/percentile engine module with 12 unit tests
+- [x] Every cost-bearing action ledgered (scan_one, scan_all, ai_analysis,
+      train_model, paper_open, paper_settle, paper_close)
+- [x] Fail-safe instrumentation contract (ledger failure cannot break actions)
+- [x] SYSTEM tab: per-kind summary + recent event feed
+- [x] 301/301 tests; tsc 0; eslint 0; Convex deploy clean
+
+## Gate Status
+
+**PASS** — 301/301 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅
+(10 pre-existing advisory warnings) · no scoring/ML/risk/paper behavior change;
+backend functions pushed and frontend verified.
