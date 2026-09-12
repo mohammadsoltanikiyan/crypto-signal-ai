@@ -76,6 +76,9 @@ export const trainMetaModel = action({
       barMs,
       labeling: TRAINING_LABELING,
       validationFraction: 0.3,
+      // Purged anchored walk-forward (spec §17): user-triggered training gets
+      // honest out-of-fold metrics, not just the single held-out block.
+      walkForward: { nFolds: 3 },
     });
 
     // 7) Append to the model registry (never overwrite; spec §43).
@@ -122,6 +125,7 @@ export const trainMetaModel = action({
       threshold: artifacts.threshold,
       metrics: artifacts.metrics,
       classBalance: artifacts.classBalance,
+      walkForward: artifacts.walkForward,
       weights: artifacts.model.weights,
       featureNames: artifacts.model.featureNames,
     };

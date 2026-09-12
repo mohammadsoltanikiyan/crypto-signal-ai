@@ -22,11 +22,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Activity,
   BrainCircuit,
+  Cpu,
+  FlaskConical,
   Loader2,
   LogOut,
   Plus,
   Radar,
   RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -37,6 +41,32 @@ type WatchlistItem = Doc<"watchlist">;
 type Signal = Doc<"signals">;
 type AdaptiveRow = Doc<"adaptiveWeights">;
 type Analysis = Doc<"aiAnalyses">;
+type MlModel = Doc<"mlModels">;
+
+// Walk-forward outcome persisted as v.any() — read defensively (Phase 7).
+interface WalkForwardView {
+  status?: "APPLIED" | "NOT_JUSTIFIED";
+  reason?: string | null;
+  result?: {
+    pooledAuc?: number | null;
+    pooledPrAuc?: number | null;
+    pooledBrier?: number | null;
+    folds?: { fold: number; testAuc: number | null }[];
+  };
+}
+interface MetricsView {
+  rocAuc?: number | null;
+  prAuc?: number | null;
+  brier?: number | null;
+  precisionRecallF1?: { precision?: number | null; recall?: number | null; f1?: number | null } | null;
+}
+interface CalibrationView {
+  status?: "APPLIED" | "NOT_JUSTIFIED";
+  reason?: string | null;
+  oofRows?: number;
+  oofBrierBefore?: number | null;
+  oofBrierAfter?: number | null;
+}
 
 const gateStyles: Record<string, string> = {
   PASS: "border-gate-pass/40 bg-gate-pass/10 text-gate-pass",
@@ -70,6 +100,13 @@ function timeAgo(ts: number): string {
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
 }
+
+const regimeStyle = (name: string): string => {
+  if (name.includes("BULL")) return "border-gate-pass/40 bg-gate-pass/10 text-gate-pass";
+  if (name.includes("BEAR")) return "border-gate-block/40 bg-gate-block/10 text-gate-block";
+  if (name === "RANGING") return "border-gate-warn/40 bg-gate-warn/10 text-gate-warn";
+  return "border-border bg-secondary text-muted-foreground";
+};
 
 // ---------- Add-form ----------
 function AddSymbolForm({ disabled }: { disabled?: boolean }) {
@@ -160,8 +197,11 @@ function SignalCard({
   analysis,
   scanning,
   analyzing,
+  training,
+  hasModel,
   onScan,
   onAnalyze,
+  onTrain,
   onRemove,
   onFeedback,
 }: {
@@ -170,8 +210,11 @@ function SignalCard({
   analysis?: Analysis;
   scanning: boolean;
   analyzing: boolean;
+  training: boolean;
+  hasModel: boolean;
   onScan: () => void;
   onAnalyze: () => void;
+  onTrain: () => void;
   onRemove: () => void;
   onFeedback: (outcome: "win" | "loss") => void;
 }) {
@@ -252,6 +295,20 @@ function SignalCard({
             </Button>
             <Button
               size="sm"
+              variant="outline"
+              onClick={onTrain}
+              disabled={training}
+              className="gap-1.5 font-mono text-xs"
+            >
+              {training ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Cpu className="size-3.5" />
+              )}
+              {hasModel ? "Retrain" : "Train"}
+            </Button>
+            <Button
+              size="sm"
               variant="ghost"
               onClick={onRemove}
               className="gap-1.5 font-mono text-xs text-muted-foreground hover:text-destructive"
@@ -316,7 +373,49 @@ function SignalCard({
               <span className="rounded border border-border px-2 py-0.5 font-mono text-xs text-muted-foreground">
                 EMA {signal.emaStack}
               </span>
+              {signal.regime && (
+                <span className={`rounded border px-2 py-0.5 font-mono text-xs ${regimeStyle(signal.regime)}`}>
+                  {signal.regime.replace(/_/g, " ")}
+                </span>
+              )}
+              {signal.riskVerdict && (
+                <span
+                  className={`rounded border px-2 py-0.5 font-mono text-xs ${
+                    signal.riskVerdict === "APPROVED"
+                      ? "border-gate-pass/40 bg-gate-pass/5 text-gate-pass"
+                      : "border-gate-block/40 bg-gate-block/5 text-gate-block"
+                  }`}
+                >
+                  {signal.riskVerdict === "APPROVED" ? (
+                    <ShieldCheck className="mr-1 inline size-3" />
+                  ) : (
+                    <ShieldAlert className="mr-1 inline size-3" />
+                  )}
+                  RISK:{signal.riskVerdict}
+                </span>
+              )}
             </div>
+
+            {(signal.stopLoss != null || signal.takeProfit != null) && (
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
+                <span className="rounded border border-border/60 bg-secondary/30 px-2 py-0.5">
+                  SL {signal.stopLoss != null ? fmtPrice(signal.stopLoss) : "—"}
+                </span>
+                <span className="rounded border border-border/60 bg-secondary/30 px-2 py-0.5">
+                  TP {signal.takeProfit != null ? fmtPrice(signal.takeProfit) : "—"}
+                </span>
+                {signal.liquidationDistancePct != null && (
+                  <span className="rounded border border-gate-warn/30 bg-gate-warn/5 px-2 py-0.5 text-gate-warn">
+                    LIQ DIST {signal.liquidationDistancePct.toFixed(1)}%
+                  </span>
+                )}
+                {signal.unavailable && signal.unavailable.length > 0 && (
+                  <span className="rounded border border-border/60 px-2 py-0.5">
+                    {signal.unavailable.length} metric{signal.unavailable.length === 1 ? "" : "s"} UNAVAILABLE
+                  </span>
+                )}
+              </div>
+            )}
 
             <details className="group">
               <summary className="cursor-pointer font-mono text-xs text-muted-foreground hover:text-foreground">
