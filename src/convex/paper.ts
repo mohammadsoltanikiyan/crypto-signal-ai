@@ -13,11 +13,17 @@
 //   • Rate limit: entries and closes share the scan_all ledger (they fetch
 //     candles) — 6 settle passes / 10 min max.
 //
+// Phase 11 (T9): the three cost-bearing pipelines (open / settle / close) keep
+// their bodies as plain impl functions; the public actions wrap them in
+// withEventRecording, which appends one systemEvents row per run (ok/failed,
+// duration, scope) without ever being able to alter the result.
+//
 // Producer: Mohammad Mahdi Soltani Kiyan
 
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { action, internalMutation, internalQuery, query } from "./_generated/server";
+import { action, internalMutation, internalQuery, query, type ActionCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { fetchKlinesHistory, timeUnitFor, type ExchangeName, type Timeframe } from "./exchanges";
 import { TF_MS } from "../engine/dataQuality";
@@ -33,6 +39,7 @@ import {
   type PaperPositionSpec,
 } from "../engine/portfolio";
 import { enforceRateLimit } from "./limits";
+import { withEventRecording, scopeKey } from "./observability";
 
 const marketTypeArg = v.union(v.literal("SPOT"), v.literal("FUTURES"));
 
@@ -341,7 +348,100 @@ export const resetAccountInternal = internalMutation({
  * is given). Fetches fresh candles ONLY to sanity-check liquidity of history;
  * the entry fill uses the signal price with shared adverse slippage. Barriers
  * come from the risk-engine-approved levels when usable, else priors.
+ * Body unchanged from the Phase 9 action; the public wrapper adds the ledger.
  */
+async function openPaperPositionImpl(
+  ctx: ActionCtx,
+  args: {
+    symbol: string;
+    exchange: string;
+    timeframe: string;
+    marketType: "SPOT" | "FUTURES";
+    signalId?: Id<"signals">;
+    side: "LONG" | "SHORT";
+    price: number;
+    stopLoss?: number;
+    takeProfit?: number;
+    leverage?: number;
+  },
+): Promise<{ fill: number; qty: number; tp: number; sl: number; note: string | null }> {
+  const userId = await getAuthUserId(ctx);
+  if (userId === null) throw new Error("Not authenticated");
+  await enforceRateLimit(ctx, userId, "scan_all"); // candle-fetching action
+
+  if (!(args.price > 0) || !Number.isFinite(args.price)) {
+    throw new Error("Invalid entry price — scan the pair first.");
+  }
+  const account = await ctx.runQuery(internal.paper.getAccountInternal, {
+    userId,
+    marketType: args.marketType,
+  });
+  if (!account) {
+    throw new Error("No paper account — create one in the PAPER tab first.");
+  }
+
+  // Open-position + margin-use guards run against live state.
+  const open = await ctx.runQuery(internal.paper.listOpenInternal, {
+    accountId: account._id,
+  });
+  const leverage =
+    args.marketType === "FUTURES"
+      ? Math.max(1, Math.min(account.leverageCap ?? 3, args.leverage ?? 3))
+      : 1;
+  const plan = planPaperEntry({
+    side: args.side,
+    price: args.price,
+    marketType: args.marketType,
+    equity: account.cashQuote,
+    stopLoss: args.stopLoss ?? null,
+    takeProfit: args.takeProfit ?? null,
+    leverage,
+  });
+  const rejects = entryGuards(
+    open.length,
+    open.map((p) => p.marginReq),
+    account.cashQuote,
+    plan.marginReq,
+  );
+  if (rejects.length > 0) {
+    throw new Error(`Entry rejected by portfolio guards: ${rejects.join(", ")}`);
+  }
+  if (plan.marginReq > account.cashQuote) {
+    throw new Error("Insufficient paper cash for the requested margin.");
+  }
+
+  await ctx.runMutation(internal.paper.reserveMarginInternal, {
+    accountId: account._id,
+    marginReq: plan.marginReq,
+  });
+  await ctx.runMutation(internal.paper.insertPaperPositionInternal, {
+    userId,
+    accountId: account._id,
+    symbol: args.symbol,
+    exchange: args.exchange,
+    timeframe: args.timeframe,
+    marketType: args.marketType,
+    signalId: args.signalId,
+    side: args.side,
+    entryPrice: plan.fill,
+    qty: plan.qty,
+    notional: plan.notional,
+    marginReq: plan.marginReq,
+    leverage: plan.leverage,
+    stopLoss: plan.sl,
+    takeProfit: plan.tp,
+    maxHoldingBars: PAPER_MAX_HOLDING_BARS,
+    barMs: TF_MS[args.timeframe] ?? 3_600_000,
+    entryTime: Date.now(),
+    feesPct: PAPER_FEES_PCT,
+    slippagePct: PAPER_SLIPPAGE_PCT,
+    version: PAPER_VERSION,
+    usedPriorLevels: plan.usedPriorLevels,
+  });
+  return { fill: plan.fill, qty: plan.qty, tp: plan.tp, sl: plan.sl, note: plan.priorNote };
+}
+
+/** Public action: auth + Phase 11 event ledger around the paper-entry pipeline. */
 export const openPaperPosition = action({
   args: {
     symbol: v.string(),
@@ -355,84 +455,16 @@ export const openPaperPosition = action({
     takeProfit: v.optional(v.number()),
     leverage: v.optional(v.number()),
   },
-  handler: async (
-    ctx,
-    args,
-  ): Promise<{ fill: number; qty: number; tp: number; sl: number; note: string | null }> => {
+  handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) throw new Error("Not authenticated");
-    await enforceRateLimit(ctx, userId, "scan_all"); // candle-fetching action
-
-    if (!(args.price > 0) || !Number.isFinite(args.price)) {
-      throw new Error("Invalid entry price — scan the pair first.");
-    }
-    const account = await ctx.runQuery(internal.paper.getAccountInternal, {
+    return await withEventRecording(
+      ctx,
       userId,
-      marketType: args.marketType,
-    });
-    if (!account) {
-      throw new Error("No paper account — create one in the PAPER tab first.");
-    }
-
-    // Open-position + margin-use guards run against live state.
-    const open = await ctx.runQuery(internal.paper.listOpenInternal, {
-      accountId: account._id,
-    });
-    const leverage =
-      args.marketType === "FUTURES"
-        ? Math.max(1, Math.min(account.leverageCap ?? 3, args.leverage ?? 3))
-        : 1;
-    const plan = planPaperEntry({
-      side: args.side,
-      price: args.price,
-      marketType: args.marketType,
-      equity: account.cashQuote,
-      stopLoss: args.stopLoss ?? null,
-      takeProfit: args.takeProfit ?? null,
-      leverage,
-    });
-    const rejects = entryGuards(
-      open.length,
-      open.map((p) => p.marginReq),
-      account.cashQuote,
-      plan.marginReq,
+      "paper_open",
+      scopeKey(args.exchange, args.symbol, args.timeframe, args.marketType),
+      () => openPaperPositionImpl(ctx, args),
     );
-    if (rejects.length > 0) {
-      throw new Error(`Entry rejected by portfolio guards: ${rejects.join(", ")}`);
-    }
-    if (plan.marginReq > account.cashQuote) {
-      throw new Error("Insufficient paper cash for the requested margin.");
-    }
-
-    await ctx.runMutation(internal.paper.reserveMarginInternal, {
-      accountId: account._id,
-      marginReq: plan.marginReq,
-    });
-    await ctx.runMutation(internal.paper.insertPaperPositionInternal, {
-      userId,
-      accountId: account._id,
-      symbol: args.symbol,
-      exchange: args.exchange,
-      timeframe: args.timeframe,
-      marketType: args.marketType,
-      signalId: args.signalId,
-      side: args.side,
-      entryPrice: plan.fill,
-      qty: plan.qty,
-      notional: plan.notional,
-      marginReq: plan.marginReq,
-      leverage: plan.leverage,
-      stopLoss: plan.sl,
-      takeProfit: plan.tp,
-      maxHoldingBars: PAPER_MAX_HOLDING_BARS,
-      barMs: TF_MS[args.timeframe] ?? 3_600_000,
-      entryTime: Date.now(),
-      feesPct: PAPER_FEES_PCT,
-      slippagePct: PAPER_SLIPPAGE_PCT,
-      version: PAPER_VERSION,
-      usedPriorLevels: plan.usedPriorLevels,
-    });
-    return { fill: plan.fill, qty: plan.qty, tp: plan.tp, sl: plan.sl, note: plan.priorNote };
   },
 });
 
@@ -441,146 +473,176 @@ export const openPaperPosition = action({
  * barrier semantics strictly after each entry anchor. Triggered per position
  * (settlePaperPosition) so the user controls API spend; also updates live
  * marks for positions that remain open.
+ * Body unchanged from the Phase 9 action; the public wrapper adds the ledger.
  */
-export const settlePaperPositions = action({
-  args: { marketType: marketTypeArg },
-  handler: async (
-    ctx,
-    { marketType },
-  ): Promise<{ symbol: string; outcome: string; pnlQuote: number | null }[]> => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) throw new Error("Not authenticated");
-    await enforceRateLimit(ctx, userId, "scan_all");
+async function settlePaperPositionsImpl(
+  ctx: ActionCtx,
+  marketType: "SPOT" | "FUTURES",
+): Promise<{ symbol: string; outcome: string; pnlQuote: number | null }[]> {
+  const userId = await getAuthUserId(ctx);
+  if (userId === null) throw new Error("Not authenticated");
+  await enforceRateLimit(ctx, userId, "scan_all");
 
-    const account = await ctx.runQuery(internal.paper.getAccountInternal, {
-      userId,
-      marketType,
-    });
-    if (!account) throw new Error("No paper account — create one first.");
-    const open = await ctx.runQuery(internal.paper.listOpenInternal, {
-      accountId: account._id,
-    });
+  const account = await ctx.runQuery(internal.paper.getAccountInternal, {
+    userId,
+    marketType,
+  });
+  if (!account) throw new Error("No paper account — create one first.");
+  const open = await ctx.runQuery(internal.paper.listOpenInternal, {
+    accountId: account._id,
+  });
 
-    const results: { symbol: string; outcome: string; pnlQuote: number | null }[] = [];
-    for (const pos of open) {
-      const requested = Math.min(
-        PAPER_MAX_HOLDING_BARS + 10,
-        pos.exchange === "okx" ? 300 : 1000,
-      );
-      const raw = await fetchKlinesHistory(
-        pos.exchange as ExchangeName,
-        pos.symbol,
-        pos.timeframe as Timeframe,
-        pos.marketType,
-        requested,
-      );
-      if (!raw || raw.length === 0) {
-        results.push({ symbol: pos.symbol, outcome: "NO_DATA", pnlQuote: null });
-        continue;
-      }
-      // Normalize OKX second-stamps to ms (same convention as the ML scripts).
-      const candles = timeUnitFor(pos.exchange as ExchangeName) === "s"
-        ? raw.map((k) => ({ ...k, time: k.time * 1000 }))
-        : raw;
-      const spec: PaperPositionSpec = {
-        side: pos.side,
-        entryPrice: pos.entryPrice,
-        qty: pos.qty,
-        notional: pos.notional,
-        leverage: pos.leverage,
-        tp: pos.takeProfit,
-        sl: pos.stopLoss,
-        maxHoldingBars: pos.maxHoldingBars,
-        entryTime: pos.entryTime,
-        feesPct: pos.feesPct,
-        slippagePct: pos.slippagePct,
-        fundingPctPer8h: 0, // per-position funding rates are not fetched — disclosed
-        barMs: pos.barMs,
-      };
-      const s = settlePaperPosition(candles, spec);
-      if (s.outcome === "OPEN") {
-        if (s.lastPrice != null) {
-          await ctx.runMutation(internal.paper.markPositionInternal, {
-            positionId: pos._id,
-            markPrice: s.lastPrice,
-            unrealizedPnlQuote: s.unrealizedPnlQuote,
-          });
-        }
-        results.push({ symbol: pos.symbol, outcome: "OPEN", pnlQuote: s.unrealizedPnlQuote });
-      } else {
-        await ctx.runMutation(internal.paper.applySettlementInternal, {
-          positionId: pos._id,
-          accountId: account._id,
-          outcome: s.outcome as "TP" | "SL" | "TIME",
-          exitTime: s.exitTime!,
-          exitPrice: s.exitPrice!,
-          grossReturnPct: s.grossReturnPct!,
-          netReturnPct: s.netReturnPct!,
-          mfePct: s.mfePct,
-          maePct: s.maePct,
-          barsHeld: s.barsHeld,
-          feesQuote: s.feesQuote!,
-          fundingPaid: s.fundingPaid!,
-          pnlQuote: s.pnlQuote!,
-        });
-        results.push({ symbol: pos.symbol, outcome: s.outcome, pnlQuote: s.pnlQuote });
-      }
-    }
-    return results;
-  },
-});
-
-/** Manual close at the latest candle close with adverse slippage. */
-export const closePaperPosition = action({
-  args: { positionId: v.id("paperPositions") },
-  handler: async (
-    ctx,
-    { positionId },
-  ): Promise<{ pnlQuote: number; fill: number }> => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) throw new Error("Not authenticated");
-    await enforceRateLimit(ctx, userId, "scan_one");
-
-    const pos = await ctx.runQuery(internal.paper.getPaperPositionInternal, { id: positionId });
-    if (!pos || pos.userId !== userId) throw new Error("Position not found");
-    if (pos.status !== "OPEN") throw new Error("Position already closed");
-
+  const results: { symbol: string; outcome: string; pnlQuote: number | null }[] = [];
+  for (const pos of open) {
+    const requested = Math.min(
+      PAPER_MAX_HOLDING_BARS + 10,
+      pos.exchange === "okx" ? 300 : 1000,
+    );
     const raw = await fetchKlinesHistory(
       pos.exchange as ExchangeName,
       pos.symbol,
       pos.timeframe as Timeframe,
       pos.marketType,
-      5,
+      requested,
     );
-    if (!raw || raw.length === 0) throw new Error("No market data to price the close");
+    if (!raw || raw.length === 0) {
+      results.push({ symbol: pos.symbol, outcome: "NO_DATA", pnlQuote: null });
+      continue;
+    }
+    // Normalize OKX second-stamps to ms (same convention as the ML scripts).
     const candles = timeUnitFor(pos.exchange as ExchangeName) === "s"
       ? raw.map((k) => ({ ...k, time: k.time * 1000 }))
       : raw;
-    const lastClose = candles[candles.length - 1].close;
-    const fill = manualExitFill(pos.side, lastClose, pos.slippagePct);
+    const spec: PaperPositionSpec = {
+      side: pos.side,
+      entryPrice: pos.entryPrice,
+      qty: pos.qty,
+      notional: pos.notional,
+      leverage: pos.leverage,
+      tp: pos.takeProfit,
+      sl: pos.stopLoss,
+      maxHoldingBars: pos.maxHoldingBars,
+      entryTime: pos.entryTime,
+      feesPct: pos.feesPct,
+      slippagePct: pos.slippagePct,
+      fundingPctPer8h: 0, // per-position funding rates are not fetched — disclosed
+      barMs: pos.barMs,
+    };
+    const s = settlePaperPosition(candles, spec);
+    if (s.outcome === "OPEN") {
+      if (s.lastPrice != null) {
+        await ctx.runMutation(internal.paper.markPositionInternal, {
+          positionId: pos._id,
+          markPrice: s.lastPrice,
+          unrealizedPnlQuote: s.unrealizedPnlQuote,
+        });
+      }
+      results.push({ symbol: pos.symbol, outcome: "OPEN", pnlQuote: s.unrealizedPnlQuote });
+    } else {
+      await ctx.runMutation(internal.paper.applySettlementInternal, {
+        positionId: pos._id,
+        accountId: account._id,
+        outcome: s.outcome as "TP" | "SL" | "TIME",
+        exitTime: s.exitTime!,
+        exitPrice: s.exitPrice!,
+        grossReturnPct: s.grossReturnPct!,
+        netReturnPct: s.netReturnPct!,
+        mfePct: s.mfePct,
+        maePct: s.maePct,
+        barsHeld: s.barsHeld,
+        feesQuote: s.feesQuote!,
+        fundingPaid: s.fundingPaid!,
+        pnlQuote: s.pnlQuote!,
+      });
+      results.push({ symbol: pos.symbol, outcome: s.outcome, pnlQuote: s.pnlQuote });
+    }
+  }
+  return results;
+}
 
-    const exitNotional = pos.qty * fill;
-    const feesQuote = pos.feesPct * (pos.notional + exitNotional);
-    const grossQuote =
-      pos.side === "LONG" ? (fill - pos.entryPrice) * pos.qty : (pos.entryPrice - fill) * pos.qty;
-    const grossReturnPct = pos.side === "LONG" ? fill / pos.entryPrice - 1 : 1 - fill / pos.entryPrice;
-    const pnlQuote = grossQuote - feesQuote;
+/** Public action: auth + Phase 11 event ledger around the settle pipeline. */
+export const settlePaperPositions = action({
+  args: { marketType: marketTypeArg },
+  handler: async (ctx, { marketType }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Not authenticated");
+    return await withEventRecording(
+      ctx,
+      userId,
+      "paper_settle",
+      marketType,
+      () => settlePaperPositionsImpl(ctx, marketType),
+    );
+  },
+});
 
-    await ctx.runMutation(internal.paper.applySettlementInternal, {
-      positionId: pos._id,
-      accountId: pos.accountId,
-      outcome: "MANUAL",
-      exitTime: Date.now(),
-      exitPrice: fill,
-      grossReturnPct,
-      netReturnPct: grossReturnPct - 2 * pos.feesPct,
-      mfePct: 0, // excursion stats are settlement-time only; manual closes skip them
-      maePct: 0,
-      barsHeld: 0, // manual closes do not derive excursion stats from candles
-      feesQuote,
-      fundingPaid: 0,
-      pnlQuote,
-    });
-    return { pnlQuote, fill };
+/**
+ * Manual close at the latest candle close with adverse slippage.
+ * Body unchanged from the Phase 9 action; the public wrapper adds the ledger.
+ */
+async function closePaperPositionImpl(
+  ctx: ActionCtx,
+  positionId: Id<"paperPositions">,
+): Promise<{ pnlQuote: number; fill: number }> {
+  const userId = await getAuthUserId(ctx);
+  if (userId === null) throw new Error("Not authenticated");
+  await enforceRateLimit(ctx, userId, "scan_one");
+
+  const pos = await ctx.runQuery(internal.paper.getPaperPositionInternal, { id: positionId });
+  if (!pos || pos.userId !== userId) throw new Error("Position not found");
+  if (pos.status !== "OPEN") throw new Error("Position already closed");
+
+  const raw = await fetchKlinesHistory(
+    pos.exchange as ExchangeName,
+    pos.symbol,
+    pos.timeframe as Timeframe,
+    pos.marketType,
+    5,
+  );
+  if (!raw || raw.length === 0) throw new Error("No market data to price the close");
+  const candles = timeUnitFor(pos.exchange as ExchangeName) === "s"
+    ? raw.map((k) => ({ ...k, time: k.time * 1000 }))
+    : raw;
+  const lastClose = candles[candles.length - 1].close;
+  const fill = manualExitFill(pos.side, lastClose, pos.slippagePct);
+
+  const exitNotional = pos.qty * fill;
+  const feesQuote = pos.feesPct * (pos.notional + exitNotional);
+  const grossQuote =
+    pos.side === "LONG" ? (fill - pos.entryPrice) * pos.qty : (pos.entryPrice - fill) * pos.qty;
+  const grossReturnPct = pos.side === "LONG" ? fill / pos.entryPrice - 1 : 1 - fill / pos.entryPrice;
+  const pnlQuote = grossQuote - feesQuote;
+
+  await ctx.runMutation(internal.paper.applySettlementInternal, {
+    positionId: pos._id,
+    accountId: pos.accountId,
+    outcome: "MANUAL",
+    exitTime: Date.now(),
+    exitPrice: fill,
+    grossReturnPct,
+    netReturnPct: grossReturnPct - 2 * pos.feesPct,
+    mfePct: 0, // excursion stats are settlement-time only; manual closes skip them
+    maePct: 0,
+    barsHeld: 0, // manual closes do not derive excursion stats from candles
+    feesQuote,
+    fundingPaid: 0,
+    pnlQuote,
+  });
+  return { pnlQuote, fill };
+}
+
+/** Public action: auth + Phase 11 event ledger around the manual-close pipeline. */
+export const closePaperPosition = action({
+  args: { positionId: v.id("paperPositions") },
+  handler: async (ctx, { positionId }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Not authenticated");
+    return await withEventRecording(
+      ctx,
+      userId,
+      "paper_close",
+      `position ${positionId}`,
+      () => closePaperPositionImpl(ctx, positionId),
+    );
   },
 });

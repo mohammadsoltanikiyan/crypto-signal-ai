@@ -11,11 +11,18 @@
 // Producer: Mohammad Mahdi Soltani Kiyan
 
 import { v } from "convex/values";
-import { action, internalMutation, internalQuery, query } from "./_generated/server";
+import {
+  action,
+  internalMutation,
+  internalQuery,
+  query,
+  type ActionCtx,
+} from "./_generated/server";
 import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { fetchKlinesHistory, timeUnitFor } from "./exchanges";
 import { enforceRateLimit } from "./limits";
+import { withEventRecording, scopeKey } from "./observability";
 import { runTrainingPipeline } from "../engine/ml/pipeline";
 import type { Candle } from "../engine/indicators";
 
@@ -35,14 +42,15 @@ const TRAINING_LABELING = {
   intrabarAssumption: "pessimistic" as const,
 };
 
-export const trainMetaModel = action({
+async function trainMetaModelImpl(
+  ctx: ActionCtx,
   args: {
-    exchange: v.string(),
-    symbol: v.string(),
-    timeframe: v.string(),
-    marketType: v.union(v.literal("SPOT"), v.literal("FUTURES")),
+    exchange: string;
+    symbol: string;
+    timeframe: string;
+    marketType: "SPOT" | "FUTURES";
   },
-  handler: async (ctx, args) => {
+) {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new Error("Unauthenticated");
     // S2: training pulls long history through exchange APIs — rate-limited.
@@ -131,7 +139,32 @@ export const trainMetaModel = action({
       walkForward: artifacts.walkForward,
       weights: artifacts.model.weights,
       featureNames: artifacts.model.featureNames,
-    };
+  };
+}
+
+/**
+ * Public action: auth + Phase 11 event ledger around the training pipeline.
+ * Training is the most expensive operation in the system (long history fetch
+ * + full pipeline), so its outcome, duration, and first error are recorded
+ * per run. Rate limiting stays inside the implementation, unchanged.
+ */
+export const trainMetaModel = action({
+  args: {
+    exchange: v.string(),
+    symbol: v.string(),
+    timeframe: v.string(),
+    marketType: v.union(v.literal("SPOT"), v.literal("FUTURES")),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Unauthenticated");
+    return await withEventRecording(
+      ctx,
+      userId,
+      "train_model",
+      scopeKey(args.exchange, args.symbol, args.timeframe, args.marketType),
+      () => trainMetaModelImpl(ctx, args),
+    );
   },
 });
 

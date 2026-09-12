@@ -988,6 +988,153 @@ function PaperPanel() {
   );
 }
 
+// ---------- System observability (Phase 11, T9) ----------
+interface KindSummaryView {
+  kind: string;
+  count: number;
+  errorCount: number;
+  errorRate: number;
+  avgMs: number | null;
+  p95Ms: number | null;
+  lastAt: number | null;
+  lastOk: boolean | null;
+}
+interface EventView {
+  _id: string;
+  kind: string;
+  ok: boolean;
+  durationMs?: number;
+  scope?: string;
+  detail?: string;
+  createdAt: number;
+}
+
+function fmtAgo(atMs: number, nowMs: number): string {
+  const s = Math.max(0, Math.round((nowMs - atMs) / 1000));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+function SystemPanel() {
+  const summary = useQuery(api.observability.getEventSummary, {});
+  const recent = useQuery(api.observability.listRecentEvents, { limit: 40 });
+  const nowMs = useNowMs();
+  const kinds: KindSummaryView[] = summary?.summary ?? [];
+  const events: EventView[] = recent?.events ?? [];
+  return (
+    <div className="space-y-4">
+      <Card className="border-border/70 bg-card/60">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 font-mono text-sm">
+            <Cpu className="size-4 text-primary" />
+            ACTION LEDGER
+            <Badge variant="outline" className="ml-1 font-mono text-[10px] text-muted-foreground">
+              {summary?.version ?? "obs"} · 24h window
+            </Badge>
+            {summary && (
+              <span className="ml-auto font-mono text-[10px] font-normal text-muted-foreground">
+                {summary.sampled} retained event{summary.sampled === 1 ? "" : "s"}
+              </span>
+            )}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {kinds.length === 0 ? (
+            <p className="font-mono text-xs leading-5 text-muted-foreground">
+              No action outcomes recorded yet. Every scan, AI analysis, model
+              training, and paper action appends one row here — ok/failed,
+              duration, and scope — with 500-event retention per user. Events
+              are per-account; a ledger failure never affects the action itself.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {kinds.map((k) => (
+                <div
+                  key={k.kind}
+                  className="flex items-center justify-between gap-3 font-mono text-xs"
+                >
+                  <span className="truncate font-semibold">{k.kind}</span>
+                  <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
+                    <span>
+                      {k.count} run{k.count === 1 ? "" : "s"}
+                    </span>
+                    <span
+                      className={
+                        k.errorRate === 0
+                          ? "text-gate-pass"
+                          : k.errorRate > 0.2
+                            ? "text-gate-block"
+                            : "text-gate-warn"
+                      }
+                    >
+                      {(k.errorRate * 100).toFixed(0)}% err
+                    </span>
+                    {k.avgMs !== null && <span>avg {Math.round(k.avgMs)}ms</span>}
+                    {k.p95Ms !== null && <span>p95 {Math.round(k.p95Ms)}ms</span>}
+                    {k.lastAt !== null && (
+                      <span className={k.lastOk ? "text-gate-pass" : "text-gate-block"}>
+                        {fmtAgo(k.lastAt, nowMs)}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      <Card className="border-border/70 bg-card/60">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 font-mono text-sm">
+            <Activity className="size-4 text-primary" />
+            RECENT EVENTS
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {events.length === 0 ? (
+            <p className="font-mono text-xs leading-5 text-muted-foreground">
+              Nothing in the ledger yet — outcomes appear here as actions run.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {events.map((e) => (
+                <div key={e._id} className="flex items-start gap-2 font-mono text-xs">
+                  <span
+                    className={`mt-1 inline-block size-1.5 shrink-0 rounded-full ${
+                      e.ok ? "bg-gate-pass" : "bg-gate-block"
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="truncate">
+                        <span className="font-semibold">{e.kind}</span>
+                        {e.scope && (
+                          <span className="text-muted-foreground"> · {e.scope}</span>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-muted-foreground">
+                        {e.durationMs !== undefined ? `${e.durationMs}ms · ` : ""}
+                        {fmtAgo(e.createdAt, nowMs)}
+                      </span>
+                    </div>
+                    {!e.ok && e.detail && (
+                      <p className="truncate text-gate-block">{e.detail}</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 // ---------- Page ----------
 export default function Dashboard() {
   const { user, signOut } = useAuth();
@@ -1298,6 +1445,9 @@ export default function Dashboard() {
             <TabsTrigger value="paper" className="text-xs">
               PAPER
             </TabsTrigger>
+            <TabsTrigger value="system" className="text-xs">
+              SYSTEM
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="spot" className="space-y-4">
             <TerminalList
@@ -1344,6 +1494,9 @@ export default function Dashboard() {
           </TabsContent>
           <TabsContent value="paper" className="space-y-4">
             <PaperPanel />
+          </TabsContent>
+          <TabsContent value="system">
+            <SystemPanel />
           </TabsContent>
         </Tabs>
 

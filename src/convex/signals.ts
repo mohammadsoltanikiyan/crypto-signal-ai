@@ -10,6 +10,7 @@ import {
   internalQuery,
   mutation,
   query,
+  type ActionCtx,
 } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
@@ -26,6 +27,7 @@ import {
   type Timeframe,
 } from "./exchanges";
 import { enforceRateLimit } from "./limits";
+import { withEventRecording, scopeKey } from "./observability";
 import { runSpotScan, type SpotEngineResult } from "../engine/spotEngine";
 import { runFuturesScan, type FuturesEngineResult } from "../engine/futuresEngine";
 import type { AdaptiveWeights } from "../engine/adaptive";
@@ -272,6 +274,11 @@ type RunCtx = {
 
 type EngineResult = SpotEngineResult | FuturesEngineResult;
 
+// Phase 11 (T9): every cost-bearing action below wraps its post-auth body in
+// withEventRecording, which appends one systemEvents row (ok/failed, duration,
+// scope) and enforces retention. The wrapper is fail-safe: a ledger write
+// failure can never alter the action result or mask its errors.
+
 function emaStackOf(closes: number[]): "BULL" | "BEAR" | "MIXED" {
   const e9 = ema(closes, 9);
   const e21 = ema(closes, 21);
@@ -510,7 +517,14 @@ export const runScanAction = action({
     await enforceRateLimit(ctx, userId, "scan_one");
     const item = await ctx.runQuery(internal.signals.getWatchlistItemInternal, { id: watchlistId });
     if (!item) throw new Error("Watchlist item not found");
-    return await scanOne(ctx, item);
+    // Outcome ledgered per pair (kind scan_one) without changing the contract.
+    return await withEventRecording(
+      ctx,
+      userId,
+      "scan_one",
+      scopeKey(item.exchange, item.symbol, item.timeframe, item.marketType),
+      () => scanOne(ctx, item),
+    );
   },
 });
 
@@ -532,37 +546,58 @@ export const scanAllAction = action({
     if (userId === null) throw new Error("Not authenticated");
     await enforceRateLimit(ctx, userId, "scan_all");
     const items = await ctx.runQuery(internal.signals.listWatchlistInternal, {});
-    const results: {
-      symbol: string;
-      exchange: string;
-      timeframe: string;
-      marketType: "SPOT" | "FUTURES";
-      ok: boolean;
-      error?: string;
-    }[] = [];
-    // Sequential to respect per-exchange rate limits
-    for (const item of items) {
-      try {
-        await scanOne(ctx, item);
-        results.push({
-          symbol: item.symbol,
-          exchange: item.exchange,
-          timeframe: item.timeframe,
-          marketType: item.marketType ?? "SPOT",
-          ok: true,
-        });
-      } catch (e) {
-        results.push({
-          symbol: item.symbol,
-          exchange: item.exchange,
-          timeframe: item.timeframe,
-          marketType: item.marketType ?? "SPOT",
-          ok: false,
-          error: e instanceof Error ? e.message : String(e),
-        });
-      }
-    }
-    return results;
+    // Sequential to respect per-exchange rate limits. The whole run is the
+    // measured unit: the ledger row covers every pair, partial failures are
+    // recorded through the outcome callback (scanAll reports per-item errors
+    // in its return value instead of throwing), and a wrapper-level throw
+    // (rate limit, no watchlist) lands on the error path as ok:false.
+    return await withEventRecording(
+      ctx,
+      userId,
+      "scan_all",
+      `${items.length} pairs`,
+      async () => {
+        const results: {
+          symbol: string;
+          exchange: string;
+          timeframe: string;
+          marketType: "SPOT" | "FUTURES";
+          ok: boolean;
+          error?: string;
+        }[] = [];
+        for (const item of items) {
+          try {
+            await scanOne(ctx, item);
+            results.push({
+              symbol: item.symbol,
+              exchange: item.exchange,
+              timeframe: item.timeframe,
+              marketType: item.marketType ?? "SPOT",
+              ok: true,
+            });
+          } catch (e) {
+            results.push({
+              symbol: item.symbol,
+              exchange: item.exchange,
+              timeframe: item.timeframe,
+              marketType: item.marketType ?? "SPOT",
+              ok: false,
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
+        }
+        return results;
+      },
+      (results) => {
+        const failed = results.filter((r) => !r.ok);
+        return failed.length > 0
+          ? {
+              ok: false,
+              detail: `${failed.length}/${results.length} pairs failed; first: ${failed[0]?.error ?? "unknown"}`,
+            }
+          : undefined;
+      },
+    );
   },
 });
 
@@ -771,14 +806,15 @@ export const getAnalysis = query({
   },
 });
 
-export const analyzeWithAI = action({
-  args: {
-    symbol: v.string(),
-    exchange: exchangeArg,
-    timeframe: timeframeArg,
-    marketType: marketTypeArg,
+async function analyzeWithAIImpl(
+  ctx: ActionCtx,
+  { symbol, exchange, timeframe, marketType }: {
+    symbol: string;
+    exchange: string;
+    timeframe: string;
+    marketType: "SPOT" | "FUTURES";
   },
-  handler: async (ctx, { symbol, exchange, timeframe, marketType }) => {
+) {
     // Explicit auth gate — never burn LLM quota for unauthenticated callers.
     const userId = await getAuthUserId(ctx);
     if (userId === null) throw new Error("Not authenticated");
@@ -879,6 +915,31 @@ export const analyzeWithAI = action({
       summary,
       model: usedModel,
     });
-    return { summary, model: usedModel };
+  return { summary, model: usedModel };
+}
+
+/**
+ * Public action: auth + Phase 11 event ledger around the AI-analysis pipeline.
+ * LLM calls are paid tokens (S2); their outcome, duration, and first error are
+ * recorded per run. Rate limiting and the scan-first guard stay inside the
+ * implementation, unchanged.
+ */
+export const analyzeWithAI = action({
+  args: {
+    symbol: v.string(),
+    exchange: exchangeArg,
+    timeframe: timeframeArg,
+    marketType: marketTypeArg,
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Not authenticated");
+    return await withEventRecording(
+      ctx,
+      userId,
+      "ai_analysis",
+      scopeKey(args.exchange, args.symbol, args.timeframe, args.marketType),
+      () => analyzeWithAIImpl(ctx, args),
+    );
   },
 });

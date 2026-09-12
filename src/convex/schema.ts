@@ -238,6 +238,21 @@ const schema = defineSchema(
       createdAt: v.number(),
     }).index("by_user_kind_time", ["userId", "kind", "createdAt"]),
 
+    // Phase 11 (T9): per-user system-event ledger — one row per cost-bearing
+    // action outcome (ok/failed, duration, scope). Append-only; retention is
+    // enforced by the writer (prune oldest to RETENTION_MAX_EVENTS).
+    systemEvents: defineTable({
+      userId: v.id("users"),
+      kind: v.string(), // same vocabulary as the rate-limit kinds + paper events
+      ok: v.boolean(),
+      durationMs: v.optional(v.number()),
+      scope: v.optional(v.string()), // short context, e.g. "binance BTC/USDT 1h SPOT"
+      detail: v.optional(v.string()), // truncated error/note (bounded server-side)
+      createdAt: v.number(),
+    })
+      .index("by_user_time", ["userId", "createdAt"])
+      .index("by_user_kind_time", ["userId", "kind", "createdAt"]),
+
     // Groq-generated narrative analysis for a symbol, keyed on the user.
     aiAnalyses: defineTable({
       userId: v.id("users"),

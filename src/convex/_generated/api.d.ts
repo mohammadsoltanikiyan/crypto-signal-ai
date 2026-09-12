@@ -14,6 +14,7 @@ import type * as exchanges from "../exchanges.js";
 import type * as http from "../http.js";
 import type * as limits from "../limits.js";
 import type * as ml from "../ml.js";
+import type * as observability from "../observability.js";
 import type * as paper from "../paper.js";
 import type * as signals from "../signals.js";
 import type * as users from "../users.js";
@@ -31,6 +32,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   limits: typeof limits;
   ml: typeof ml;
+  observability: typeof observability;
   paper: typeof paper;
   signals: typeof signals;
   users: typeof users;
