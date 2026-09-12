@@ -1120,66 +1120,35 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        {/* Signals list */}
-        <Tabs defaultValue="active" className="space-y-4">
+        {/* Signals list — Phase 10: differentiated SPOT / FUTURES terminals (T7) */}
+        <Tabs defaultValue="spot" className="space-y-4">
           <TabsList className="font-mono">
-            <TabsTrigger value="active" className="text-xs">
-              TERMINAL
+            <TabsTrigger value="spot" className="text-xs">
+              SPOT TERMINAL
+            </TabsTrigger>
+            <TabsTrigger value="futures" className="text-xs">
+              FUTURES TERMINAL
             </TabsTrigger>
             <TabsTrigger value="adaptive" className="text-xs">
-              ADAPTIVE STATS
+              ADAPTIVE
             </TabsTrigger>
             <TabsTrigger value="paper" className="text-xs">
               PAPER
             </TabsTrigger>
           </TabsList>
-          <TabsContent value="active" className="space-y-4">
-            {watchlist === undefined && (
-              <p className="font-mono text-sm text-muted-foreground">Loading watchlist…</p>
-            )}
-            {watchlist?.length === 0 && (
-              <Card className="border-dashed border-border/70 bg-card/40">
-                <CardContent className="py-12 text-center">
-                  <Radar className="mx-auto mb-3 size-8 text-muted-foreground" />
-                  <p className="font-mono text-sm text-muted-foreground">
-                    Watchlist empty. Add a pair above — e.g. BTC/USDT on binance 1h —
-                    then hit Scan.
-                  </p>
-                </CardContent>
-              </Card>
-            )}
-            {watchlist?.map((item) => {
-              const itemMarket = item.marketType ?? "SPOT";
-              const key = `${item.symbol}|${item.exchange}|${item.timeframe}|${itemMarket}`;
-              return (
-                <SignalCard
-                  key={item._id}
-                  item={item}
-                  signal={signalByKey.get(key)}
-                  analysis={analysisByKey.get(key)}
-                  model={modelByKey.get(key)}
-                  scanning={scanningIds.has(item._id)}
-                  analyzing={analyzingIds.has(item._id)}
-                  onScan={() => void scan(item._id)}
-                  onAnalyze={() =>
-                    void analyzePair(item.symbol, item.exchange, item.timeframe, itemMarket, item._id)
-                  }
-                  onRemove={() => void remove(item._id)}
-                  onFeedback={(o) => signalByKey.get(key) && void grade(signalByKey.get(key)!._id, o)}
-                  training={trainingIds.has(item._id)}
-                  paperBusy={paperIds.has(item._id)}
-                  hasModel={modelScopeKeys.has(key)}
-                  onTrain={() =>
-                    void train(item.symbol, item.exchange, item.timeframe, itemMarket, item._id)
-                  }
-                  onPaper={() => {
-                    const sig = signalByKey.get(key);
-                    if (sig) void paperOpen(sig, item);
-                  }}
-                />
-              );
-            })}
+          <TabsContent value="spot" className="space-y-4">
+            <TerminalList marketType="SPOT" />
           </TabsContent>
+          <TabsContent value="futures" className="space-y-4">
+            <TerminalList marketType="FUTURES" />
+          </TabsContent>
+          <TabsContent value="adaptive">
+            <AdaptivePanel rows={adaptive ?? []} />
+          </TabsContent>
+          <TabsContent value="paper" className="space-y-4">
+            <PaperPanel />
+          </TabsContent>
+        </Tabs>
           <TabsContent value="adaptive">
             <AdaptivePanel rows={adaptive ?? []} />
           </TabsContent>

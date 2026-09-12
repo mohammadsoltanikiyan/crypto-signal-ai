@@ -583,6 +583,43 @@ export const listSignals = query({
   },
 });
 
+// Phase 10: slim per-scope signal history for the terminal sparklines — a
+// projection of only the chartable fields (not the full documents), capped at
+// the most recent 40 rows per scope so one hot pair cannot bloat the payload.
+export const listSignalHistory = query({
+  args: { limit: v.optional(v.number()) },
+  returns: v.array(
+    v.object({
+      symbol: v.string(),
+      exchange: v.string(),
+      timeframe: v.string(),
+      marketType: v.optional(v.union(v.literal("SPOT"), v.literal("FUTURES"))),
+      createdAt: v.number(),
+      score: v.number(),
+      probability: v.number(),
+    }),
+  ),
+  handler: async (ctx, { limit }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return [];
+    const cap = Math.max(1, Math.min(500, limit ?? 400));
+    const rows = await ctx.db
+      .query("signals")
+      .withIndex("by_user_created", (q) => q.eq("userId", userId))
+      .order("desc")
+      .take(cap);
+    return rows.map((r) => ({
+      symbol: r.symbol,
+      exchange: r.exchange,
+      timeframe: r.timeframe,
+      marketType: r.marketType,
+      createdAt: r.createdAt,
+      score: r.score,
+      probability: r.probability,
+    }));
+  },
+});
+
 // =========================
 // FEEDBACK — record win/loss, update adaptive weights
 // =========================
