@@ -44,6 +44,8 @@ export interface SpotScanInput {
   weights: AdaptiveWeights;
   /** Phase 3 feature vector — supplies the recorded featureVersion (spec §44). */
   features?: FeatureSet;
+  /** Phase 8: wall-clock for adaptive-weight time decay. Defaults to Date.now(). */
+  now?: number;
 }
 
 export interface SpotEngineResult {
@@ -66,6 +68,7 @@ export interface SpotEngineResult {
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
 export function runSpotScan(input: SpotScanInput): SpotEngineResult {
+  const now = input.now ?? Date.now();
   const features: BaseFeatures = {
     candles: input.candles,
     quoteVolume24h: input.quoteVolume24h,
@@ -85,7 +88,7 @@ export function runSpotScan(input: SpotScanInput): SpotEngineResult {
   let wSum = 0;
   let wTotal = 0;
   for (const cs of categories) {
-    const w = effectiveWeight("SPOT", cs.category as Category, adaptiveMultiplier(input.weights, input.symbol, cs.category as Category));
+    const w = effectiveWeight("SPOT", cs.category as Category, adaptiveMultiplier(input.weights, input.symbol, cs.category as Category, now));
     wSum += cs.score * w;
     wTotal += w;
   }
@@ -111,7 +114,7 @@ export function runSpotScan(input: SpotScanInput): SpotEngineResult {
   // --- GATE ---
   // HOLD is the spot "no trade" verdict → BLOCK; LONG/EXIT are actionable and
   // pass through the probability gate.
-  const probability = winProbability(input.weights, "SPOT", input.symbol, Math.abs(score));
+  const probability = winProbability(input.weights, "SPOT", input.symbol, Math.abs(score), now);
   const gate: GateState =
     side === "HOLD"
       ? "BLOCK"

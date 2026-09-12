@@ -58,6 +58,8 @@ export interface FuturesScanInput {
   leverage?: number;
   /** Phase 3 feature vector — supplies the recorded featureVersion (spec §44). */
   features?: FeatureSet;
+  /** Phase 8: wall-clock for adaptive-weight time decay. Defaults to Date.now(). */
+  now?: number;
 }
 
 export interface FuturesEngineResult {
@@ -81,6 +83,7 @@ export interface FuturesEngineResult {
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
 export function runFuturesScan(input: FuturesScanInput): FuturesEngineResult {
+  const now = input.now ?? Date.now();
   const features: BaseFeatures = {
     candles: input.candles,
     quoteVolume24h: input.quoteVolume24h,
@@ -130,7 +133,7 @@ export function runFuturesScan(input: FuturesScanInput): FuturesEngineResult {
   let wSum = 0;
   let wTotal = 0;
   for (const cs of categories) {
-    const w = effectiveWeight("FUTURES", cs.category as Category, adaptiveMultiplier(input.weights, input.symbol, cs.category as Category));
+    const w = effectiveWeight("FUTURES", cs.category as Category, adaptiveMultiplier(input.weights, input.symbol, cs.category as Category, now));
     wSum += cs.score * w;
     wTotal += w;
   }
@@ -151,7 +154,7 @@ export function runFuturesScan(input: FuturesScanInput): FuturesEngineResult {
   }
 
   // --- GATE ---
-  const probability = winProbability(input.weights, "FUTURES", input.symbol, Math.abs(score));
+  const probability = winProbability(input.weights, "FUTURES", input.symbol, Math.abs(score), now);
   const gate =
     side === "NEUTRAL"
       ? "BLOCK"

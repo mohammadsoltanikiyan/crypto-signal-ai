@@ -177,7 +177,13 @@ export const loadWeightsInternal = internalQuery({
     const map: AdaptiveWeights = {};
     for (const row of rows) {
       if (row.exchange === exchange && (row.marketType ?? "SPOT") === marketType) {
-        map[`${row.symbol}|${row.category}`] = { win: row.wins, loss: row.losses };
+        map[`${row.symbol}|${row.category}`] = {
+          win: row.wins,
+          loss: row.losses,
+          // Phase 8: decay anchor; undefined on legacy rows → treated as fresh
+          // (no decay) rather than fabricated with an old date (see adaptive.ts).
+          lastUpdatedAtMs: row.lastUpdatedAt,
+        };
       }
     }
     return map;
@@ -622,6 +628,7 @@ export const giveFeedback = mutation({
       await ctx.db.patch(row._id, {
         wins: row.wins + (positive ? 1 : 0),
         losses: row.losses + (positive ? 0 : 1),
+        lastUpdatedAt: Date.now(), // Phase 8: time-decay anchor for the adaptive layer
       });
     }
   },

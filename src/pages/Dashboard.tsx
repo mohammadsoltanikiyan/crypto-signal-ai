@@ -6,6 +6,8 @@ import { useNavigate } from "react-router";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { EXCHANGES, TIMEFRAMES, supportsFutures } from "@/convex/exchanges";
+import { shrunkWinRate } from "@/engine/adaptive";
+import { useNowMs } from "@/hooks/use-now";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -506,6 +508,8 @@ function SignalCard({
 
 // ---------- Adaptive weights panel ----------
 function AdaptivePanel({ rows }: { rows: AdaptiveRow[] }) {
+  // Render-safe wall-clock (purity rule) — also re-renders staleness markers.
+  const nowMs = useNowMs();
   const learned = rows.filter((r) => r.wins + r.losses > 0);
   return (
     <Card className="border-border/70 bg-card/60">
@@ -513,20 +517,31 @@ function AdaptivePanel({ rows }: { rows: AdaptiveRow[] }) {
         <CardTitle className="flex items-center gap-2 font-mono text-sm">
           <Activity className="size-4 text-primary" />
           ADAPTIVE WEIGHTS
+          <Badge variant="outline" className="ml-1 font-mono text-[10px] text-muted-foreground">
+            adaptive-2.0.0 · 14d decay
+          </Badge>
         </CardTitle>
       </CardHeader>
       <CardContent>
         {learned.length === 0 ? (
           <p className="font-mono text-xs leading-5 text-muted-foreground">
             No feedback recorded yet. Grade signals as win/loss and categories
-            that predict your outcomes get boosted (up to 1.5x) while unreliable
-            ones get damped (down to 0.5x). Minimum 5 samples before learning kicks in.
+            that predict your outcomes get boosted toward 1.5x while unreliable
+            ones get damped toward 0.5x. Evidence shrinks continuously toward
+            the neutral prior and decays with a 14-day half-life, so stale
+            feedback fades instead of counting like yesterday's.
           </p>
         ) : (
           <div className="space-y-2">
             {learned.map((r) => {
               const n = r.wins + r.losses;
               const rate = Math.round((r.wins / n) * 100);
+              const mult = shrunkWinRate(
+                { win: r.wins, loss: r.losses, lastUpdatedAtMs: r.lastUpdatedAt },
+                nowMs,
+              );
+              const multiplier = 0.5 + mult; // same mapping as adaptiveMultiplier
+              const stale = r.lastUpdatedAt !== undefined && nowMs - r.lastUpdatedAt > 14 * 24 * 3_600_000;
               return (
                 <div
                   key={r._id}
@@ -535,6 +550,7 @@ function AdaptivePanel({ rows }: { rows: AdaptiveRow[] }) {
                   <span className="truncate">
                     {r.symbol} · {r.exchange} · {(r.marketType ?? "SPOT").toLowerCase()} ·{" "}
                     <span className="text-primary">{r.category}</span>
+                    {stale && <span className="ml-1 text-gate-warn">(stale)</span>}
                   </span>
                   <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
                     <span>
@@ -542,6 +558,17 @@ function AdaptivePanel({ rows }: { rows: AdaptiveRow[] }) {
                     </span>
                     <span className={rate >= 50 ? "text-gate-pass" : "text-gate-block"}>
                       {rate}%
+                    </span>
+                    <span
+                      className={
+                        multiplier > 1.05
+                          ? "text-gate-pass"
+                          : multiplier < 0.95
+                            ? "text-gate-block"
+                            : "text-muted-foreground"
+                      }
+                    >
+                      ×{multiplier.toFixed(2)}
                     </span>
                   </span>
                 </div>

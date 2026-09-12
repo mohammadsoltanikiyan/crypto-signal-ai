@@ -46,18 +46,19 @@ export function categoriesFor(marketType: MarketType): readonly Category[] {
 
 // Base weight configuration. These are ENGINEERING PRIORS, not validated
 // optima — adaptive feedback refines them at runtime (bounded, sampled).
-// Spec §8: "Do not assume the example weights above are optimal" — recorded
-// as v2.0.0 with the explicit note that empirical validation happens in
-// Phase 5+ (backtesting), not before.
+// Spec §8: "Do not assume the example weights above are optimal". Phase 8
+// bumps to 3.0.0: the adaptive layer gained time decay + continuous shrinkage
+// (adaptive-2.0.0), so signals record which weight semantics produced them.
+// Empirical validation happens in Phase 5+ (backtesting), not before.
 export interface WeightConfig {
   version: string;
   marketType: MarketType;
   weights: Partial<Record<Category, number>>; // base prior weights, >= 0
 }
 
-export const STRATEGY_VERSION = "2.0.0";
-export const SPOT_WEIGHT_VERSION = "spot-2.0.0";
-export const FUTURES_WEIGHT_VERSION = "futures-2.0.0";
+export const STRATEGY_VERSION = "3.0.0";
+export const SPOT_WEIGHT_VERSION = "spot-3.0.0";
+export const FUTURES_WEIGHT_VERSION = "futures-3.0.0";
 
 export const SPOT_WEIGHT_CONFIG: WeightConfig = {
   version: SPOT_WEIGHT_VERSION,

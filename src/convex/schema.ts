@@ -118,6 +118,7 @@ const schema = defineSchema(
       category: v.string(), // market-specific category set (see src/engine/weightConfig.ts)
       wins: v.number(),
       losses: v.number(),
+      lastUpdatedAt: v.optional(v.number()), // Phase 8: time-decay anchor (ms); legacy rows grandfathered fresh
     }).index("by_user_symbol", ["userId", "symbol", "exchange", "category"]),
 
     // ML model registry (spec §43): every trained model is appended, never

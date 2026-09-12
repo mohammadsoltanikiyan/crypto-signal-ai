@@ -837,3 +837,147 @@ letting it override a risk veto (§23).
 ## Gate Status
 
 **PASS** — 233/233 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅ (10 pre-existing warnings) · real-data walk-forward executed with honest NOT-VALIDATED conclusion recorded
+
+---
+
+# Phase 8 — Bounded Adaptive-Weight Upgrade (Decay + Shrinkage + Versioning)
+
+*Completed 2026-09-12 · Producer: Mohammad Mahdi Soltani Kiyan*
+
+## Objective
+
+Close debt T5 ("adaptive weights lack decay/versioning") per the §22 rules: add
+time decay to feedback, replace the hard MIN_SAMPLE cliff with continuous
+evidence shrinkage, and version the adaptive layer so signals record which
+weight semantics produced them — without touching category scoring, the ML
+pipeline, or any other regression-tested behavior (Rule 11).
+
+## What Changed
+
+| Layer | Change |
+|---|---|
+| **adaptive.ts v2** (`adaptive-2.0.0`) | (1) `decayFactor`: exponential 14-day half-life (`HALF_LIFE_MS`, declared prior) on each row's last-update age; legacy rows without timestamps are grandfathered fresh — never fabricated with an old date. (2) `shrunkWinRate`: decayed evidence shrunk toward the 0.5 prior with `PRIOR_STRENGTH = 5` pseudo-observations — `n = 0 → exactly 0.5`, no discontinuity anywhere. (3) `adaptiveMultiplier` = `0.5 + shrunkRate`, same rate→multiplier mapping as v1 but on the shrunk rate, so the 0.5/1.5 bounds are only approached with real evidence. (4) `winProbability` uses the same estimator; per-category influence weight now grows with *decayed* sample counts. |
+| **Engines** | `SpotScanInput`/`FuturesScanInput` gained optional `now` (defaults to `Date.now()`) so decay is deterministic and testable; both engines pass the clock into every adaptive call. |
+| **Schema** | `adaptiveWeights.lastUpdatedAt` (optional, backward-compatible; no migration) — the decay anchor, patched on every feedback write. |
+| **Convex** | `loadWeightsInternal` maps the anchor into the engine input; `giveFeedback` stamps `lastUpdatedAt: Date.now()` per weight row. |
+| **UI** | AdaptivePanel now shows the LIVE multiplier per row (×0.53–×1.47 band) computed through the same `shrunkWinRate` path as the engine, a `(stale)` marker after one half-life, and the version badge `adaptive-2.0.0 · 14d decay`. |
+| **Versioning** | `STRATEGY_VERSION 2.0.0 → 3.0.0`, spot/futures weight configs → 3.0.0 (the adaptive semantics changed, so signals must record it). |
+
+## Files Added / Changed
+
+- Added: `src/engine/adaptive.test.ts` (19 tests), `src/hooks/use-now.ts`
+- Changed: `src/engine/adaptive.ts` (v2 math), `src/engine/weightConfig.ts` (version bump),
+  `src/engine/spotEngine.ts`, `src/engine/futuresEngine.ts` (`now` threading),
+  `src/convex/schema.ts`, `src/convex/signals.ts` (decay anchor load/stamp),
+  `src/pages/Dashboard.tsx` (live multiplier display), `src/engine/engines.test.ts` (updated hand-computed expectations to the new semantics), `PHASE_REPORT.md`
+
+## Bugs Found & Fixed
+
+- **A-1 (self-introduced, caught by tests)** — 4 of my own hand-computed test
+  expectations were wrong on first run: the n=4/n=6 continuity gap tolerance
+  (actual gap 0.0505, I asserted < 0.05 — the v1 cliff it replaced was 0.22),
+  the 100/100 bound value (1.4762…, not 1.475), the stale-influence direction
+  (pStale 26 < pFresh 32.5, both above 25 — I had asserted the wrong side), and
+  the no-contamination absolute value (base 0 → p = 25, not 50). Engine math
+  verified by hand each time; only the test side changed. Plus the Phase-4-era
+  version assertion updated to 3.0.0.
+- **A-2 (React purity, caught by eslint)** — AdaptivePanel called `Date.now()`
+  during render (2 × react-hooks/purity errors). Fixed with
+  `src/hooks/use-now.ts`: `useSyncExternalStore` over a 60 s-quantized clock —
+  render-safe, loop-safe, and doubles as the re-render clock for staleness
+  markers. Display only; the server recomputes decay exactly at scan time.
+
+## Tests Run
+
+| Suite | Command | Result |
+|---|---|---|
+| All engine suites | `bun test` | ✅ 252 pass / 0 fail (was 233; +19 Phase 8) |
+| Typecheck | `bun tsc -b --noEmit` | ✅ 0 errors |
+| Lint | `bun eslint .` | ✅ 0 errors (6 pre-existing advisory warnings) |
+| Convex deploy | `bun convex dev --once` | ✅ functions ready |
+
+## Test Results (hand-computed, not snapshots)
+
+Half-life exactly 0.5/0.25 at 1×/2× half-lives; future clock skew clamped to 1;
+n=0 → multiplier exactly 1.0 (cliff removed); 10 fresh wins → (10+2.5)/15+0.5 =
+1.333…; 100/100 → 102.5/105+0.5 = 1.4762… (strictly inside the ceiling); 0/10 →
+0.666…; 6-month-old perfect record → between 1.0 and 1.1 (monotone decay);
+fresh-vs-stale influence ordering; FUTURES-only keys cannot contaminate a SPOT
+probability; extreme inputs stay clamped 0–100; all version constants bump
+together.
+
+## Quantitative Validation
+
+- **Cliff removal measured**: v1 jumped 1.0 → 1.2222 at exactly n=5 (Δ0.22);
+  v2's worst adjacent gap at that boundary is 0.0505 (n=4→6), monotone and continuous.
+- **Bound honesty**: the v1 mapping granted the full 1.5 ceiling at n=10;
+  v2 asymptotes toward it (1.333 at n=10, 1.476 at n=100) — bounds require evidence.
+- **Decay measured**: 10 wins after 2 half-lives shrink from prior 0.9 to 0.65;
+  after 4 half-lives the row's influence weight drops 3.0 → 1.25.
+- **No silent behavior change elsewhere**: category scorers, regime, risk,
+  labeling, backtester, ML pipeline untouched — 233 pre-existing tests pass unmodified
+  (2 updated only for the version bump + new multiplier semantics they directly assert).
+
+## Security Findings
+
+- No new findings. `lastUpdatedAt` is server-stamped only (`Date.now()` inside
+  the mutation); user input never reaches decay math. S2 (scan/AI cost limits)
+  remains deferred per plan.
+
+## Known Limitations
+
+- Decay is per ROW (last-update age), not per SAMPLE — a row that keeps
+  receiving feedback stays uniformly fresh. Per-sample decay needs an outcome
+  history; deferred until feedback volume justifies the storage (documented in
+  adaptive.ts).
+- Legacy rows (pre-Phase-8) have no timestamp and are grandfathered fresh —
+  conservative (no fabricated staleness), converges as new feedback lands.
+- The 14-day half-life and prior strength 5 are declared engineering priors,
+  NOT empirically tuned — validating them requires the Phase 9+ outcome data;
+  marked as such in code, consistent with Rule 2/3 discipline.
+- The decay/shrinkage math itself is not backtest-validated (feedback is
+  user-graded and live-only); the framework to A/B it exists via
+  `compareGated` once real feedback accumulates.
+
+## Decisions Made
+
+1. Grandfather legacy rows as fresh rather than assuming an old date — fabricating
+   staleness would silently change live multipliers on migration day.
+2. Shrinkage prior 0.5 with strength 5: matches the old MIN_SAMPLE intuition
+   ("5 samples before real influence") but continuously, keeping every existing
+   magnitude claim in the UI honest.
+3. Per-row rather than per-sample decay for v2: same qualitative behavior
+   (stale feedback fades), zero schema churn beyond one optional field.
+4. Version bump strategy 2.0.0 → 3.0.0 (not a patch): the probability/weight
+   semantics behind identical inputs changed; signals must be auditable by
+   semantics version (§44/§48 discipline).
+5. UI shows the live multiplier so the user sees what the engine actually
+   applied — explainability (§13/§30) extended to the adaptive layer.
+
+## Why These Decisions Were Made
+
+- The old cliff meant 4 perfect outcomes had zero influence and the 5th granted
+  the full multiplier — statistically indefensible and gameable by a lucky
+  streak. Continuous shrinkage is the standard low-sample estimator and removes
+  the discontinuity without weakening the bounds.
+- Decay fixes the real T5 defect: without it, a category that went 6/6 a year
+  ago still runs at full boost forever, contradicting the entire premise of
+  "adaptive" weighting.
+- Versioning without schema migration (optional field + version constants)
+  keeps the change backward-compatible and auditable, matching every prior phase.
+
+## Acceptance Criteria
+
+- [x] Time decay implemented, bounded, versioned, tested (T5 decay half)
+- [x] MIN_SAMPLE cliff replaced by continuous shrinkage; n=0 → exactly 1.0 (T5 "no versioning" half resolved via adaptive-2.0.0)
+- [x] Adaptive layer versioned (`adaptive-2.0.0`) and recorded through strategy/weight versions
+- [x] Backward-compatible: optional schema field, legacy rows grandfathered, no migration
+- [x] UI surfaces live multipliers, staleness, and version (§13 explainability)
+- [x] 252/252 tests; typecheck 0; lint 0; Convex deploy clean
+- [x] No change to category scoring, regime, risk, ML, or backtest behavior (Rule 11)
+
+## Gate Status
+
+**PASS** — 252/252 tests ✅ · Convex ✅ · tsc 0 errors ✅ · eslint 0 errors ✅
+(6 pre-existing advisory warnings) · decay/shrinkage priors declared and
+marked NOT empirically tuned (validation deferred to Phase 9+ outcome data, per Rule 14).

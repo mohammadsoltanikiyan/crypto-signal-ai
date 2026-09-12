@@ -17,6 +17,9 @@ import {
   STRATEGY_VERSION,
 } from "./weightConfig";
 import { adaptiveMultiplier, winProbability, type AdaptiveWeights } from "./adaptive";
+
+// Fixed wall-clock for all adaptive-math expectations (determinism).
+const NOW = 1_700_000_000_000;
 import {
   fundingPercentile,
   oiChangePct,
@@ -128,7 +131,7 @@ describe("weightConfig", () => {
     expect(weightVersionFor("SPOT")).toBe(SPOT_WEIGHT_VERSION);
     expect(weightVersionFor("FUTURES")).toBe(FUTURES_WEIGHT_VERSION);
     expect(weightConfigFor("SPOT").version).toBe(SPOT_WEIGHT_VERSION);
-    expect(STRATEGY_VERSION).toBe("2.0.0");
+    expect(STRATEGY_VERSION).toBe("3.0.0");
   });
 
   test("effectiveWeight falls back to 0 for a category outside the market's model", () => {
@@ -147,22 +150,23 @@ describe("weightConfig", () => {
 // ---------- Adaptive helpers ----------
 
 describe("adaptive", () => {
-  test("multiplier is 1 below MIN_SAMPLE and bounded afterwards", () => {
-    expect(adaptiveMultiplier(baseWeights, "BTC/USDT", "TREND")).toBe(1);
-    // 0/10 win rate → 0.5 floor
-    const allLoss: AdaptiveWeights = { "BTC/USDT|TREND": { win: 0, loss: 10 } };
-    expect(adaptiveMultiplier(allLoss, "BTC/USDT", "TREND")).toBe(0.5);
-    // 10/10 → 1.5 ceiling
+  test("multiplier is continuous, evidence-shrunk, and bounded (Phase 8)", () => {
+    // n = 0 → exactly 1.0 (neutral); no sample-count cliff anymore.
+    expect(adaptiveMultiplier(baseWeights, "BTC/USDT", "TREND", NOW)).toBe(1);
+    // 10/10 fresh wins → shrunk rate (10+2.5)/15 = 0.833… → 1.333…, strictly inside the 1.5 bound.
     const allWin: AdaptiveWeights = { "BTC/USDT|TREND": { win: 10, loss: 0 } };
-    expect(adaptiveMultiplier(allWin, "BTC/USDT", "TREND")).toBe(1.5);
-    // 4 samples is still below the guard even at a perfect rate
+    expect(adaptiveMultiplier(allWin, "BTC/USDT", "TREND", NOW)).toBeCloseTo((10 + 2.5) / 15 + 0.5, 12);
+    // 0/10 fresh losses → shrunk rate 2.5/15 = 0.166… → 0.666…, strictly above the 0.5 floor.
+    const allLoss: AdaptiveWeights = { "BTC/USDT|TREND": { win: 0, loss: 10 } };
+    expect(adaptiveMultiplier(allLoss, "BTC/USDT", "TREND", NOW)).toBeCloseTo(2.5 / 15 + 0.5, 12);
+    // 4 fresh wins already moves the multiplier (continuous, no MIN_SAMPLE cliff).
     const small: AdaptiveWeights = { "BTC/USDT|TREND": { win: 4, loss: 0 } };
-    expect(adaptiveMultiplier(small, "BTC/USDT", "TREND")).toBe(1);
+    expect(adaptiveMultiplier(small, "BTC/USDT", "TREND", NOW)).toBeGreaterThan(1);
   });
 
   test("winProbability stays within 0–100 for extreme inputs", () => {
-    expect(winProbability(baseWeights, "SPOT", "BTC/USDT", 1000)).toBeLessThanOrEqual(100);
-    expect(winProbability(baseWeights, "SPOT", "BTC/USDT", -50)).toBeGreaterThanOrEqual(0);
+    expect(winProbability(baseWeights, "SPOT", "BTC/USDT", 1000, NOW)).toBeLessThanOrEqual(100);
+    expect(winProbability(baseWeights, "SPOT", "BTC/USDT", -50, NOW)).toBeGreaterThanOrEqual(0);
   });
 });
 
