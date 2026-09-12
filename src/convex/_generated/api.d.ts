@@ -12,7 +12,9 @@ import type * as auth from "../auth.js";
 import type * as auth_emailOtp from "../auth/emailOtp.js";
 import type * as exchanges from "../exchanges.js";
 import type * as http from "../http.js";
+import type * as limits from "../limits.js";
 import type * as ml from "../ml.js";
+import type * as paper from "../paper.js";
 import type * as signals from "../signals.js";
 import type * as users from "../users.js";
 
@@ -27,7 +29,9 @@ declare const fullApi: ApiFromModules<{
   "auth/emailOtp": typeof auth_emailOtp;
   exchanges: typeof exchanges;
   http: typeof http;
+  limits: typeof limits;
   ml: typeof ml;
+  paper: typeof paper;
   signals: typeof signals;
   users: typeof users;
 }>;

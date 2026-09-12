@@ -160,6 +160,84 @@ const schema = defineSchema(
       // field values, so the newest-trained model comes first).
       .index("by_scope", ["userId", "symbol", "exchange", "timeframe", "marketType"]),
 
+    // Phase 9: paper-trading account — one per user + marketType. cashQuote is
+    // REALIZED equity only (fees/funding-inclusive); unrealized is computed live
+    // from open positions and never stored as equity.
+    paperAccounts: defineTable({
+      userId: v.id("users"),
+      marketType: v.union(v.literal("SPOT"), v.literal("FUTURES")),
+      cashQuote: v.number(),
+      startingEquity: v.number(),
+      // Futures: max leverage accepted on this account (1..20).
+      leverageCap: v.optional(v.number()),
+      createdAt: v.number(),
+    })
+      .index("by_user", ["userId"])
+      .index("by_user_market", ["userId", "marketType"]),
+
+    // Phase 9: one paper position. Entry uses the shared labeling.ts fill
+    // convention (adverse slippage); settlement reuses checkBarrier so paper
+    // fills and backtests can never diverge. signalId is optional — entries
+    // may come from a scanned signal or a manual decision.
+    paperPositions: defineTable({
+      userId: v.id("users"),
+      accountId: v.id("paperAccounts"),
+      symbol: v.string(),
+      exchange: v.string(),
+      timeframe: v.string(),
+      marketType: v.union(v.literal("SPOT"), v.literal("FUTURES")),
+      signalId: v.optional(v.id("signals")),
+      side: v.union(v.literal("LONG"), v.literal("SHORT")),
+      status: v.union(v.literal("OPEN"), v.literal("CLOSED")),
+      entryPrice: v.number(), // fill incl. adverse slippage
+      qty: v.number(),
+      notional: v.number(),
+      marginReq: v.number(),
+      leverage: v.number(),
+      stopLoss: v.number(),
+      takeProfit: v.number(),
+      maxHoldingBars: v.number(),
+      barMs: v.number(),
+      entryTime: v.number(), // ms anchor; settlement starts strictly after
+      feesPct: v.number(),
+      slippagePct: v.number(),
+      version: v.string(), // PAPER_VERSION at entry
+      usedPriorLevels: v.optional(v.boolean()),
+      // Live mark from the latest settle pass (open positions only).
+      markPrice: v.optional(v.number()),
+      unrealizedPnlQuote: v.optional(v.number()),
+      // Settlement results (written when CLOSED).
+      outcome: v.optional(
+        v.union(
+          v.literal("TP"),
+          v.literal("SL"),
+          v.literal("TIME"),
+          v.literal("MANUAL"),
+        ),
+      ),
+      exitTime: v.optional(v.number()),
+      exitPrice: v.optional(v.number()),
+      grossReturnPct: v.optional(v.number()),
+      netReturnPct: v.optional(v.number()),
+      mfePct: v.optional(v.number()),
+      maePct: v.optional(v.number()),
+      barsHeld: v.optional(v.number()),
+      feesQuote: v.optional(v.number()),
+      fundingPaid: v.optional(v.number()),
+      pnlQuote: v.optional(v.number()),
+      closedAt: v.optional(v.number()),
+    })
+      .index("by_account", ["accountId"])
+      .index("by_account_status", ["accountId", "status"]),
+
+    // S2: per-user rate-limit ledger for cost-bearing actions (scans, AI,
+    // training). Rows are append-only; helpers count rows inside the window.
+    actionLog: defineTable({
+      userId: v.id("users"),
+      kind: v.string(), // "scan_all" | "scan_one" | "ai_analysis" | "train_model"
+      createdAt: v.number(),
+    }).index("by_user_kind_time", ["userId", "kind", "createdAt"]),
+
     // Groq-generated narrative analysis for a symbol, keyed on the user.
     aiAnalyses: defineTable({
       userId: v.id("users"),
