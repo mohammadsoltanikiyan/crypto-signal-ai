@@ -2,22 +2,75 @@
 
 **Produced by Mohammad Mahdi Soltani Kiyan**
 
-A quantitative crypto signal engine web app: multi-exchange market scanning, weighted multi-factor scoring, and a hard ML win-probability gate that suppresses low-conviction trades. Ported from a Telegram bot architecture to a full web experience on Vite + React + Convex.
+A quantitative crypto signal terminal: multi-exchange market scanning across SPOT and
+FUTURES, a modular multi-factor scoring pipeline with regime detection, an honest ML
+meta-label gate trained on triple-barrier labels, risk-aware position sizing, a full
+paper-trading portfolio loop, and a structured system-event ledger — ported from a
+Telegram bot architecture to a full web experience on Vite + React + Convex.
 
 ## Features
 
-- **Watchlist**: track pairs across Binance, MEXC, Bybit, KuCoin, OKX with 15m / 1h / 4h / 1d timeframes
-- **Scan engine**: public klines + 24h tickers (no exchange API keys), 2-minute cache, per-exchange rate limiting
-- **Indicators**: EMA 9/21/50 stack, RSI(14), MACD histogram, ATR(14) volatility regime
-- **Weighted scoring**: TREND / MOMENTUM / VOLATILITY / VOLUME categories scored −100..+100, blended by adaptive weights
-- **Hard ML gate**: win-probability estimate with `WARN < 50%` and `HARD BLOCK < 35%` thresholds — blocked signals are suppressed, not just labeled
-- **Adaptive weights**: grade signals Win/Loss; categories that predict your outcomes gain weight (up to 1.5x), unreliable ones are damped (down to 0.5x) after 5+ samples
-- **AI notes**: Groq (Llama 3.3 70B) narrative trading-desk briefs, with a rule-based fallback when no key is set
-- **Auth**: email OTP + guest sign-in, protected terminal route
+### Signal engine
+- **Watchlist**: pairs across Binance, MEXC, Bybit, KuCoin, OKX — SPOT and FUTURES —
+  with 15m / 1h / 4h / 1d timeframes
+- **Scan engine**: public klines + tickers (no exchange API keys), 2-minute cache with
+  stale fallback, per-exchange promise-gate rate limiting (FIFO semaphore, no busy-wait)
+- **Indicators**: EMA 9/21/50 stack, RSI(14), MACD histogram, ATR(14), Bollinger
+  position, volume z-score — all z-normalized against rolling windows
+- **Data-quality gate**: every scan is graded GOOD / DEGRADED / BAD from persisted
+  feature-quality JSON; degraded inputs are surfaced on the card, never silently zero
+- **SPOT / FUTURES engines**: futures adds funding rate and basis context; market type
+  is a first-class dimension of the schema, engine, and UI
+
+### Scoring, regime, and risk
+- **Modular scoring pipeline**: TREND / MOMENTUM / VOLATILITY / VOLUME category scores
+  (−100..+100) blended by adaptive weights, with regime context and explainability
+- **Regime detection**: bounded market-state classification feeding score context
+- **Adaptive weights 2.0**: Win/Loss feedback moves per-category weights with time decay
+  and shrinkage, bounded 0.5x–1.5x after 5+ samples — categories that predict your
+  outcomes gain weight, unreliable ones are damped
+- **Risk engine**: reserve-style limits on every cost-bearing action (scans, AI notes,
+  training, paper trades) per user
+
+### Honest ML (no fabricated metrics)
+- **Triple-barrier labeling** with vertical timeout on real candle history
+- **Regularized logistic meta-label baseline** — the heuristic probability is *never*
+  labeled as ML; the UI only claims a model when a trained model actually gated the scan
+- **Purged, embargoed walk-forward validation** with per-fold metrics, pooled AUC/PR-AUC/
+  Brier, calibration bins, and class-balance checks; results without demonstrated edge
+  are printed as **EDGE NOT DEMONSTRATED** — the ML gate suppresses signals only when a
+  validated model is live, otherwise the label says so
+- **Reproducibility scripts**: `scripts/train-model.ts` and `scripts/walkforward.ts`
+  run the same shared pipeline as the Convex action (identical inputs + versions ⇒
+  identical model)
+
+### Paper trading & portfolio
+- **Paper account** per user: cash balance, open positions, equity curve
+- **Open / settle / close** paper positions sized by the portfolio engine — paper ≠
+  execution: no orders, no keys, no withdrawals
+- **Terminal UI**: dedicated SPOT and FUTURES terminals, per-signal score sparklines,
+  data-quality (DQ) and basis (BASIS) chips, and an ADAPTIVE tab for feedback weights
+
+### Observability
+- **SYSTEM tab**: per-kind action ledger (runs, error rate, avg/p95 latency, last
+  outcome) over the last 24h plus a recent-events feed — scan_one, scan_all, ai_analysis,
+  train_model, paper_open, paper_settle, paper_close are all recorded, fail-safely
+  (ledger failure can never alter the action it observes)
+- **Bounded ledgers**: systemEvents and the rate-limit actionLog are both pruned by
+  their writers
+
+### Platform
+- **Auth**: email OTP + guest sign-in, protected terminal route with returnTo preservation
+- **Security**: every public Convex function is auth-scoped to the calling user; input
+  clamping on list reads; Convex schema validation is ON (typo'd fields are rejected)
+- **AI notes**: Groq (Llama 3.3 70B) narrative trading-desk briefs with a rule-based
+  fallback when no key is set
 
 ## Tech Stack
 
-Vite · TypeScript · React 19 · Tailwind v4 · shadcn/ui · Framer Motion · Convex (backend, database, auth) · Groq Cloud (AI narratives)
+Vite 7 · TypeScript (strict) · React 19 · Tailwind CSS v4 · shadcn/ui · Framer Motion ·
+Convex (backend, database, auth) · Groq Cloud (AI narratives) · Bun (package manager,
+tests)
 
 ## Setup
 
@@ -43,28 +96,62 @@ Client env (`VITE_CONVEX_URL`, `CONVEX_DEPLOYMENT`) is provisioned by the platfo
 ```
 src/
 ├── convex/
-│   ├── schema.ts         # watchlist, signals, adaptiveWeights, aiAnalyses tables
-│   ├── exchanges.ts      # market data fetchers, indicators, scoring, ML gate, adaptive weights
-│   └── signals.ts        # queries / mutations / actions API
+│   ├── schema.ts         # watchlist, signals, adaptiveWeights, aiAnalyses, mlModels,
+│   │                     # paperAccounts, paperPositions, actionLog, systemEvents
+│   ├── exchanges.ts      # market-data fetchers, cache, FIFO rate limiter, scan driver
+│   ├── signals.ts        # watchlist CRUD, scan actions, feedback, AI notes (auth-scoped)
+│   ├── ml.ts             # model training / registry (self-scoped reads)
+│   ├── paper.ts          # paper open / settle / close (S2-limited)
+│   ├── limits.ts         # reserve-style per-user cost ledger + pruning
+│   ├── observability.ts  # event ledger writer (pruning) + SYSTEM tab queries
+│   └── auth.ts, auth.config.ts, http.ts, users.ts
+├── engine/               # PURE, unit-tested math — no DB, no fetches
+│   ├── indicators.ts, features.ts, categories.ts, dataQuality.ts
+│   ├── spotEngine.ts, futuresEngine.ts, adaptive.ts, weightConfig.ts
+│   ├── regime.ts, risk.ts, portfolio.ts, terminal.ts
+│   ├── labeling.ts, backtest.ts, baselines.ts, observability.ts
+│   └── ml/               # logistic.ts, dataset.ts, calibration.ts, metrics.ts,
+│                         # walkforward.ts, gate.ts, pipeline.ts
 ├── pages/
 │   ├── Landing.tsx       # terminal-themed marketing page
-│   ├── Dashboard.tsx     # signal terminal (protected)
+│   ├── Dashboard.tsx     # signal terminal (protected): SPOT / FUTURES / ADAPTIVE /
+│   │                     # PAPER / SYSTEM tabs
 │   └── Auth.tsx          # email OTP + guest sign-in
 ├── components/           # shadcn/ui primitives + RequireAuth
 └── hooks/use-auth.ts     # auth state hook
+
+scripts/
+├── train-model.ts        # reproducible training artifact (same pipeline as the action)
+└── walkforward.ts        # purged anchored walk-forward on real exchange history
 ```
 
 ## Signal Flow
 
-1. Add a pair (e.g. BTC/USDT · binance · 1h) to the watchlist
-2. **Scan** pulls candles + ticker through the cache, computes indicators, blends category scores, applies the ML gate
-3. Trades that pass the gate can be taken; grade the outcome **Win/Loss**
-4. Feedback updates the adaptive weights for that symbol+exchange+category
-5. Future scans weight categories by what actually predicted your results
+1. Add a pair (e.g. BTC/USDT · binance · 1h · SPOT) to the watchlist
+2. **Scan** pulls candles + ticker through the cache, checks data quality, computes
+   normalized features, blends category scores under regime context, and applies the
+   adaptive weights
+3. If a validated ML model exists for that scope it gates the result; otherwise the
+   heuristic score stands and the card says so honestly
+4. Take the idea on paper: **open → settle → close** a paper position sized by the
+   portfolio engine
+5. Grade outcomes **Win/Loss** — feedback drives the decayed, shrunk adaptive weights
+6. The SYSTEM tab shows what every scan, AI call, training run, and paper trade cost
+   and how long it took
+
+## Engineering Guarantees
+
+- **301 unit tests** over the pure engine (indicators, features, labeling, backtest,
+  walk-forward, adaptive weights, portfolio, risk, regime, terminal, observability, ML)
+- No look-ahead anywhere: features use only past bars; walk-forward folds are purged and
+  embargoed; missing exchange data renders as `unavailable`, never `0`
+- Unvalidated results are labeled **EDGE NOT DEMONSTRATED** rather than dressed up
+- Live trading stays disabled: Signal generation is not execution
 
 ## Disclaimer
 
 Public market data only. Signals are quantitative estimates, not financial advice.
+Paper trading results are simulated and do not represent real trading performance.
 
 ---
 © 2026 Mohammad Mahdi Soltani Kiyan. Produced by Mohammad Mahdi Soltani Kiyan.

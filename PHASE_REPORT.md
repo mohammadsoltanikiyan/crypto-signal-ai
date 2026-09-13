@@ -1605,3 +1605,63 @@ backfilled, validation ON). No engine, scoring, ML, risk, or paper behavior chan
 P14-1 changes only HOW callers wait for an exchange slot; P14-2 changes only HOW the
 newest signal is located. Live trading remains disabled; Signal generation is not
 execution.
+---
+
+# Phase 15 — Release Readiness: Docs, Metadata & Flow Coherence
+
+*The 14-phase construction program closed every register item (B1–B6, S1–S7, T1–T10,
+§9) in Phases 0–14. Phase 15 is the release pass: make the project's user-facing
+surface — documentation, package metadata, and the routing/auth flow — coherent with
+what was actually built.*
+
+## P15-1 — Router / auth flow audit (verified, no changes needed)
+
+Directly relevant after the stale-bundle incident reported at the end of Phase 14.
+Audited `src/main.tsx` end to end:
+
+- `/` — Landing (lazy) → CTAs lead into `/auth`
+- `/auth` — `redirectAfterAuth="/dashboard"`: successful sign-in navigates to the
+  authenticated destination, never back to the public landing (matches the mandated
+  auth-flow rule)
+- `/dashboard` — `RequireAuth`-wrapped; preserves the requested path via
+  `/auth?returnTo=...`
+- `*` — NotFound catch-all
+
+Flow is coherent; no fix required.
+
+## P15-2 — package.json metadata
+
+`name: "vite-template"` / `version: "0.0.0"` → `name: "signaldesk"` /
+`version: "1.0.0"`. Cosmetic-only (private package); no dependency or script changes.
+
+## P15-3 — README rewritten to match the final product
+
+The README still described the Phase-0 application. Rewritten with the actual scope:
+
+- SPOT/FUTURES engines (funding + basis context), data-quality gate (DQ chips)
+- Modular scoring pipeline: normalized features, regime context, adaptive weights 2.0
+  (decay + shrinkage)
+- Honest ML section: triple-barrier labeling, regularized logistic meta-label baseline,
+  purged/embargoed walk-forward, EDGE NOT DEMONSTRATED semantics, reproducibility
+  scripts
+- Paper trading loop (open/settle/close) + portfolio sizing; paper ≠ execution
+- SYSTEM observability tab (per-kind latency/error summaries, bounded event ledger)
+- Accurate project-structure tree: 11 Convex modules (incl. limits, observability,
+  paper, ml), 29 pure engine modules + `engine/ml/`, 5-tab Dashboard, scripts/
+- Engineering guarantees: 301 unit tests, no look-ahead, missing-data ≠ 0, live
+  trading stays disabled
+
+Producer credit (Mohammad Mahdi Soltani Kiyan) preserved.
+
+## Verification
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck | bun tsc -b --noEmit | 0 errors |
+| Lint | bun eslint . | 0 errors (10 pre-existing advisory warnings) |
+| Unit tests | bun test | 301 pass / 0 fail (2059 expects, 14 files) |
+| Convex push | convex CLI (--once) | functions ready |
+
+No source, engine, schema, or Convex behavior changed in this phase: README.md and
+package.json metadata are the only modified files. Live trading remains disabled;
+Signal generation is not execution.
