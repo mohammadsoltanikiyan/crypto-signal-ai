@@ -62,6 +62,12 @@ export interface PaperEntryInput {
   equity: number;
   positionFraction?: number;
   slippagePct?: number;
+  /**
+   * Master Phase 13: when supplied, the notional comes from the risk engine's
+   * position sizer (equity × risk% ÷ stop distance) instead of the flat
+   * equity fraction. Sizing never derives from leverage alone.
+   */
+  notionalOverride?: number;
 }
 
 export interface PaperEntryPlan {
@@ -92,7 +98,11 @@ export function planPaperEntry(input: PaperEntryInput): PaperEntryPlan {
   const slip = input.slippagePct ?? PAPER_SLIPPAGE_PCT;
 
   const fill = entryFill(side, price, slip);
-  const notional = equity * fraction * leverage;
+  const override = input.notionalOverride;
+  const notional =
+    override !== undefined && Number.isFinite(override) && override > 0
+      ? override
+      : equity * fraction * leverage;
   const qty = notional / fill;
 
   // Risk-approved absolute levels win when they sit on the correct side of the

@@ -38,6 +38,14 @@ import {
   manualExitFill,
   type PaperPositionSpec,
 } from "../engine/portfolio";
+import {
+  assessPortfolioRisk,
+  planPosition,
+  RISK_PER_TRADE_PCT,
+  RISK_VERSION,
+  MAX_LEVERAGE_FUTURES,
+  type PortfolioRiskAssessment,
+} from "../engine/risk";
 import { enforceRateLimit } from "./limits";
 import { withEventRecording, scopeKey } from "./observability";
 
@@ -163,6 +171,8 @@ export const insertPaperPositionInternal = internalMutation({
     feesPct: v.number(),
     slippagePct: v.number(),
     version: v.string(),
+    /** Master Phase 13: risk-engine version at entry (sizing + guards audit). */
+    riskVersion: v.optional(v.string()),
     usedPriorLevels: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => ctx.db.insert("paperPositions", { ...args, status: "OPEN" }),
@@ -312,6 +322,21 @@ export const listOpenInternal = internalQuery({
       .collect(),
 });
 
+/** Most-recent-first closed positions (bounded) — drawdown-guard input (M13). */
+export const listClosedInternal = internalQuery({
+  args: { accountId: v.id("paperAccounts"), limit: v.number() },
+  handler: async (ctx, { accountId, limit }) => {
+    const rows = await ctx.db
+      .query("paperPositions")
+      .withIndex("by_account", (q) => q.eq("accountId", accountId))
+      .collect();
+    return rows
+      .filter((r) => r.status === "CLOSED")
+      .sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0))
+      .slice(0, Math.max(1, Math.min(500, limit)));
+  },
+});
+
 export const createAccountInternal = internalMutation({
   args: {
     userId: v.id("users"),
@@ -386,8 +411,79 @@ async function openPaperPositionImpl(
   });
   const leverage =
     args.marketType === "FUTURES"
-      ? Math.max(1, Math.min(account.leverageCap ?? 3, args.leverage ?? 3))
+      ? Math.max(1, Math.min(account.leverageCap ?? 3, args.leverage ?? 3, MAX_LEVERAGE_FUTURES))
       : 1;
+
+  // --- MASTER PHASE 13: portfolio-level risk guards (13.5/13.6) ---
+  // Deterministic drawdown protection from realized account history:
+  // consecutive losses, daily loss vs 24h-ago mark, rolling drawdown from the
+  // high-water mark, and total open risk (sum of open |SL−fill| × qty).
+  const closedRows = await ctx.runQuery(internal.paper.listClosedInternal, {
+    accountId: account._id,
+    limit: 100,
+  });
+  const now = Date.now();
+  const dayAgo = now - 24 * 3_600_000;
+  const recentClosed = closedRows.filter((r) => (r.closedAt ?? 0) >= dayAgo);
+  // Streak: walk most-recent-first, stop at the first win.
+  let consecutiveLosses = 0;
+  for (const r of closedRows) {
+    if ((r.pnlQuote ?? 0) > 0) break;
+    consecutiveLosses++;
+  }
+  // High-water mark over realized history; the starting equity anchors it.
+  let highWaterEquity = account.startingEquity;
+  let running = account.startingEquity;
+  for (const r of [...closedRows].reverse()) {
+    running += r.pnlQuote ?? 0;
+    if (running > highWaterEquity) highWaterEquity = running;
+  }
+  // Day-start equity: current realized equity minus PnL realized in the last 24h.
+  const dayPnl = recentClosed.reduce((a, r) => a + (r.pnlQuote ?? 0), 0);
+  const dayStartEquity = account.cashQuote - dayPnl;
+  // Open risk: what each open position loses at its stop (spot: full qty;
+  // futures: qty is identical — the loss at stop is the same number).
+  const openRiskAmount = open.reduce(
+    (a, p) => a + Math.abs(p.entryPrice - p.stopLoss) * p.qty,
+    0,
+  );
+  const portfolioRisk: PortfolioRiskAssessment = assessPortfolioRisk({
+    marketType: args.marketType,
+    equity: account.cashQuote,
+    highWaterEquity,
+    dayStartEquity,
+    consecutiveLosses,
+    openRiskAmount,
+  });
+  if (portfolioRisk.blocked.length > 0) {
+    throw new Error(
+      `Entry blocked by risk engine: ${portfolioRisk.blocked.join(", ")}`,
+    );
+  }
+
+  // --- MASTER PHASE 13: position sizing (13.4) ---
+  // Size = equity × risk% ÷ stop distance, with spot/futures-specific caps.
+  // The levels come from the risk-engine-approved plan when provided; else
+  // the SL_PCT prior. Sizing NEVER derives from leverage alone.
+  const priorStop =
+    args.side === "LONG" ? args.price * 0.98 : args.price * 1.02;
+  const slRef = args.stopLoss ?? priorStop;
+  const sizePlan = planPosition({
+    marketType: args.marketType,
+    side: args.side,
+    entry: args.price,
+    stop: slRef,
+    equity: account.cashQuote,
+    riskPerTradePct: RISK_PER_TRADE_PCT,
+    leverage,
+    // Keep the paper portfolio guards (count/margin cap) authoritative.
+    maxNotional: leverage * account.cashQuote * 0.95,
+    minNotional: 1,
+  });
+  if (!sizePlan.ok) {
+    throw new Error(`Position sizing rejected: ${sizePlan.rejects.join(", ")}`);
+  }
+
   const plan = planPaperEntry({
     side: args.side,
     price: args.price,
@@ -396,6 +492,7 @@ async function openPaperPositionImpl(
     stopLoss: args.stopLoss ?? null,
     takeProfit: args.takeProfit ?? null,
     leverage,
+    notionalOverride: sizePlan.notional,
   });
   const rejects = entryGuards(
     open.length,
@@ -436,6 +533,7 @@ async function openPaperPositionImpl(
     feesPct: PAPER_FEES_PCT,
     slippagePct: PAPER_SLIPPAGE_PCT,
     version: PAPER_VERSION,
+    riskVersion: RISK_VERSION,
     usedPriorLevels: plan.usedPriorLevels,
   });
   return { fill: plan.fill, qty: plan.qty, tp: plan.tp, sl: plan.sl, note: plan.priorNote };

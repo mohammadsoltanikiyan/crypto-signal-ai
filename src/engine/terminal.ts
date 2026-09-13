@@ -103,6 +103,12 @@ export interface SignalAuditInput {
   unavailable?: readonly string[] | null;
   dataQuality?: string | null;
   mlModelVersion?: string | null;
+  // Master Phase 13: risk-plan analytics (optional; legacy rows lack them).
+  riskVersion?: string | null;
+  riskScore?: number | null;
+  riskBand?: string | null;
+  riskRewardNet?: number | null;
+  stopBasis?: string | null;
 }
 
 /**
@@ -124,6 +130,17 @@ export function signalAuditLines(s: SignalAuditInput): string[] {
         ? `risk ${s.riskVerdict} — rejects: ${s.riskRejects.join(", ")}`
         : `risk ${s.riskVerdict}`,
     );
+  }
+  // Master Phase 13: plan analytics + explainable risk score.
+  if (s.riskBand) {
+    const scoreTxt = s.riskScore != null ? ` ${s.riskScore.toFixed(0)}/100` : "";
+    lines.push(`risk quality ${s.riskBand}${scoreTxt}`);
+  }
+  if (s.riskRewardNet != null) {
+    lines.push(`net R:R ${s.riskRewardNet.toFixed(2)} (after fees + slippage)`);
+  }
+  if (s.stopBasis) {
+    lines.push(`stop anchored on ${s.stopBasis}`);
   }
   if (s.liquidationDistancePct != null) {
     lines.push(`liquidation distance ${s.liquidationDistancePct.toFixed(1)}%`);

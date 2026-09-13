@@ -312,6 +312,8 @@ function signalInsertFields(
   const sl = result.risk.stopLoss;
   const tp = result.risk.takeProfit;
   const liq = result.risk.liquidationDistancePct;
+  const plan = result.risk.plan;
+  const rqs = result.risk.riskScore;
   return {
     symbol: item.symbol,
     exchange: item.exchange,
@@ -336,6 +338,10 @@ function signalInsertFields(
     regime: result.regime.regime,
     riskVerdict: result.risk.verdict,
     riskRejects: result.risk.rejects,
+    riskVersion: result.risk.version,
+    ...(rqs?.score != null ? { riskScore: rqs.score } : {}),
+    ...(rqs?.band != null ? { riskBand: rqs.band } : {}),
+    ...(plan ? { riskRewardNet: plan.riskRewardNet, stopBasis: plan.stopBasis } : {}),
     ...(sl !== null ? { stopLoss: sl } : {}),
     ...(tp !== null ? { takeProfit: tp } : {}),
     ...(liq !== null && result.marketType === "FUTURES" ? { liquidationDistancePct: liq } : {}),

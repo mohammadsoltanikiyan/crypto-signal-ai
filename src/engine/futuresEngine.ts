@@ -171,10 +171,20 @@ export function runFuturesScan(input: FuturesScanInput): FuturesEngineResult {
     reasons.push(`Gate PASS: win probability ${probability.toFixed(0)}%`);
   }
 
-  // --- REGIME + RISK (Phase 4) ---
+  // --- REGIME + RISK (Phase 4 / Master Phase 13) ---
   const regime = input.features ? assessRegime(input.features) : unknownRegime();
+  // Master Phase 13: closed candles + 24h volume feed the structure-stop
+  // anchor and the RQS liquidity dimension.
   const risk = assessRisk(
-    { marketType: "FUTURES", price: input.price, leverage: input.leverage ?? 1, features: input.features, regime },
+    {
+      marketType: "FUTURES",
+      price: input.price,
+      leverage: input.leverage ?? 1,
+      features: input.features,
+      regime,
+      candles: input.candles,
+      quoteVolume24h: input.quoteVolume24h,
+    },
     side,
   );
   reasons.push(`Regime ${regime.regime}: ${regime.description}`);

@@ -1665,3 +1665,161 @@ Producer credit (Mohammad Mahdi Soltani Kiyan) preserved.
 No source, engine, schema, or Convex behavior changed in this phase: README.md and
 package.json metadata are the only modified files. Live trading remains disabled;
 Signal generation is not execution.
+---
+
+# MASTER PHASE 13 — ⚖️ Risk Management
+
+## Phase
+
+Official Master Phase 13 — Risk Management (roadmap locked Phase 0→19).
+
+**Roadmap realignment note:** the internally-labeled "Phase 13/14/15" work recorded
+earlier in this file (schema validation, scanAll pre-load, semaphore limiter, indexed
+newest-signal read, S4 disposition, observability, release docs) is hereby
+reclassified as **pre-Phase-13 technical-debt / baseline / reliability closure**.
+The official roadmap was never shifted; Master Phases 1–12 map to the earlier
+mandated phases (stabilization, architecture, market types, features, scoring, ML,
+validation, backtesting, adaptive foundations, portfolio/paper, frontend,
+observability/audit). Master Phase 13 begins here.
+
+## Objective
+
+Build and validate a proper Risk Management Engine per spec §7 (13.1–13.10):
+structured entry logic, deterministic SL/TP engines, position sizing from risk
+(not leverage), explicit risk limits, drawdown protection, cost-aware R:R,
+spot-vs-futures risk separation, an explainable Risk Quality Score, and a full
+edge-case test suite.
+
+## Implemented
+
+**Engine (`src/engine/risk.ts`, v0.1.0 → v1.0.0):**
+- 13.2 `computeStopDistance` — deterministic stop anchors with documented priority:
+  structure (swing extreme over 10 bars + 0.25×ATR buffer, correct-side validated)
+  vs ATR (1.5×ATR(14)); the farther valid anchor wins; clamp [0.4%, 8%] of price;
+  legacy 2% prior only when no volatility data exists. All constants exported and
+  documented.
+- 13.3 `computeTakeProfits` — TP1/TP2/TP3 ladder at 1R/2R/3R with partial-exit
+  fractions 0.5/0.3/0.2; `netRiskReward` subtracts round-trip fees + slippage from
+  the reward leg and adds them to the stop leg; costs come from the SAME priors as
+  the paper/backtest engines (`EST_FEES_PCT`/`EST_SLIPPAGE_PCT` mirror
+  `PAPER_FEES_PCT`/`PAPER_SLIPPAGE_PCT` — single source of truth).
+- 13.4 `planPosition` — qty = equity × risk% ÷ stop distance. Spot: capital-capped
+  (95% notional cap), full-cash margin, no liquidation. Futures: margin sizing,
+  engine leverage cap 10x, liquidation-before-stop rejection
+  (liq distance ≤ 1.5× stop distance ⇒ REJECTED). Min-notional floor (5 quote);
+  explicit rejects for INVALID_ENTRY / INVALID_EQUITY / INVALID_STOP_SIDE /
+  STOP_TOO_TIGHT / STOP_TOO_WIDE / NOTIONAL_BELOW_MIN. Capped sizes lower effective
+  risk and say so in notes.
+- 13.5/13.6 `assessPortfolioRisk` — deterministic guards: CONSECUTIVE_LOSSES (≥4),
+  DAILY_LOSS_LIMIT (≥5% vs 24h-ago equity), MAX_DRAWDOWN (≥15% from high-water),
+  TOTAL_OPEN_RISK (>6% of equity), VOLATILITY_SPIKE (ATR% over the market-type cap),
+  DATA_QUALITY_BAD; DEGRADED data and sub-threshold loss streaks advise without
+  blocking. Overridable limits for all four %/count thresholds.
+- 13.7 Risk plan analytics on every directional candidate: stop distance (abs + %),
+  basis, TP ladder, planned reward R (fraction-weighted 1.7R), gross and NET R:R,
+  round-trip cost %. Net R:R below the 1.2 floor is flagged (advisory).
+- 13.8 Spot vs Futures split throughout: spot sizing is capital-capped with no
+  liquidation math; futures sizing is margin-based with liquidation-distance and
+  liquidation-before-stop guards. No shared generic formula.
+- 13.9 `computeRiskScore` — 7 weighted dimensions (stop 0.20, reward 0.25,
+  volatility 0.15, liquidity 0.10, leverage 0.10, data quality 0.10, regime 0.10),
+  each with its own score + human reason; UNAVAILABLE inputs are EXCLUDED with
+  weight renormalization, never scored 0; bands ≥75 STRONG / ≥60 ACCEPTABLE /
+  ≥45 WEAK / else UNACCEPTABLE with a printed aggregation explanation.
+- `assessRisk` (v0 entry point) extended in place: new `plan` and `riskScore`
+  fields; `takeProfit` kept as TP1 for backward compatibility; verdict semantics
+  preserved (guards veto entries only; EXIT/NEUTRAL/HOLD unaffected).
+
+**Engine wiring:**
+- `spotEngine.ts` / `futuresEngine.ts` now pass closed candles + 24h quote volume
+  into `assessRisk` (structure stops + RQS liquidity dimension).
+- `portfolio.ts`: `PaperEntryInput.notionalOverride` — paper sizing can now come
+  from the risk sizer; default fraction path unchanged when not supplied.
+
+**Backend wiring:**
+- `src/convex/paper.ts` `openPaperPositionImpl`: before any entry, closed history
+  (new `listClosedInternal`, bounded 500, most-recent-first) feeds
+  `assessPortfolioRisk` (consecutive losses, daily loss, high-water drawdown
+  reconstructed from realized history, open risk = Σ|entry−SL|×qty) → blocked
+  entries throw with guard codes. Sizing via `planPosition`
+  (risk% 1 default, leverage min(account cap, 10)) → `notionalOverride` into
+  `planPaperEntry`. Leverage additionally clamped to the engine cap. Insert rows
+  record `riskVersion` for audit.
+- `src/convex/signals.ts`: signals persist `riskVersion`, `riskScore`, `riskBand`,
+  `riskRewardNet`, `stopBasis` (schema-validated, optional fields).
+- `src/convex/schema.ts`: new optional fields on `signals` + `riskVersion` on
+  `paperPositions` (validation stayed ON; push succeeded = live data check passed).
+
+**Frontend wiring:**
+- `src/engine/terminal.ts`: audit lines now include `risk quality <BAND> <n>/100`,
+  `net R:R x.xx (after fees + slippage)`, `stop anchored on <basis>`.
+- `src/pages/Dashboard.tsx`: signal cards show an RQS chip (band-colored:
+  STRONG green / WEAK amber / UNACCEPTABLE red) and a net-R:R chip; the per-card
+  Reasons panel now renders the full audit chain via `signalAuditLines`.
+
+## Files Changed
+
+- `src/engine/risk.ts` (rewritten v1.0.0)
+- `src/engine/risk.test.ts` (new — 41 tests)
+- `src/engine/regime.test.ts` (risk assertions updated to the new hand-computed
+  stop math + new RQS / liquidation-before-stop tests)
+- `src/engine/engines.test.ts` (integration assertions updated to plan coherence)
+- `src/engine/spotEngine.ts`, `src/engine/futuresEngine.ts` (risk inputs)
+- `src/engine/portfolio.ts` (notionalOverride)
+- `src/engine/terminal.ts` (audit lines)
+- `src/convex/paper.ts` (drawdown guards, risk sizing, riskVersion, listClosedInternal)
+- `src/convex/signals.ts` (persist plan analytics)
+- `src/convex/schema.ts` (optional fields)
+- `src/pages/Dashboard.tsx` (RQS / R:R chips + audit chain)
+- `README.md` (risk section)
+
+## Tests
+
+| Command | Result |
+|---|---|
+| `bun test` | **344 pass / 0 fail** (2257 expects, 15 files) — 43 new tests |
+| `bun tsc -b --noEmit` | 0 errors |
+| `bun eslint .` | 0 errors (10 pre-existing advisory warnings) |
+| `bunx convex dev --once` | functions ready; schema validation ON; push = live data check |
+
+## Quantitative Validation
+
+All expectations hand-computed, not snapshots: sizing identity
+(equity·risk%÷stopDistance, incl. linear scaling and cap reductions), TP ladder
+prices, fraction-weighted reward R = 1.7, net-R:R algebra with shared cost priors
+(0.18% round trip at 100), clamp boundaries (exactly 0.4% / 8% accepted, beyond
+rejected), liquidation-before-stop boundary (20x vs 2x on the same 7.5% stop),
+drawdown thresholds (exactly-at-cap allowed, beyond blocked), RQS renormalization
+hand-derived ((100·0.55 + 42.86·0.10)/0.65). Priors remain DECLARED, NOT
+empirically tuned (Rule 14); validation deferred to outcome data.
+
+## Regression Status
+
+- All 289 pre-existing tests still pass (301→344 via +12 observability, +31 risk).
+- Engines unchanged in behavior except richer risk output; risk veto semantics
+  preserved (veto applies to entries only; EXIT/NEUTRAL never blocked by entry risk).
+- Paper flow unchanged for users who never hit the new guards; sizing changed from
+  flat 10% equity fraction to risk-based sizing (1% default) — this is the Master
+  Phase 13 objective, documented here and in the README.
+- No leakage: risk math consumes only closed candles and current/realized state.
+
+## Deferred Items
+
+| Item | Severity | Reason | Risk | Component | Future phase |
+|---|---|---|---|---|---|
+| Correlated-exposure guard (same-symbol/same-base across open positions) | Medium | Needs portfolio correlation model (Master Phase 16 scope) | Overlapping positions compound risk | paper.ts / portfolio.ts | Master Phase 16 |
+| Funding cost in net-R:R estimate for futures | Low | App does not fetch per-position funding rates (honest gap, disclosed) | Slight underestimate of futures costs in the advisory R:R | risk.ts | Master Phase 16/18 |
+| Per-user configurable risk limits persisted in DB | Low | Current limits are engine constants; no UI requirement yet | Users cannot loosen/tighten limits without redeploy | limits/schema | Master Phase 16/18 |
+| Entry-zone (limit) logic | Low | Signals are market-price based; zone entries need execution modeling | None (advisory only) | risk.ts | Master Phase 17/19 |
+
+## Risks
+
+- Risk-based sizing reduces typical paper position sizes vs the old 10%-fraction
+  behavior; equity curves will differ from historical paper data (documented,
+  intended).
+- Liquidation-before-stop guard may reject high-leverage wide-stop entries by
+  design; the UI surfaces the guard code.
+
+## Final Status
+
+**COMPLETE**

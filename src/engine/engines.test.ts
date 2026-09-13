@@ -33,6 +33,7 @@ import {
 } from "./derivatives";
 import type { Candle } from "./indicators";
 import { computeFeatures, type FeatureSet } from "./features";
+import { MIN_STOP_PCT, MAX_STOP_PCT } from "./risk";
 
 // ---------- Fixture builders ----------
 
@@ -442,13 +443,21 @@ describe("engines: regime + risk integration (Phase 4)", () => {
     expect(result.risk.version).toMatch(/^risk-/);
     expect(result.reasons.some((r) => r.startsWith("Regime "))).toBe(true);
     expect(result.reasons.some((r) => r.startsWith("Risk "))).toBe(true);
-    // Risk levels, when present, must be exactly SL 2% / TP 3% (TP_R 1.5).
+    // Master Phase 13: when a directional side is planned, the levels come
+    // from the stop/TP engine and are internally coherent (not fixed %s).
     if (result.risk.stopLoss !== null) {
-      expect(result.risk.stopLoss).toBeCloseTo(result.side === "EXIT" ? 150 * 1.02 : 150 * 0.98, 2);
-    }
-    if (result.risk.takeProfit !== null) {
-      const dir = result.side === "EXIT" ? -1 : 1;
-      expect(result.risk.takeProfit).toBeCloseTo(150 * (1 + dir * 0.03), 2);
+      expect(result.risk.plan).not.toBeNull();
+      const plan = result.risk.plan!;
+      expect(plan.stopLoss).toBe(result.risk.stopLoss);
+      expect(result.risk.takeProfit).toBe(plan.takeProfits[0].price); // TP1
+      const distPct = Math.abs(result.risk.stopLoss - 150) / 150 * 100;
+      expect(distPct).toBeGreaterThanOrEqual(MIN_STOP_PCT - 0.05);
+      expect(distPct).toBeLessThanOrEqual(MAX_STOP_PCT + 0.05);
+      expect(plan.stopBasis === "atr" || plan.stopBasis === "structure").toBe(true);
+      expect(plan.riskRewardNet).toBeGreaterThan(0);
+      // Mirror symmetry: LONG stops below, SHORT/EXIT stops above entry.
+      if (result.side === "LONG") expect(result.risk.stopLoss).toBeLessThan(150);
+      else expect(result.risk.stopLoss).toBeGreaterThan(150);
     }
   });
 

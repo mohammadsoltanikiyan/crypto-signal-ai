@@ -94,8 +94,14 @@ const schema = defineSchema(
       riskVerdict: v.optional(v.union(v.literal("APPROVED"), v.literal("REJECTED"))),
       riskRejects: v.optional(v.array(v.string())), // machine-readable guard codes
       stopLoss: v.optional(v.number()), // planned SL (absolute price)
-      takeProfit: v.optional(v.number()), // planned TP (absolute price)
+      takeProfit: v.optional(v.number()), // planned TP1 (absolute price)
       liquidationDistancePct: v.optional(v.number()), // futures only
+      // Master Phase 13: risk-plan analytics persisted with the signal.
+      riskVersion: v.optional(v.string()), // risk engine version at scan time
+      riskScore: v.optional(v.number()), // Risk Quality Score 0..100 (null = n/a)
+      riskBand: v.optional(v.string()), // STRONG / ACCEPTABLE / WEAK / UNACCEPTABLE
+      riskRewardNet: v.optional(v.number()), // cost-aware R:R of the plan
+      stopBasis: v.optional(v.string()), // structure / atr / fallback-prior
       unavailable: v.optional(v.array(v.string())), // futures metrics excluded, with reasons
       basisPct: v.optional(v.number()),
       mlModelVersion: v.optional(v.string()), // Phase 7: model behind the probability, when ML-gated
@@ -206,6 +212,7 @@ const schema = defineSchema(
       feesPct: v.number(),
       slippagePct: v.number(),
       version: v.string(), // PAPER_VERSION at entry
+      riskVersion: v.optional(v.string()), // Master Phase 13: risk engine at entry
       usedPriorLevels: v.optional(v.boolean()),
       // Live mark from the latest settle pass (open positions only).
       markPrice: v.optional(v.number()),

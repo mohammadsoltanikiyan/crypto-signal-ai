@@ -7,6 +7,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { EXCHANGES, TIMEFRAMES, supportsFutures } from "@/convex/exchanges";
 import { shrunkWinRate } from "@/engine/adaptive";
+import { signalAuditLines } from "@/engine/terminal";
 import { useNowMs } from "@/hooks/use-now";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -471,6 +472,26 @@ function SignalCard({
                   RISK:{signal.riskVerdict}
                 </span>
               )}
+              {signal.riskBand && (
+                <span
+                  className={`rounded border px-2 py-0.5 font-mono text-xs ${
+                    signal.riskBand === "STRONG"
+                      ? "border-gate-pass/40 bg-gate-pass/5 text-gate-pass"
+                      : signal.riskBand === "UNACCEPTABLE"
+                        ? "border-gate-block/40 bg-gate-block/5 text-gate-block"
+                        : signal.riskBand === "WEAK"
+                          ? "border-gate-warn/40 bg-gate-warn/5 text-gate-warn"
+                          : "border-border/60 bg-secondary/30 text-muted-foreground"
+                  }`}
+                >
+                  RQS {signal.riskScore != null ? signal.riskScore.toFixed(0) : "—"} · {signal.riskBand}
+                </span>
+              )}
+              {signal.riskRewardNet != null && (
+                <span className="rounded border border-border/60 bg-secondary/30 px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                  R:R {signal.riskRewardNet.toFixed(2)} net
+                </span>
+              )}
             </div>
 
             {(signal.stopLoss != null || signal.takeProfit != null) && (
@@ -499,6 +520,9 @@ function SignalCard({
                 ▸ Reasons ({signal.reasons.length})
               </summary>
               <ul className="mt-2 space-y-1 font-mono text-xs leading-5 text-muted-foreground">
+                {signalAuditLines(signal).map((line, i) => (
+                  <li key={`audit-${i}`}>│ {line}</li>
+                ))}
                 {signal.reasons.map((r, i) => (
                   <li key={i}>├ {r}</li>
                 ))}

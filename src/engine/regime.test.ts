@@ -1,5 +1,7 @@
 // Phase 4 unit tests — regime detection and the risk engine.
 // Expectations are hand-computed, not implementation snapshots.
+// Updated for Master Phase 13 (risk engine v1.0.0): structure/ATR stops,
+// TP ladder, plan analytics, RQS, and the liquidation-before-stop guard.
 //
 // Producer: Mohammad Mahdi Soltani Kiyan
 
@@ -7,9 +9,14 @@ import { describe, expect, test } from "bun:test";
 import { assessRegime, volatilityFlag, REGIME_VERSION, ATR_ELEVATED_VOL_PCT, ATR_EXTREME_VOL_PCT, ADX_RANGING, ADX_STRONG, type RegimeAssessment } from "./regime";
 import {
   assessRisk,
-  SL_PCT,
-  TP_R,
+  ATR_STOP_MULT,
+  MIN_STOP_PCT,
+  MAX_STOP_PCT,
+  MIN_RR_NET,
+  TP_R_MULTIPLES,
+  TP_FRACTIONS,
   LIQ_PROXIMITY_GUARD_PCT,
+  LIQ_BEFORE_STOP_MARGIN,
   MAX_LEVERAGE,
   MAX_ATR_PCT,
   MAX_ATR_PCT_FUTURES,
@@ -57,6 +64,7 @@ const featsOf = (cs: Candle[]): FeatureSet => {
   if (!f) throw new Error("fixture too short");
   return f;
 };
+
 
 const regimeOf = (f: FeatureSet): RegimeAssessment => assessRegime(f);
 
@@ -126,19 +134,64 @@ describe("assessRegime (spec §21)", () => {
   });
 });
 
-describe("assessRisk — spot (spec §23)", () => {
-  test("LONG with healthy regime is APPROVED with hand-computed SL/TP", () => {
+describe("assessRisk — spot (spec §23 / Master Phase 13)", () => {
+  test("LONG with healthy regime is APPROVED with hand-computed SL/TP plan", () => {
     const cs = rising(80);
     const f = featsOf(cs);
     const price = 139.5; // cs[79].close = 100 + 79*0.5 + 0.5
     const risk = assessRisk({ marketType: "SPOT", price, features: f, regime: assessRegime(f) }, "LONG");
     expect(risk.verdict).toBe("APPROVED");
     expect(risk.rejects).toHaveLength(0);
-    // SL = price × (1 − 2%) ; TP = price × (1 + 2% × 1.5)
-    expect(risk.stopLoss).toBeCloseTo(price * 0.98, 2);
-    expect(risk.takeProfit).toBeCloseTo(price * (1 + (SL_PCT / 100) * TP_R), 2);
-    expect(risk.riskReward).toBe(TP_R);
+    // Stop distance = ATR_STOP_MULT × ATR from the feature vector (the swing
+    // lows recede monotonically and no candles are passed, so the ATR anchor
+    // applies with no structure widening).
+    const dist = (f.values.atrPct / 100) * price * ATR_STOP_MULT;
+    expect(risk.stopLoss).toBeCloseTo(price - dist, 2);
+    expect(risk.takeProfit).toBeCloseTo(price + dist, 2); // backward-compat field = TP1
+    expect(risk.riskReward).toBeCloseTo(1.7, 5); // 0.5·1R + 0.3·2R + 0.2·3R
     expect(risk.liquidationDistancePct).toBeNull(); // spot has no liquidation
+    // Master Phase 13 plan analytics
+    expect(risk.plan).not.toBeNull();
+    expect(risk.plan!.stopBasis).toBe("atr");
+    expect(risk.plan!.stopDistance).toBeCloseTo(dist, 3); // plan distances are r4-rounded
+    expect(risk.plan!.stopDistancePct).toBeCloseTo((dist / price) * 100, 2);
+    expect(risk.plan!.takeProfits.map((t) => t.r)).toEqual([...TP_R_MULTIPLES]);
+    expect(risk.plan!.takeProfits.map((t) => t.fraction)).toEqual([...TP_FRACTIONS]);
+    expect(risk.plan!.takeProfits[0].price).toBeCloseTo(price + 1 * dist, 2);
+    expect(risk.plan!.takeProfits[1].price).toBeCloseTo(price + 2 * dist, 2);
+    expect(risk.plan!.takeProfits[2].price).toBeCloseTo(price + 3 * dist, 2);
+    expect(risk.plan!.riskRewardNet).toBeGreaterThan(MIN_RR_NET);
+    expect(risk.plan!.stopDistancePct).toBeGreaterThanOrEqual(MIN_STOP_PCT);
+    expect(risk.plan!.stopDistancePct).toBeLessThanOrEqual(MAX_STOP_PCT);
+  });
+
+  test("RQS is attached to entries with explainable dimensions (13.9)", () => {
+    const f = featsOf(rising(80));
+    const risk = assessRisk({ marketType: "SPOT", price: 139.5, features: f, regime: assessRegime(f) }, "LONG");
+    expect(risk.riskScore).not.toBeNull();
+    expect(risk.riskScore!.score).not.toBeNull();
+    expect(risk.riskScore!.band).toBeDefined();
+    const keys = risk.riskScore!.dimensions.map((d) => d.key);
+    for (const k of [
+      "stopQuality",
+      "rewardQuality",
+      "volatility",
+      "liquidity",
+      "leverage",
+      "dataQuality",
+      "regimeSuitability",
+    ]) {
+      expect(keys).toContain(k);
+    }
+    // Unavailable inputs are excluded from the weighted mean, never scored as 0.
+    const bare = assessRisk({ marketType: "SPOT", price: 100 }, "LONG");
+    const vol = bare.riskScore!.dimensions.find((d) => d.key === "volatility")!;
+    expect(vol.score).toBeNull();
+    expect(bare.riskScore!.explanation).toContain("excluded");
+    // Non-directional candidates carry no plan and no RQS.
+    const hold = assessRisk({ marketType: "SPOT", price: 100 }, "HOLD");
+    expect(hold.plan).toBeNull();
+    expect(hold.riskScore).toBeNull();
   });
 
   test("SHORT SL/TP are mirrored above/below price", () => {
@@ -146,8 +199,13 @@ describe("assessRisk — spot (spec §23)", () => {
     const f = featsOf(cs);
     const price = 160.5; // 200 − 79*0.5 − 0.5
     const risk = assessRisk({ marketType: "SPOT", price, features: f, regime: assessRegime(f) }, "SHORT");
-    expect(risk.stopLoss).toBeCloseTo(price * 1.02, 2);
-    expect(risk.takeProfit).toBeCloseTo(price * (1 - (SL_PCT / 100) * TP_R), 2);
+    // Stop distance from the feature ATR, mirrored above the entry.
+    const dist = (f.values.atrPct / 100) * price * ATR_STOP_MULT;
+    expect(risk.stopLoss).toBeCloseTo(price + dist, 2);
+    expect(risk.takeProfit).toBeCloseTo(price - dist, 2);
+    expect(risk.plan!.stopBasis).toBe("atr");
+    expect(risk.plan!.stopDistance).toBeCloseTo(dist, 3); // plan distances are r4-rounded
+    expect(risk.plan!.takeProfits[2].price).toBeCloseTo(price - 3 * dist, 2);
   });
 
   test("non-directional sides are never APPROVED", () => {
@@ -209,9 +267,12 @@ describe("assessRisk — futures", () => {
     const risk = assessRisk({ marketType: "FUTURES", price: 100, leverage: 100 / LIQ_PROXIMITY_GUARD_PCT, features: f, regime: assessRegime(f) }, "LONG");
     expect(risk.liquidationDistancePct).toBe(LIQ_PROXIMITY_GUARD_PCT);
     expect(risk.rejects).toContain("LIQUIDATION_PROXIMITY");
-    // Lev just below the boundary → distance > guard → approved
+    // Lev just below the boundary → distance > guard → approved. Fixture ATR
+    // = 1.0 at price 100 → stop distance 1.5%; liq 5% at 20x > 1.5 × 1.5%,
+    // so the 13.8 liquidation-before-stop guard must NOT fire here.
     const ok = assessRisk({ marketType: "FUTURES", price: 100, leverage: 20, features: f, regime: assessRegime(f) }, "LONG");
     expect(ok.rejects).not.toContain("LIQUIDATION_PROXIMITY");
+    expect(ok.rejects).not.toContain("LIQUIDATION_BEFORE_STOP");
     expect(ok.verdict).toBe("APPROVED");
   });
 
@@ -237,6 +298,29 @@ describe("assessRisk — futures", () => {
     const f = featsOf(falling(80));
     const risk = assessRisk({ marketType: "FUTURES", price: 100, leverage: MAX_LEVERAGE, features: f, regime: assessRegime(f) }, "SHORT");
     expect(risk.rejects).toContain("LIQUIDATION_PROXIMITY");
+  });
+
+  test("liquidation-before-stop guard rejects wide stops at high leverage (13.8)", () => {
+    const f = featsOf(rising(80));
+    // atrPct 5 → atrAbs 5 at price 100 → ATR stop distance 7.5% (< 8% cap).
+    const wide: FeatureSet = { ...f, values: { ...f.values, atrPct: 5 } };
+    // 20x → liq distance 5% ≤ 1.5 × 7.5% → liquidation would precede the stop.
+    const risk = assessRisk(
+      { marketType: "FUTURES", price: 100, leverage: 20, features: wide, regime: assessRegime(f) },
+      "LONG",
+    );
+    expect(risk.rejects).toContain("LIQUIDATION_BEFORE_STOP");
+    expect(risk.plan!.stopDistancePct).toBeCloseTo(7.5, 2);
+    expect(risk.verdict).toBe("REJECTED");
+    // Same wide stop at 2x → liq 50% ≫ 1.5 × stop → no guard fires.
+    const ok = assessRisk(
+      { marketType: "FUTURES", price: 100, leverage: 2, features: wide, regime: assessRegime(f) },
+      "LONG",
+    );
+    expect(ok.rejects).not.toContain("LIQUIDATION_BEFORE_STOP");
+    expect(ok.verdict).toBe("APPROVED");
+    // The guard margin constant is exactly what separates the two cases.
+    expect(LIQ_BEFORE_STOP_MARGIN).toBe(1.5);
   });
 });
 

@@ -133,9 +133,21 @@ export function runSpotScan(input: SpotScanInput): SpotEngineResult {
     reasons.push(`Gate PASS: win probability ${probability.toFixed(0)}%`);
   }
 
-  // --- REGIME + RISK (Phase 4) ---
+  // --- REGIME + RISK (Phase 4 / Master Phase 13) ---
   const regime = input.features ? assessRegime(input.features) : unknownRegime();
-  const risk = assessRisk({ marketType: "SPOT", price: input.price, features: input.features, regime }, side);
+  // Master Phase 13: closed candles + 24h volume feed the structure-stop
+  // anchor and the RQS liquidity dimension.
+  const risk = assessRisk(
+    {
+      marketType: "SPOT",
+      price: input.price,
+      features: input.features,
+      regime,
+      candles: input.candles,
+      quoteVolume24h: input.quoteVolume24h,
+    },
+    side,
+  );
   reasons.push(`Regime ${regime.regime}: ${regime.description}`);
   reasons.push(
     risk.verdict === "REJECTED" ? `Risk REJECTED (${risk.rejects.join(", ")})` : `Risk ${risk.verdict}`,
