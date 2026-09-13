@@ -132,7 +132,7 @@ describe("weightConfig", () => {
     expect(weightVersionFor("SPOT")).toBe(SPOT_WEIGHT_VERSION);
     expect(weightVersionFor("FUTURES")).toBe(FUTURES_WEIGHT_VERSION);
     expect(weightConfigFor("SPOT").version).toBe(SPOT_WEIGHT_VERSION);
-    expect(STRATEGY_VERSION).toBe("3.0.0");
+    expect(STRATEGY_VERSION).toBe("3.1.0");
   });
 
   test("effectiveWeight falls back to 0 for a category outside the market's model", () => {
@@ -151,18 +151,21 @@ describe("weightConfig", () => {
 // ---------- Adaptive helpers ----------
 
 describe("adaptive", () => {
-  test("multiplier is continuous, evidence-shrunk, and bounded (Phase 8)", () => {
-    // n = 0 → exactly 1.0 (neutral); no sample-count cliff anymore.
+  test("multiplier is significance-gated, evidence-ramped, and bounded (M14)", () => {
+    // n = 0 → exactly 1.0 (neutral); no evidence, no adaptation.
     expect(adaptiveMultiplier(baseWeights, "BTC/USDT", "TREND", NOW)).toBe(1);
-    // 10/10 fresh wins → shrunk rate (10+2.5)/15 = 0.833… → 1.333…, strictly inside the 1.5 bound.
+    // 10/10 fresh wins → shrunk 0.833…, z 3.79 → full gate, ramp 10/18 → 1.1852….
     const allWin: AdaptiveWeights = { "BTC/USDT|TREND": { win: 10, loss: 0 } };
-    expect(adaptiveMultiplier(allWin, "BTC/USDT", "TREND", NOW)).toBeCloseTo((10 + 2.5) / 15 + 0.5, 12);
-    // 0/10 fresh losses → shrunk rate 2.5/15 = 0.166… → 0.666…, strictly above the 0.5 floor.
+    expect(adaptiveMultiplier(allWin, "BTC/USDT", "TREND", NOW)).toBeCloseTo(1 + (1 / 3) * (10 / 18), 12);
+    // 0/10 fresh losses → shrunk 0.166…, z −3.79 → 1 − 0.3333·(10/18) = 0.8148….
     const allLoss: AdaptiveWeights = { "BTC/USDT|TREND": { win: 0, loss: 10 } };
-    expect(adaptiveMultiplier(allLoss, "BTC/USDT", "TREND", NOW)).toBeCloseTo(2.5 / 15 + 0.5, 12);
-    // 4 fresh wins already moves the multiplier (continuous, no MIN_SAMPLE cliff).
+    expect(adaptiveMultiplier(allLoss, "BTC/USDT", "TREND", NOW)).toBeCloseTo(1 - (1 / 3) * (10 / 18), 12);
+    // 4 fresh wins: continuous gate scales the effect down (no cliff, monotone).
     const small: AdaptiveWeights = { "BTC/USDT|TREND": { win: 4, loss: 0 } };
-    expect(adaptiveMultiplier(small, "BTC/USDT", "TREND", NOW)).toBeGreaterThan(1);
+    expect(adaptiveMultiplier(small, "BTC/USDT", "TREND", NOW)).toBeCloseTo(
+      1 + 0.2222222222 * (4 / 12) * (1.3333333333 / 1.96),
+      10,
+    );
   });
 
   test("winProbability stays within 0–100 for extreme inputs", () => {

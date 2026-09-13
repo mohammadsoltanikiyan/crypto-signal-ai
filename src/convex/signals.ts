@@ -30,9 +30,10 @@ import { enforceRateLimit } from "./limits";
 import { withEventRecording, scopeKey } from "./observability";
 import { runSpotScan, type SpotEngineResult } from "../engine/spotEngine";
 import { runFuturesScan, type FuturesEngineResult } from "../engine/futuresEngine";
-import type { AdaptiveWeights } from "../engine/adaptive";
+import { planAdaptation, type AdaptiveWeights } from "../engine/adaptive";
 import { rsi, macd, ema } from "../engine/indicators";
 import { computeFeatures, FEATURE_NAMES, type FeatureSet } from "../engine/features";
+import type { Category } from "../engine/weightConfig";
 import { checkCandleQuality, type DataQualityReport } from "../engine/dataQuality";
 import { applyMlGateToResult } from "../engine/ml/gate";
 import type { StoredModelArtifact } from "../engine/ml/logistic";
@@ -721,6 +722,13 @@ export const giveFeedback = mutation({
     // Positive category scores on a WIN (or negative on a LOSS) reinforce that
     // category — within the signal's own market type only (spec §22: no
     // cross-market feedback contamination).
+    //
+    // MASTER PHASE 14: each candidate update goes through planAdaptation
+    // (single source of truth in the pure engine) — the returned post-state is
+    // what gets written, and the full what/why record (14.5) is emitted to the
+    // observability ledger. Cooldown rows hold their outcome (advisory), and
+    // the audit trail records that honestly.
+    const now = Date.now();
     for (const cs of signal.categoryScores) {
       if (cs.score === 0) continue;
       const positive = outcome === "win" ? cs.score > 0 : cs.score < 0;
@@ -749,11 +757,34 @@ export const giveFeedback = mutation({
         if (!created) continue;
         row = created;
       }
-      await ctx.db.patch(row._id, {
-        wins: row.wins + (positive ? 1 : 0),
-        losses: row.losses + (positive ? 0 : 1),
-        lastUpdatedAt: Date.now(), // Phase 8: time-decay anchor for the adaptive layer
+      // 14.2/14.5: plan the update in the pure engine (cooldown, bounded
+      // changes, significance accounting), then apply the planned state.
+      const rec = planAdaptation({
+        symbol: signal.symbol,
+        category: cs.category as Category,
+        outcome: positive ? "win" : "loss",
+        current: { win: row.wins, loss: row.losses, lastUpdatedAtMs: row.lastUpdatedAt },
+        nowMs: now,
       });
+      await ctx.db.patch(row._id, {
+        wins: rec.row.win,
+        losses: rec.row.loss,
+        lastUpdatedAt: rec.row.lastUpdatedAtMs, // time-decay anchor (Phase 8/M14)
+      });
+      // 14.5 adaptation audit — one ledger row per adapted category. A ledger
+      // failure must never break feedback: recorded fire-and-forget style.
+      try {
+        await ctx.runMutation(internal.observability.recordEventInternal, {
+          userId,
+          kind: "adaptation",
+          ok: true,
+          scope: `${signal.exchange} ${signal.symbol} ${cs.category} ${marketType}`,
+          detail: rec.explanation.slice(0, 300),
+          createdAt: now,
+        });
+      } catch {
+        // observability must never break the observed action
+      }
     }
   },
 });

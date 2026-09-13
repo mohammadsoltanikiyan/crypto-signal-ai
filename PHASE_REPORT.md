@@ -1823,3 +1823,143 @@ empirically tuned (Rule 14); validation deferred to outcome data.
 ## Final Status
 
 **COMPLETE**
+---
+
+# MASTER PHASE 14 — 🔄 Adaptive Learning
+
+## Phase
+
+Official Master Phase 14 — Adaptive Learning (roadmap locked Phase 0→19).
+
+## Objective
+
+Controlled adaptation from real observed outcomes per spec §8 (14.1–14.5): improve
+the adaptive weighting with decay/shrinkage/bounds already present, add explicit
+anti-overfitting protection (minimum evidence, bounded changes, significance
+checks, cooldown), audit the model-adaptation path for leakage/versioning, evaluate
+calibration honestly, and make every adaptation explainable after the fact.
+
+## Implemented
+
+**Engine (`src/engine/adaptive.ts`, v2.0.0 → v3.0.0):**
+- 14.1 Built on the Phase 8 v2 estimator (time decay, shrinkage toward the 0.5
+  prior, hard bounds 0.5x–1.5x) — retained unchanged. Regime/symbol/market-type
+  scoping was already correct (rows keyed per symbol+exchange+category+marketType;
+  no cross-market contamination, regression-tested).
+- 14.2 Anti-overfitting, all continuous (no cliffs reintroduced):
+  - *Evidence ramp* — `RAMP_N = 8`: multiplier effect scales by n/(n+8), so thin
+    evidence produces proportionally small adjustments.
+  - *Continuous significance gate* — `significanceZ` computes a two-sided z-score
+    of the shrunk win rate vs chance with a Wilson-style conservative SE
+    (0.5/√(n_eff + PRIOR_STRENGTH)); the effect scales by min(1, |z|/MIN_Z) with
+    `MIN_Z = 1.96`. Sub-threshold evidence still nudges (bounded by the ramp),
+    but crossing the threshold can never produce a jump. `isSignificant` exposes
+    the classic binary view for UI/labelling.
+  - *Bounded changes* — bounds by construction, PLUS a step-scan test proving no
+    single outcome moves the multiplier more than `MAX_STEP_CHANGE = 0.05`
+    (verified over n = 0..100 in both directions).
+  - *Cooldown* — `COOLDOWN_MS = 60_000`: rows updated within the window are
+    flagged; the write path holds their outcome honestly in the audit trail.
+- 14.5 `planAdaptation` — the pure single-source-of-truth update planner: returns
+  the post-state plus a full record (before/after multiplier with reasons, step
+  applied, capped flag, cooldown hold, effective flag, human explanation of
+  what/why/from-what-data, expected effect). Also `adaptiveMultiplierInfo` for
+  read-side explainability.
+
+**Write-path wiring (`src/convex/signals.ts` `giveFeedback`):**
+- Every candidate update now goes through `planAdaptation`; the planned post-state
+  is what is written (no divergent reimplementation in DB code).
+- 14.5 audit trail: one `adaptation` event per adapted category is emitted to the
+  observability ledger (`systemEvents`) with scope
+  `exchange SYMBOL CATEGORY MARKETTYPE` and the explanation as detail — visible in
+  the existing SYSTEM tab (generic per-kind summary picked it up automatically).
+  Ledger failure never breaks feedback (try/catch, observability principle).
+- Cooldown behavior: outcome recorded, hold flagged in the audit detail — no silent
+  loss, no runaway writes.
+
+**Model adaptation (14.3) — audited, no changes needed:**
+- The training path (`trainMetaModel` → shared pipeline) preserves temporal order
+  (chronological split, purged+embargoed walk-forward), logs dataset report,
+  feature version, labeling version, model version, algorithm, trainConfig
+  (l2/lr/epochs — the hyperparameters), threshold, selected features, standardizer,
+  weights, calibration, and full metrics into the append-only `mlModels` registry.
+- The live gate applies the stored artifact only for the exact scope and marks
+  `mlModelVersion` when it actually gated a scan. Single-window artifacts are NOT
+  walk-forward validated and say so ("EDGE NOT DEMONSTRATED" semantics from M11).
+- Reproducibility: `scripts/train-model.ts` / `scripts/walkforward.ts` use the same
+  shared pipeline (identical inputs + versions ⇒ identical model).
+
+**Calibration (14.4) — evaluated honestly:**
+- Model probabilities: Brier + reliability curve already computed at train time and
+  at walk-forward (pooled calibration bins); Platt scaling applied when justified,
+  honestly null when not. The gate consumes the calibrated artifact.
+- The heuristic feedback blend is NOT treated as a probability: it is labelled a
+  heuristic everywhere (README, code, UI), and the adaptation layer's `win rates`
+  are shrunk estimates with printed z-scores — never presented as calibrated P(win).
+  No false equality between model output and true probability is claimed anywhere.
+
+## Files Changed
+
+- `src/engine/adaptive.ts` (v3.0.0 — ramp, continuous significance gate, cooldown,
+  planAdaptation, adaptiveMultiplierInfo)
+- `src/engine/adaptive.test.ts` (expectations updated to the gated math + new M14
+  hand-computed cases)
+- `src/engine/adaptiveM14.test.ts` (new — 14 tests: step-scan bound, monotonicity,
+  cooldown windows, z hand-computations, planAdaptation record fields)
+- `src/engine/engines.test.ts` (multiplier expectations + strategy version pin)
+- `src/engine/weightConfig.ts` (STRATEGY_VERSION 3.0.0 → 3.1.0; spot/futures weight
+  versions → 3.1.0 — scan semantics changed with gated multipliers)
+- `src/convex/signals.ts` (giveFeedback → planAdaptation + adaptation audit events;
+  Category import)
+- `README.md` (adaptive learning section)
+
+## Tests
+
+| Command | Result |
+|---|---|
+| `bun test` | **359 pass / 0 fail** (2693 expects, 16 files) — 15 new tests |
+| `bun tsc -b --noEmit` | 0 errors |
+| `bun eslint .` | 0 errors (10 pre-existing advisory warnings) |
+| `bunx convex dev --once` | functions ready; schema validation ON |
+
+## Quantitative Validation
+
+Hand-computed expectations throughout: z-scores (10 wins → 2.5820 = ((10+2.5)/15 −
+0.5)/(0.5/√15); 4 wins → 1.3333), gate-scaled multipliers (4 wins →
+1 + 0.22222·(4/12)·(1.3333/1.96); 6 wins derived from declared formula pieces;
+10 wins → 1 + (1/3)·(10/18)), ramp pins (RAMP_N → 0.5), the step-scan property
+(≤ 0.05 for every n in 0..100 both directions), monotonicity over 60 increments,
+decay-recovery bounds, and cooldown boundary behavior (exactly COOLDOWN_MS → not
+cooling). Priors (RAMP_N, MIN_Z, MAX_STEP_CHANGE, COOLDOWN_MS, HALF_LIFE_MS,
+PRIOR_STRENGTH) are declared, not empirically tuned (Rule 14); validation is
+deferred to accumulated outcome data.
+
+## Regression Status
+
+- All prior suites pass; the only intentional behavioral change is that adaptive
+  multipliers are now significance-gated and ramped (the M14 objective), covered by
+  versioned strategy/weight bumps (3.0.0 → 3.1.0) so historical signals remain
+  interpretable against their recorded versions.
+- The one NaN robustness hole found during testing (empty `{}` weight rows) is
+  fixed with defensive coercion — present-but-empty now behaves like no data.
+- Feedback flow unchanged for users: same mutation, same grading; the audit trail
+  is additive. Cooldown holds are advisory and logged, never lost.
+
+## Deferred Items
+
+| Item | Severity | Reason | Risk | Component | Future phase |
+|---|---|---|---|---|---|
+| Rolling out-of-sample evaluation of the heuristic blend itself | Medium | Requires accumulated graded outcomes; walk-forward framework exists but feedback volume is near zero | The blend's quality is asserted by construction, not measured | adaptive.ts | M16/M18 with data |
+| Per-sample decay (outcome history per row) | Low | Current per-row decay approximates it; volume does not justify storage yet | Slightly slower fading on stale-but-active rows | adaptive.ts | M18 |
+| Confidence bounds displayed per row in the ADAPTIVE tab | Low | Data plumbing exists (`adaptiveMultiplierInfo`); UI polish scheduled with the terminal redesign | None — explainability is already in the audit trail | Dashboard | Master Phase 17 |
+| Statistical significance checks on model retraining deltas | Low | Retraining cadence is user-driven; walk-forward already gates live models | None | ml pipeline | M18 |
+
+## Risks
+
+- Significance gating makes adaptation conservative: users with thin feedback will
+  see nearly-neutral multipliers (by design — that is honest).
+- The 60s cooldown is per row; rapid distinct-symbol feedback is unaffected.
+
+## Final Status
+
+**COMPLETE**

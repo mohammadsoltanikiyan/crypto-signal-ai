@@ -56,9 +56,9 @@ export interface WeightConfig {
   weights: Partial<Record<Category, number>>; // base prior weights, >= 0
 }
 
-export const STRATEGY_VERSION = "3.0.0";
-export const SPOT_WEIGHT_VERSION = "spot-3.0.0";
-export const FUTURES_WEIGHT_VERSION = "futures-3.0.0";
+export const STRATEGY_VERSION = "3.1.0"; // Master Phase 14: gated adaptive multipliers
+export const SPOT_WEIGHT_VERSION = "spot-3.1.0";
+export const FUTURES_WEIGHT_VERSION = "futures-3.1.0";
 
 export const SPOT_WEIGHT_CONFIG: WeightConfig = {
   version: SPOT_WEIGHT_VERSION,

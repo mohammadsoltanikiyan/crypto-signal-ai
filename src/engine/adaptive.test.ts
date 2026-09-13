@@ -65,46 +65,59 @@ describe("phase 8 — shrunkWinRate", () => {
   });
 });
 
-describe("phase 8 — adaptiveMultiplier", () => {
-  test("n = 0 → exactly 1.0 (the old hard cliff is gone)", () => {
+describe("phase 8 / M14 — adaptiveMultiplier", () => {
+  test("n = 0 → exactly 1.0 (no evidence → neutral)", () => {
     expect(adaptiveMultiplier({}, "BTC/USDT", "TREND", NOW)).toBe(1);
     expect(
       adaptiveMultiplier({ "BTC/USDT|TREND": { win: 0, loss: 0 } }, "BTC/USDT", "TREND", NOW),
     ).toBe(1);
   });
 
-  test("no discontinuity at the old MIN_SAMPLE boundary: n=4 vs n=6 gap is small and monotone", () => {
+  test("14.2 continuous significance gate scales sub-threshold evidence (no cliff)", () => {
+    // 4 wins: rate (4+2.5)/9 = 0.7222, z = 1.3333, gate 1.3333/1.96, ramp 4/12 →
+    // 1 + (0.72222 + 0.5 − 1)·(4/12)·(1.33333/1.96) = 1.0330…
     const four = adaptiveMultiplier({ "BTC/USDT|TREND": { win: 4, loss: 0 } }, "BTC/USDT", "TREND", NOW);
+    expect(four).toBeCloseTo(1 + (0.2222222222) * (4 / 12) * (1.3333333333 / 1.96), 10);
+    // 6 wins: rate 8.5/11, z = offset/(0.5/√11), gate z/1.96, ramp 6/14 — derived
+    // from the declared formula pieces (monotone above the 4-win case, no jump).
     const six = adaptiveMultiplier({ "BTC/USDT|TREND": { win: 6, loss: 0 } }, "BTC/USDT", "TREND", NOW);
-    // Hand-computed: (4+2.5)/9+0.5 = 1.2222… vs (6+2.5)/11+0.5 = 1.2727… → gap 0.0505.
-    // The v1 cliff here was a jump of 0.22 (1.0 → 1.2222) at n=5.
-    expect(Math.abs(four - six)).toBeLessThan(0.06);
-    expect(four).toBeGreaterThan(1);
+    const rate6 = 8.5 / 11;
+    const z6 = (rate6 - 0.5) / (0.5 / Math.sqrt(11));
+    expect(six).toBeCloseTo(1 + (rate6 - 0.5) * (6 / 14) * (z6 / 1.96), 12);
+    expect(six).toBeGreaterThan(four);
     expect(six).toBeGreaterThan(four);
   });
 
-  test("hand-computed: 10 fresh wins → (10+2.5)/15 = 0.8(3) → multiplier 1.3(3)", () => {
+  test("14.2 above the gate: 10 fresh wins → shrunk 0.8333, full gate, ramp 10/18 → 1.1852", () => {
     const m = adaptiveMultiplier({ "BTC/USDT|TREND": { win: 10, loss: 0 } }, "BTC/USDT", "TREND", NOW);
-    expect(m).toBeCloseTo((10 + 0.5 * PRIOR_STRENGTH) / (10 + PRIOR_STRENGTH) + 0.5, 12);
+    expect(m).toBeCloseTo(1 + (1 / 3) * (10 / 18), 12); // z 3.79 > 1.96 → gate = 1
   });
 
-  test("multiplier is bounded in [0.5, 1.5] for extreme evidence", () => {
+  test("multiplier is bounded in [0.5, 1.5] and the ramp keeps extreme evidence inside", () => {
     const allWin: AdaptiveWeights = { "BTC/USDT|TREND": { win: 100, loss: 0 } };
     const allLoss: AdaptiveWeights = { "BTC/USDT|TREND": { win: 0, loss: 100 } };
-    // Hand-computed: (100+2.5)/105 + 0.5 = 1.47619…, strictly inside the ceiling.
-    expect(adaptiveMultiplier(allWin, "BTC/USDT", "TREND", NOW)).toBeCloseTo(102.5 / 105 + 0.5, 12);
-    expect(adaptiveMultiplier(allLoss, "BTC/USDT", "TREND", NOW)).toBeCloseTo(2.5 / 105 + 0.5, 12);
+    // Hand-computed: rate (100+2.5)/105 = 0.97619, ramp 100/108 → 1 + 0.47619·0.925926 = 1.44092…
+    expect(adaptiveMultiplier(allWin, "BTC/USDT", "TREND", NOW)).toBeCloseTo(1.4409171075837743, 12);
+    expect(adaptiveMultiplier(allLoss, "BTC/USDT", "TREND", NOW)).toBeCloseTo(0.5590828924162257, 12);
   });
 
-  test("a 6-month-old perfect record decays toward 1.0 but stays > 1 (monotone, honest)", () => {
+  test("a 6-month-old perfect record decays toward 1.0 (honest fading)", () => {
     const m = adaptiveMultiplier(
       { "BTC/USDT|TREND": { win: 10, loss: 0, lastUpdatedAtMs: NOW - 26 * 7 * 24 * 3_600_000 } },
       "BTC/USDT",
       "TREND",
       NOW,
     );
+    // effN 0.0781, tiny shrunk offset, gate ≈ 0.208 → multiplier ≈ 1.0016.
     expect(m).toBeGreaterThan(1);
-    expect(m).toBeLessThan(1.1);
+    expect(m).toBeLessThan(1.01);
+  });
+
+  test("a strong recent losing record damps the multiplier below 1", () => {
+    const m = adaptiveMultiplier({ "BTC/USDT|TREND": { win: 0, loss: 30 } }, "BTC/USDT", "TREND", NOW);
+    // rate (2.5)/35 = 0.0714, z = −0.4286/(0.5/5.916) = −5.07 ⇒ significant; ramp 30/38.
+    expect(m).toBeLessThan(1);
+    expect(m).toBeCloseTo(1 + (0.5 + 2.5 / 35 - 1) * (30 / 38), 10);
   });
 });
 
@@ -147,10 +160,10 @@ describe("phase 8 — winProbability", () => {
   });
 });
 
-describe("phase 8 — versioning", () => {
+describe("M14 — versioning", () => {
   test("adaptive layer and strategy/weight versions are bumped together", () => {
-    expect(ADAPTIVE_WEIGHTS_VERSION).toBe("adaptive-2.0.0");
-    expect(SPOT_WEIGHT_VERSION).toBe("spot-3.0.0");
-    expect(STRATEGY_VERSION).toBe("3.0.0");
+    expect(ADAPTIVE_WEIGHTS_VERSION).toBe("adaptive-3.0.0");
+    expect(SPOT_WEIGHT_VERSION).toBe("spot-3.1.0");
+    expect(STRATEGY_VERSION).toBe("3.1.0");
   });
 });

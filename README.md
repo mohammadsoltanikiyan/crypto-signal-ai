@@ -26,9 +26,7 @@ Telegram bot architecture to a full web experience on Vite + React + Convex.
 - **Modular scoring pipeline**: TREND / MOMENTUM / VOLATILITY / VOLUME category scores
   (−100..+100) blended by adaptive weights, with regime context and explainability
 - **Regime detection**: bounded market-state classification feeding score context
-- **Adaptive weights 2.0**: Win/Loss feedback moves per-category weights with time decay
-  and shrinkage, bounded 0.5x–1.5x after 5+ samples — categories that predict your
-  outcomes gain weight, unreliable ones are damped
+- **Adaptive learning (M14)**: Win/Loss feedback moves per-category weights through a time-decayed, shrunk estimator with a continuous statistical-significance gate (z vs chance) and an evidence ramp — thin evidence nudges, proven edge moves. Bounded 0.5x–1.5x, cooldown between updates, per-outcome steps verified ≤ 0.05, and every adaptation logged with what/why/expected-effect
 - **Risk management engine (M13)**: structure/ATR-based stops (never fixed percentages), TP1/TP2/TP3 partial-exit ladder, position sizing from equity × risk% ÷ stop distance, liquidation-before-stop protection on futures, deterministic drawdown guards (consecutive losses, daily loss, rolling drawdown, open-risk cap, volatility spike, bad data), cost-aware net R:R, and an explainable 7-dimension Risk Quality Score
 - **Risk engine (operational)**: reserve-style limits on every cost-bearing action (scans, AI notes, training, paper trades) per user
 
