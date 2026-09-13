@@ -957,7 +957,15 @@ function PaperPanel() {
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="text-muted-foreground">
                         fill {fmtPrice(p.entryPrice)} · mark {p.markPrice != null ? fmtPrice(p.markPrice) : "—"}
+                        {p.entryVolumeRefPct != null && ` · ${(p.entryVolumeRefPct * 100).toFixed(2)}% ADV`}
                       </span>
+                      {(p.slippageNote || p.fundingPctPer8h != null) && (
+                        <span className="text-[10px] text-amber-500/80">
+                          {p.fundingPctPer8h != null
+                            ? `funding ${(p.fundingPctPer8h * 100).toFixed(4)}%/8h`
+                            : p.slippageNote}
+                        </span>
+                      )}
                       <span className={(p.unrealizedPnlQuote ?? 0) >= 0 ? "text-gate-pass" : "text-gate-block"}>
                         {(p.unrealizedPnlQuote ?? 0) >= 0 ? "+" : ""}{fmtQuote(p.unrealizedPnlQuote ?? 0)}
                       </span>
@@ -974,7 +982,7 @@ function PaperPanel() {
                   </div>
                 ))}
                 <p className="font-mono text-[10px] text-muted-foreground">
-                  Funding is not modeled per position (no per-instrument funding fetch) — PnL is fees-inclusive only.
+                  Funding accrues per position at the venue rate captured at entry (side-aware: longs pay positive rates); slippage is size-aware against 24h ADV. Positions without a rate disclose it above.
                 </p>
               </CardContent>
             </Card>
@@ -1000,6 +1008,9 @@ function PaperPanel() {
                         {(p.pnlQuote ?? 0) >= 0 ? "+" : ""}{fmtQuote(p.pnlQuote ?? 0)}
                       </span>
                       <span className="text-muted-foreground">fees {fmtQuote(p.feesQuote ?? 0)}</span>
+                      {(p.fundingPaid ?? 0) !== 0 && (
+                        <span className="text-muted-foreground">funding {fmtQuote(p.fundingPaid ?? 0)}</span>
+                      )}
                     </div>
                   </div>
                 ))}

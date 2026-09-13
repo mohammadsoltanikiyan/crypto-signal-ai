@@ -314,8 +314,10 @@ describe("phase 9 — settlePaperPosition", () => {
     expect(s.outcome).toBe("SL");
     const xf = 60 * 1.0005;
     const fees = 0.0004 * (1000 + 20 * xf);
-    const funding = 0.0001 * (H / (8 * H)) * 1000 * 2; // perBar 0.0000125 × 1000 × 2
-    expect(s.fundingPaid).toBeCloseTo(0.025, 10);
+    // M15 side-aware convention: positive funding → longs PAY shorts, so a
+    // SHORT RECEIVES — net cost is negative (−|rate| × notional × periods).
+    const funding = -0.0001 * (H / (8 * H)) * 1000 * 2; // perBar 0.0000125 × 1000 × 2
+    expect(s.fundingPaid).toBeCloseTo(-0.025, 10);
     expect(s.pnlQuote).toBeCloseTo((50 - xf) * 20 - fees - funding, 10);
   });
 
@@ -336,7 +338,7 @@ describe("phase 9 — manualExitFill and constants", () => {
   });
 
   test("versioned constants are honest priors", () => {
-    expect(PAPER_VERSION).toBe("paper-1.0.0");
+    expect(PAPER_VERSION).toBe("paper-2.0.0"); // M15: size-aware slippage + side-aware funding
     expect(PAPER_FEES_PCT).toBe(0.0004);
     expect(PAPER_SLIPPAGE_PCT).toBe(0.0005);
     expect(PAPER_POSITION_FRACTION).toBe(0.1);

@@ -257,7 +257,7 @@ export interface Ticker {
   quoteVolume24h: number; // 0 when the venue does not expose it
 }
 
-async function fetchTicker(
+export async function fetchTicker(
   exchange: ExchangeName,
   symbol: string,
   marketType: MarketType,
@@ -523,6 +523,50 @@ async function fetchOkxDerivatives(
 // =========================
 // PUBLIC DATA FETCHERS
 // =========================
+/**
+ * Master Phase 15: fetch just the current funding rate for a futures symbol —
+ * a FRACTION per ≈8h interval (0.0001 = 0.01%), reusing the same cached
+ * funding-history endpoints the derivatives layer uses (same cache keys, so
+ * this never adds requests after a scan). Returns null when the venue does
+ * not expose funding; the caller must degrade to 0 with a disclosure, never
+ * invent a rate. SPOT instruments have no funding — callers pass spot by.
+ */
+export async function fetchFundingRatePct(
+  exchange: ExchangeName,
+  symbol: string,
+): Promise<number | null> {
+  const base = symbol.replace("/", "").toUpperCase();
+  const pair = symbol.replace("/", "-").toUpperCase();
+  const cached = await cachedFetch(`fd:${exchange}:${symbol}`, () => {
+    if (exchange === "binance") {
+      return fetchJson(`https://fapi.binance.com/fapi/v1/fundingRate?symbol=${base}&limit=1`, exchange);
+    }
+    if (exchange === "bybit") {
+      return fetchJson(`https://api.bybit.com/v5/market/funding/history?category=linear&symbol=${base}&limit=1`, exchange);
+    }
+    if (exchange === "okx") {
+      return fetchJson(`https://www.okx.com/api/v5/public/funding-rate-history?instId=${pair}-SWAP&limit=1`, exchange);
+    }
+    return Promise.resolve(null);
+  });
+  if (!cached) return null;
+  if (exchange === "bybit") {
+    const r = (cached as { result?: { list?: Record<string, string>[] } })?.result?.list?.[0];
+    const v = Number(r?.fundingRate);
+    return Number.isFinite(v) ? v : null;
+  }
+  if (exchange === "okx") {
+    const r = (cached as { data?: Record<string, string>[] })?.data?.[0];
+    const v = Number(r?.fundingRate);
+    return Number.isFinite(v) ? v : null;
+  }
+  if (Array.isArray(cached) && cached.length > 0) {
+    const v = Number((cached[0] as Record<string, string>).fundingRate);
+    return Number.isFinite(v) ? v : null;
+  }
+  return null;
+}
+
 /**
  * Extended kline history for the ML pipeline / backtests. Scans keep their
  * 150-bar default (unchanged behavior); training explicitly requests more.

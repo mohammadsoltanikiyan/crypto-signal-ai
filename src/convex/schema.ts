@@ -214,6 +214,13 @@ const schema = defineSchema(
       version: v.string(), // PAPER_VERSION at entry
       riskVersion: v.optional(v.string()), // Master Phase 13: risk engine at entry
       usedPriorLevels: v.optional(v.boolean()),
+      // Master Phase 15: execution realism + reproducibility stamps.
+      entrySlippagePct: v.optional(v.number()), // applied one-way entry slippage (size-aware)
+      entryVolumeRefPct: v.optional(v.number()), // order notional / 24h ADV (null = ADV unknown)
+      slippageNote: v.optional(v.string()), // execution disclosure (fallback/cap)
+      fundingPctPer8h: v.optional(v.number()), // real rate at entry; 0/absent = not modeled
+      strategyVersion: v.optional(v.string()), // scoring engine version at entry
+      mlModelVersion: v.optional(v.string()), // validated model that gated the origin signal, if any
       // Live mark from the latest settle pass (open positions only).
       markPrice: v.optional(v.number()),
       unrealizedPnlQuote: v.optional(v.number()),
@@ -235,11 +242,36 @@ const schema = defineSchema(
       barsHeld: v.optional(v.number()),
       feesQuote: v.optional(v.number()),
       fundingPaid: v.optional(v.number()),
+      exitSlippagePct: v.optional(v.number()), // M15: applied one-way exit slippage
       pnlQuote: v.optional(v.number()),
       closedAt: v.optional(v.number()),
     })
       .index("by_account", ["accountId"])
       .index("by_account_status", ["accountId", "status"]),
+
+    // Master Phase 15: append-only fill ledger — one row per simulated fill
+    // (ENTRY on open; EXIT on TP/SL/TIME settlement and manual close). Order
+    // lifecycle is first-class: every fill records its own price, slippage,
+    // fees, and volume reference for audit.
+    paperFills: defineTable({
+      userId: v.id("users"),
+      positionId: v.id("paperPositions"),
+      accountId: v.id("paperAccounts"),
+      kind: v.union(v.literal("ENTRY"), v.literal("EXIT")),
+      side: v.union(v.literal("LONG"), v.literal("SHORT")),
+      symbol: v.string(),
+      marketType: v.union(v.literal("SPOT"), v.literal("FUTURES")),
+      qty: v.number(),
+      price: v.number(), // raw price at the fill
+      fillPrice: v.number(), // after adverse slippage
+      notionalQuote: v.number(),
+      feesQuote: v.number(), // one-way fee on this fill
+      slippagePct: v.number(), // applied one-way slippage
+      volumeRefPct: v.optional(v.number()), // notional / 24h ADV (null = unknown)
+      fundingQuote: v.optional(v.number()), // EXIT only: net funding over the hold
+      outcome: v.optional(v.string()), // EXIT: TP / SL / TIME / MANUAL
+      createdAt: v.number(),
+    }).index("by_position", ["positionId"]),
 
     // S2: per-user rate-limit ledger for cost-bearing actions (scans, AI,
     // training). Rows are append-only; helpers count rows inside the window.

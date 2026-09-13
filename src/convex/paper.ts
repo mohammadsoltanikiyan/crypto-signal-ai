@@ -25,7 +25,14 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { action, internalMutation, internalQuery, query, type ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { fetchKlinesHistory, timeUnitFor, type ExchangeName, type Timeframe } from "./exchanges";
+import {
+  fetchFundingRatePct,
+  fetchKlinesHistory,
+  fetchTicker,
+  timeUnitFor,
+  type ExchangeName,
+  type Timeframe,
+} from "./exchanges";
 import { TF_MS } from "../engine/dataQuality";
 import {
   PAPER_VERSION,
@@ -35,9 +42,11 @@ import {
   planPaperEntry,
   entryGuards,
   settlePaperPosition,
+  fundingPaidQuote,
   manualExitFill,
   type PaperPositionSpec,
 } from "../engine/portfolio";
+import { STRATEGY_VERSION } from "../engine/weightConfig";
 import {
   assessPortfolioRisk,
   planPosition,
@@ -147,6 +156,58 @@ export const getPaperPositionInternal = internalQuery({
   handler: async (ctx, { id }) => ctx.db.get(id),
 });
 
+/** Master Phase 15: origin-signal model stamp (position reproducibility audit). */
+export const getSignalMetaInternal = internalQuery({
+  args: { id: v.id("signals") },
+  handler: async (ctx, { id }) => {
+    const s = await ctx.db.get(id);
+    return s ? { mlModelVersion: s.mlModelVersion ?? null } : null;
+  },
+});
+
+/**
+ * Master Phase 15: append one simulated fill to the order ledger. Append-only:
+ * entries can never be rewritten, so the fill history is a faithful record of
+ * what the simulator actually executed.
+ */
+export const insertPaperFillInternal = internalMutation({
+  args: {
+    userId: v.id("users"),
+    positionId: v.id("paperPositions"),
+    accountId: v.id("paperAccounts"),
+    kind: v.union(v.literal("ENTRY"), v.literal("EXIT")),
+    side: v.union(v.literal("LONG"), v.literal("SHORT")),
+    symbol: v.string(),
+    marketType: marketTypeArg,
+    qty: v.number(),
+    price: v.number(), // raw market price at the fill
+    fillPrice: v.number(), // after adverse slippage
+    notionalQuote: v.number(),
+    feesQuote: v.number(), // one-way fee on this fill
+    slippagePct: v.number(),
+    volumeRefPct: v.optional(v.number()), // notional / 24h ADV (absent = ADV unknown)
+    fundingQuote: v.optional(v.number()), // EXIT only: net funding over the hold
+    outcome: v.optional(v.string()), // EXIT: TP / SL / TIME / MANUAL
+    createdAt: v.number(),
+  },
+  handler: async (ctx, args) => ctx.db.insert("paperFills", args),
+});
+
+/** Master Phase 15: fills for one position (order lifecycle, newest last). */
+export const listPaperFills = query({
+  args: { positionId: v.id("paperPositions") },
+  handler: async (ctx, { positionId }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return [];
+    const pos = await ctx.db.get(positionId);
+    if (!pos || pos.userId !== userId) return [];
+    return await ctx.db
+      .query("paperFills")
+      .withIndex("by_position", (q) => q.eq("positionId", positionId))
+      .collect();
+  },
+});
+
 /** Append-only insert so entries can never overwrite settlement history. */
 export const insertPaperPositionInternal = internalMutation({
   args: {
@@ -174,6 +235,13 @@ export const insertPaperPositionInternal = internalMutation({
     /** Master Phase 13: risk-engine version at entry (sizing + guards audit). */
     riskVersion: v.optional(v.string()),
     usedPriorLevels: v.optional(v.boolean()),
+    // Master Phase 15: execution realism + reproducibility stamps.
+    entrySlippagePct: v.optional(v.number()),
+    entryVolumeRefPct: v.optional(v.number()),
+    slippageNote: v.optional(v.string()),
+    fundingPctPer8h: v.optional(v.number()),
+    strategyVersion: v.optional(v.string()),
+    mlModelVersion: v.optional(v.string()),
   },
   handler: async (ctx, args) => ctx.db.insert("paperPositions", { ...args, status: "OPEN" }),
 });
@@ -209,6 +277,7 @@ export const applySettlementInternal = internalMutation({
     barsHeld: v.number(),
     feesQuote: v.number(),
     fundingPaid: v.number(),
+    exitSlippagePct: v.optional(v.number()), // M15: applied one-way exit slippage
     pnlQuote: v.number(),
   },
   handler: async (ctx, args) => {
@@ -226,6 +295,7 @@ export const applySettlementInternal = internalMutation({
       barsHeld: args.barsHeld,
       feesQuote: args.feesQuote,
       fundingPaid: args.fundingPaid,
+      exitSlippagePct: args.exitSlippagePct,
       pnlQuote: args.pnlQuote,
       closedAt: Date.now(),
     });
@@ -405,6 +475,33 @@ async function openPaperPositionImpl(
     throw new Error("No paper account — create one in the PAPER tab first.");
   }
 
+  // --- MASTER PHASE 15: execution realism inputs ---
+  // 24h quote ADV (for size-aware slippage) and, on futures, the REAL funding
+  // rate for accrual. Both degrade honestly: ADV unknown → flat base slippage
+  // with a disclosure; funding unknown → 0 accrual with a disclosure. No rate
+  // is ever invented.
+  let advQuote24h: number | undefined;
+  let fundingPctPer8h = 0;
+  let fundingNote: string | null =
+    args.marketType === "FUTURES"
+      ? "Funding rate unavailable — accrual modeled at 0"
+      : null;
+  try {
+    const tk = await fetchTicker(args.exchange as ExchangeName, args.symbol, args.marketType);
+    if (tk && Number.isFinite(tk.quoteVolume24h) && tk.quoteVolume24h > 0) {
+      advQuote24h = tk.quoteVolume24h;
+    }
+  } catch {
+    // ADV stays unknown — the engine discloses the fallback.
+  }
+  if (args.marketType === "FUTURES") {
+    const fr = await fetchFundingRatePct(args.exchange as ExchangeName, args.symbol).catch(() => null);
+    if (fr != null) {
+      fundingPctPer8h = fr;
+      fundingNote = null;
+    }
+  }
+
   // Open-position + margin-use guards run against live state.
   const open = await ctx.runQuery(internal.paper.listOpenInternal, {
     accountId: account._id,
@@ -493,6 +590,7 @@ async function openPaperPositionImpl(
     takeProfit: args.takeProfit ?? null,
     leverage,
     notionalOverride: sizePlan.notional,
+    advQuote24h,
   });
   const rejects = entryGuards(
     open.length,
@@ -511,7 +609,7 @@ async function openPaperPositionImpl(
     accountId: account._id,
     marginReq: plan.marginReq,
   });
-  await ctx.runMutation(internal.paper.insertPaperPositionInternal, {
+  const positionId = await ctx.runMutation(internal.paper.insertPaperPositionInternal, {
     userId,
     accountId: account._id,
     symbol: args.symbol,
@@ -531,12 +629,46 @@ async function openPaperPositionImpl(
     barMs: TF_MS[args.timeframe] ?? 3_600_000,
     entryTime: Date.now(),
     feesPct: PAPER_FEES_PCT,
+    // Base prior stays the exit-slippage base; the realized size-aware ENTRY
+    // value is recorded separately in entrySlippagePct (no compounding).
     slippagePct: PAPER_SLIPPAGE_PCT,
     version: PAPER_VERSION,
     riskVersion: RISK_VERSION,
     usedPriorLevels: plan.usedPriorLevels,
+    entrySlippagePct: plan.slippagePct,
+    entryVolumeRefPct: advQuote24h ? plan.notional / advQuote24h : undefined,
+    slippageNote: (plan.slippageNote ?? fundingNote) ?? undefined,
+    fundingPctPer8h: args.marketType === "FUTURES" ? fundingPctPer8h : undefined,
+    strategyVersion: STRATEGY_VERSION,
+    mlModelVersion: args.signalId
+      ? ((await ctx.runQuery(internal.paper.getSignalMetaInternal, { id: args.signalId }))?.mlModelVersion ?? undefined)
+      : undefined,
   });
-  return { fill: plan.fill, qty: plan.qty, tp: plan.tp, sl: plan.sl, note: plan.priorNote };
+  // M15: ENTRY fill in the order ledger (raw price vs slipped fill recorded).
+  await ctx.runMutation(internal.paper.insertPaperFillInternal, {
+    userId,
+    positionId,
+    accountId: account._id,
+    kind: "ENTRY",
+    side: args.side,
+    symbol: args.symbol,
+    marketType: args.marketType,
+    qty: plan.qty,
+    price: args.price,
+    fillPrice: plan.fill,
+    notionalQuote: plan.notional,
+    feesQuote: PAPER_FEES_PCT * plan.notional,
+    slippagePct: plan.slippagePct,
+    volumeRefPct: advQuote24h ? plan.notional / advQuote24h : undefined,
+    createdAt: Date.now(),
+  });
+  return {
+    fill: plan.fill,
+    qty: plan.qty,
+    tp: plan.tp,
+    sl: plan.sl,
+    note: plan.priorNote ?? plan.slippageNote ?? fundingNote,
+  };
 }
 
 /** Public action: auth + Phase 11 event ledger around the paper-entry pipeline. */
@@ -610,8 +742,7 @@ async function settlePaperPositionsImpl(
     // Normalize OKX second-stamps to ms (same convention as the ML scripts).
     const candles = timeUnitFor(pos.exchange as ExchangeName) === "s"
       ? raw.map((k) => ({ ...k, time: k.time * 1000 }))
-      : raw;
-    const spec: PaperPositionSpec = {
+      : raw;    const spec: PaperPositionSpec = {
       side: pos.side,
       entryPrice: pos.entryPrice,
       qty: pos.qty,
@@ -623,7 +754,10 @@ async function settlePaperPositionsImpl(
       entryTime: pos.entryTime,
       feesPct: pos.feesPct,
       slippagePct: pos.slippagePct,
-      fundingPctPer8h: 0, // per-position funding rates are not fetched — disclosed
+      // M15: REAL per-position funding captured at entry (0 with a disclosure
+      // when the venue did not expose a rate); size-aware exit slippage via ADV.
+      fundingPctPer8h: pos.fundingPctPer8h ?? 0,
+      advQuote24h: pos.entryVolumeRefPct != null ? pos.notional / pos.entryVolumeRefPct : undefined,
       barMs: pos.barMs,
     };
     const s = settlePaperPosition(candles, spec);
@@ -650,7 +784,31 @@ async function settlePaperPositionsImpl(
         barsHeld: s.barsHeld,
         feesQuote: s.feesQuote!,
         fundingPaid: s.fundingPaid!,
+        exitSlippagePct: s.exitSlippagePct!,
         pnlQuote: s.pnlQuote!,
+      });
+      // M15: EXIT fill in the order ledger — records funding over the hold and
+      // the one-way fee on the exit leg (feesQuote on the row is ENTRY-leg only).
+      await ctx.runMutation(internal.paper.insertPaperFillInternal, {
+        userId,
+        positionId: pos._id,
+        accountId: account._id,
+        kind: "EXIT",
+        side: pos.side,
+        symbol: pos.symbol,
+        marketType: pos.marketType,
+        qty: pos.qty,
+        price: s.rawExitPrice!,
+        fillPrice: s.exitPrice!,
+        notionalQuote: pos.qty * s.exitPrice!,
+        feesQuote: pos.feesPct * pos.qty * s.exitPrice!,
+        slippagePct: s.exitSlippagePct!,
+        volumeRefPct: pos.entryVolumeRefPct != null
+          ? (pos.qty * s.exitPrice!) / (pos.notional / pos.entryVolumeRefPct)
+          : undefined,
+        fundingQuote: s.fundingPaid!,
+        outcome: s.outcome,
+        createdAt: Date.now(),
       });
       results.push({ symbol: pos.symbol, outcome: s.outcome, pnlQuote: s.pnlQuote });
     }
@@ -709,7 +867,16 @@ async function closePaperPositionImpl(
   const grossQuote =
     pos.side === "LONG" ? (fill - pos.entryPrice) * pos.qty : (pos.entryPrice - fill) * pos.qty;
   const grossReturnPct = pos.side === "LONG" ? fill / pos.entryPrice - 1 : 1 - fill / pos.entryPrice;
-  const pnlQuote = grossQuote - feesQuote;
+  // M15: manual closes accrue real funding too — the paper PnL equals the
+  // settlement PnL identity: gross − fees − funding (never a free close).
+  const heldMs = Math.max(0, Date.now() - pos.entryTime);
+  const fundingPaid = fundingPaidQuote({
+    side: pos.side,
+    notionalQuote: pos.notional,
+    fundingPctPerInterval: ((pos.fundingPctPer8h ?? 0) * heldMs) / (8 * 3_600_000),
+    periods: 1,
+  });
+  const pnlQuote = grossQuote - feesQuote - fundingPaid;
 
   await ctx.runMutation(internal.paper.applySettlementInternal, {
     positionId: pos._id,
@@ -721,10 +888,34 @@ async function closePaperPositionImpl(
     netReturnPct: grossReturnPct - 2 * pos.feesPct,
     mfePct: 0, // excursion stats are settlement-time only; manual closes skip them
     maePct: 0,
+    // (M15 funding + exit slippage are recorded with the values below)
     barsHeld: 0, // manual closes do not derive excursion stats from candles
     feesQuote,
-    fundingPaid: 0,
+    fundingPaid,
+    exitSlippagePct: pos.slippagePct,
     pnlQuote,
+  });
+  // M15: MANUAL EXIT fill — funding over the ACTUAL hold, honestly accrued.
+  await ctx.runMutation(internal.paper.insertPaperFillInternal, {
+    userId,
+    positionId: pos._id,
+    accountId: pos.accountId,
+    kind: "EXIT",
+    side: pos.side,
+    symbol: pos.symbol,
+    marketType: pos.marketType,
+    qty: pos.qty,
+    price: lastClose,
+    fillPrice: fill,
+    notionalQuote: exitNotional,
+    feesQuote: pos.feesPct * exitNotional,
+    slippagePct: pos.slippagePct,
+    volumeRefPct: pos.entryVolumeRefPct != null
+      ? exitNotional / (pos.notional / pos.entryVolumeRefPct)
+      : undefined,
+    fundingQuote: fundingPaid,
+    outcome: "MANUAL",
+    createdAt: Date.now(),
   });
   return { pnlQuote, fill };
 }

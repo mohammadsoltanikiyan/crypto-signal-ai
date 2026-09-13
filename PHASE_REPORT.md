@@ -1963,3 +1963,128 @@ deferred to accumulated outcome data.
 ## Final Status
 
 **COMPLETE**
+---
+
+# MASTER PHASE 15 — 🧪 Paper Trading — Report
+
+**Official Master Roadmap Phase 15 · Status: COMPLETE**
+
+## Phase
+
+Master Phase 15 — 🧪 Paper Trading (locked roadmap, Phase 0 → 19).
+
+## Objective
+
+Build/complete a realistic paper-trading environment that uses the same
+strategy/risk definitions as the live-analysis pipeline, tracks orders/fills/
+fees/slippage/funding/PnL/position state with timestamps and version stamps,
+and models realistic order behavior — never assuming every order fills
+instantly at the requested price.
+
+## Implemented
+
+Foundation already real (Phase 9 + M13): shared labeling.ts fill/barrier
+functions (paper and backtest cannot diverge), risk-engine sizing and
+drawdown guards on entry, pessimistic intrabar barriers strictly after the
+entry anchor, quote-exact cash accounting. M15 added the execution-realism
+layer:
+
+1. **Size-aware slippage (entry + exit)** — `sizeAwareSlippagePct`:
+   `slippage = base (5 bps) + a·√(notional/24h-ADV)`, a declared prior (not
+   empirically tuned), hard-capped at 0.4%, with a floor below which only the
+   base applies. Missing/below-floor ADV degrades **honestly** to the flat
+   base with a disclosure (`usedFallback`), never to a fake impact estimate.
+   Entry sizes against the intended notional (known pre-fill; standard
+   approximation, documented); exits against the exiting notional. Caps and
+   fallbacks are surfaced (`capped`, `slippageNote`).
+2. **Side-aware funding, single source of truth** — `fundingPaidQuote`:
+   LONG pays positive rates (longs pay shorts), SHORT is mirrored; net cost
+   in quote currency. Fixed a real latent bug: the old settle path applied
+   funding **unsigned** (would have charged shorts on positive rates). Moot
+   before (rate was hardcoded 0), corrected before real rates flowed.
+3. **Real funding at entry** — `fetchFundingRatePct` (new): current per-8h
+   fraction from Binance/Bybit/OKX public endpoints, reusing the derivatives
+   layer's cache keys (zero added requests after a scan). Stored on the
+   position at entry (`fundingPctPer8h`); unavailable venues → 0 with a
+   disclosure. Futures-only by construction. Manual closes accrue funding
+   over the actual hold (`PnL = gross − fees − funding`, never a free close).
+4. **Fill ledger** — new append-only `paperFills` table: one row per
+   simulated fill — ENTRY on open; EXIT on TP/SL/TIME settlement and MANUAL
+   close — recording raw price vs slipped fill price, one-way fees, applied
+   slippage, volume reference (notional/ADV), funding over the hold, outcome,
+   timestamps. `listPaperFills` query is auth-scoped and ownership-checked.
+5. **Version stamps** — positions now record `strategyVersion`
+   (STRATEGY_VERSION 3.1.0), `riskVersion` (M13), `version` (paper-2.0.0),
+   and `mlModelVersion` propagated from the origin signal when it was
+   ML-gated (via `getSignalMetaInternal`).
+6. **UI honesty** — open cards show ADV footprint and funding
+   rate/fallback disclosure; closed rows show funding when non-zero; the
+   outdated static "funding is not modeled" note was replaced with the real
+   model description.
+
+## Files Changed
+
+- `src/engine/portfolio.ts` — size-aware slippage, funding helpers, exit
+  slippage + rawExitPrice disclosures, PAPER_VERSION 2.0.0
+- `src/engine/portfolio.test.ts` — side-aware funding expectations, version pin
+- `src/engine/portfolioM15.test.ts` — NEW: 16 tests for the M15 primitives
+- `src/convex/schema.ts` — `paperFills` table + M15 position fields
+- `src/convex/exchanges.ts` — `fetchFundingRatePct`, exported `fetchTicker`
+- `src/convex/paper.ts` — ADV/funding inputs at open, fill ledger writes
+  (entry/exit/manual), version stamps, manual-close funding, `exitSlippagePct`
+- `src/pages/Dashboard.tsx` — execution transparency on paper cards
+- `README.md` — paper-trading section + test count + structure tree
+
+## Tests
+
+| Command | Result |
+|---|---|
+| `bun test` | ✅ **375/375** (2,750 expects, 17 files) — 16 new M15 tests |
+| `bun tsc -b --noEmit` | ✅ 0 errors |
+| `bun eslint .` | ✅ 0 errors (10 pre-existing warnings) |
+| `bunx convex dev --once` | ✅ functions ready — `paperFills` created, validation ON |
+
+New coverage: √-impact growth and sublinearity, cap clamping + disclosure,
+below-floor/missing/NaN ADV fallback, negative notional, funding sign
+symmetry for both sides × rate signs, zero-rate/zero-period, per-bar
+fraction math, plan-level slippage application + disclosures, settlement
+exit-slippage application, side-aware funding integration, open-position
+null honesty. Two pre-existing expectations updated: the funding test pinned
+the old unsigned accrual (the M15 convention is the documented correction),
+and the version pin moved to paper-2.0.0.
+
+## Quantitative Validation
+
+All execution-cost priors shared across paper, backtest, and the risk
+engine's R:R (single source of truth, unchanged): fees 4 bps one-way, base
+slippage 5 bps. New priors declared, not tuned: impact coefficient 0.0025,
+cap 0.4%, ADV floor 10k quote. Settlement identity verified:
+`pnl = gross − fees − funding`, with margin release + realized PnL landing in
+cash exactly once (unchanged OCC-atomic mutation).
+
+## Regression Status
+
+359 prior tests pass untouched except the two documented expectation
+updates above. Scan/ML/risk/portfolio behavior unchanged. Rate limits,
+auth scoping, and event-ledger fail-safety preserved. Convex push validated
+all existing rows against the extended schema (validation stays ON).
+
+## Deferred Items
+
+| Item | Severity | Reason | Recommended phase |
+|---|---|---|---|
+| Per-exchange fee tiers / VIP schedules | Low | No account context in paper mode | 18 |
+| Partial-fill / latency simulation | Low | Barrier fills at bar granularity are the shared backtest semantics; order-book depth would be a divergence risk | 18/19 |
+| Funding-cap events (venue-specific) | Low | Rate fetch is current-rate only; history already powers percentiles | 18 |
+| Fills UI panel per position | Low | Ledger is queryable; dedicated panel folds into the Phase 17 signal-detail scope | 17 |
+
+## Risks
+
+Funding captured at entry approximates the rate over the hold (venues
+re-settle every 8h at the then-current rate). Disclosed; bounded at
+personal scale and short paper holds. OKX futures funding comes from the
+per-instrument history endpoint (same source as the derivatives layer).
+
+## Final Status
+
+**COMPLETE**

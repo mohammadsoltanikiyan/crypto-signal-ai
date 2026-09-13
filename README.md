@@ -44,8 +44,17 @@ Telegram bot architecture to a full web experience on Vite + React + Convex.
 
 ### Paper trading & portfolio
 - **Paper account** per user: cash balance, open positions, equity curve
-- **Open / settle / close** paper positions sized by the portfolio engine — paper ≠
+- **Open / settle / close** paper positions sized by the risk engine — paper ≠
   execution: no orders, no keys, no withdrawals
+- **Execution realism (M15)**: size-aware slippage on entry and exit
+  (base + impact vs 24h ADV, capped, flat-base fallback disclosed when ADV is
+  unknown), real side-aware funding accrual at the venue rate captured at
+  entry (longs pay positive rates; manual closes accrue too), and an
+  append-only **fill ledger** (ENTRY/EXIT with raw vs slipped price, fees,
+  volume reference) behind the position
+- **Reproducibility stamps**: every position records strategy version, risk
+  engine version, paper engine version, and the ML model version when the
+  origin signal was ML-gated
 - **Terminal UI**: dedicated SPOT and FUTURES terminals, per-signal score sparklines,
   data-quality (DQ) and basis (BASIS) chips, and an ADAPTIVE tab for feedback weights
 
@@ -95,7 +104,7 @@ Client env (`VITE_CONVEX_URL`, `CONVEX_DEPLOYMENT`) is provisioned by the platfo
 src/
 ├── convex/
 │   ├── schema.ts         # watchlist, signals, adaptiveWeights, aiAnalyses, mlModels,
-│   │                     # paperAccounts, paperPositions, actionLog, systemEvents
+│   │                     # paperAccounts, paperPositions, paperFills, actionLog, systemEvents
 │   ├── exchanges.ts      # market-data fetchers, cache, FIFO rate limiter, scan driver
 │   ├── signals.ts        # watchlist CRUD, scan actions, feedback, AI notes (auth-scoped)
 │   ├── ml.ts             # model training / registry (self-scoped reads)
@@ -139,8 +148,9 @@ scripts/
 
 ## Engineering Guarantees
 
-- **301 unit tests** over the pure engine (indicators, features, labeling, backtest,
-  walk-forward, adaptive weights, portfolio, risk, regime, terminal, observability, ML)
+- **375 unit tests** over the pure engine (indicators, features, labeling, backtest,
+  walk-forward, adaptive weights, portfolio + execution realism, risk, regime,
+  terminal, observability, ML)
 - No look-ahead anywhere: features use only past bars; walk-forward folds are purged and
   embargoed; missing exchange data renders as `unavailable`, never `0`
 - Unvalidated results are labeled **EDGE NOT DEMONSTRATED** rather than dressed up

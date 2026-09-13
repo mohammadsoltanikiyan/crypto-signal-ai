@@ -28,7 +28,7 @@ import {
   type LabelSide,
 } from "./labeling";
 
-export const PAPER_VERSION = "paper-1.0.0";
+export const PAPER_VERSION = "paper-2.0.0";
 
 // --- Documented priors (spec §8: explicit, versioned, NOT empirically tuned) ---
 /** One-way taker fee as a fraction of notional (4 bps). */
@@ -39,12 +39,25 @@ export const PAPER_SLIPPAGE_PCT = 0.0005;
 export const PAPER_POSITION_FRACTION = 0.1;
 /** Futures notional multiplier on the committed fraction. */
 export const PAPER_DEFAULT_LEVERAGE = 3;
+/** Paper engine version — M15: size-aware slippage + side-aware funding. */
 /** Vertical barrier: max bars a paper position may be held. */
 export const PAPER_MAX_HOLDING_BARS = 24;
 /** Max concurrently open paper positions per account. */
 export const PAPER_MAX_OPEN_POSITIONS = 5;
 /** Cap on total committed margin as a fraction of equity (portfolio guard). */
 export const PAPER_MARGIN_USE_CAP = 0.8;
+
+// --- Master Phase 15: execution realism (declared priors, NOT empirically tuned) ---
+/**
+ * Linear-impact coefficient a in slippage = base + a·√(notional / ADV). A
+ * square-root market-impact law is the standard execution-model first
+ * approximation; the coefficient is a conservative declared prior.
+ */
+export const PAPER_SLIPPAGE_IMPACT_COEF = 0.0025;
+/** Hard cap on size-aware slippage (0.4% one-way) — bounds tail estimates. */
+export const PAPER_SLIPPAGE_MAX_PCT = 0.004;
+/** Minimum 24h ADV (quote) for the impact term; below this only the base applies. */
+export const PAPER_SLIPPAGE_MIN_ADV_QUOTE = 10_000;
 
 export type PaperExitOutcome = BarrierOutcome | "MANUAL" | "OPEN";
 
@@ -68,6 +81,68 @@ export interface PaperEntryInput {
    * equity fraction. Sizing never derives from leverage alone.
    */
   notionalOverride?: number;
+  /**
+   * Master Phase 15: 24h quote ADV of the instrument. When present and above
+   * the floor, entry slippage is size-aware (base + impact on the intended
+   * notional); when absent/0 the flat base applies with a disclosure.
+   */
+  advQuote24h?: number;
+}
+
+export interface SlippageEstimate {
+  /** Applied one-way slippage as a fraction. */
+  pct: number;
+  /** True when the raw impact estimate exceeded the cap and was clamped. */
+  capped: boolean;
+  /** True when ADV was unavailable/below the floor and only the base applied. */
+  usedFallback: boolean;
+}
+
+/**
+ * Master Phase 15: size-aware slippage — slippage grows with the order's
+ * footprint in the instrument's 24h ADV (square-root impact law) and is
+ * hard-capped. Missing ADV degrades honestly to the flat base (disclosed),
+ * never to a fake impact estimate.
+ */
+export function sizeAwareSlippagePct(input: {
+  notionalQuote: number;
+  advQuote24h?: number;
+  basePct?: number;
+  impactCoef?: number;
+  maxPct?: number;
+}): SlippageEstimate {
+  const base = input.basePct ?? PAPER_SLIPPAGE_PCT;
+  const max = input.maxPct ?? PAPER_SLIPPAGE_MAX_PCT;
+  const adv = input.advQuote24h;
+  const advOk = adv != null && Number.isFinite(adv) && adv >= PAPER_SLIPPAGE_MIN_ADV_QUOTE;
+  if (!advOk) return { pct: base, capped: false, usedFallback: true };
+  const ratio = Math.max(0, input.notionalQuote) / (adv as number);
+  const raw = base + (input.impactCoef ?? PAPER_SLIPPAGE_IMPACT_COEF) * Math.sqrt(ratio);
+  return { pct: Math.min(raw, max), capped: raw > max, usedFallback: false };
+}
+
+/**
+ * Master Phase 15: funding sign convention — the single source of truth for
+ * paper fills and settlements. A LONG pays when the rate is positive (longs
+ * pay shorts) and receives when negative; a SHORT is mirrored. The returned
+ * value is the net COST in quote currency: positive = paid, negative =
+ * received. `fundingPctPerInterval` is a fraction per funding interval (the
+ * venues we fetch report ≈8h intervals); `periods` = held time / interval.
+ */
+export function fundingPaidQuote(input: {
+  side: LabelSide;
+  notionalQuote: number;
+  fundingPctPerInterval: number;
+  periods: number;
+}): number {
+  const signed =
+    input.side === "LONG" ? input.fundingPctPerInterval : -input.fundingPctPerInterval;
+  return signed * input.notionalQuote * input.periods;
+}
+
+/** Fraction of one 8h funding interval accrued per bar of `barMs`. */
+export function fundingPerBarPctOf(fundingPctPer8h: number, barMs: number): number {
+  return (fundingPctPer8h * barMs) / (8 * 3_600_000);
 }
 
 export interface PaperEntryPlan {
@@ -85,6 +160,10 @@ export interface PaperEntryPlan {
   /** True when the risk-approved levels were unusable and priors were applied. */
   usedPriorLevels: boolean;
   priorNote: string | null;
+  /** Master Phase 15: applied one-way entry slippage (size-aware when ADV known). */
+  slippagePct: number;
+  /** Master Phase 15: execution disclosure (fallback/cap), null when standard. */
+  slippageNote: string | null;
 }
 
 /** Plan a paper entry: size, fill, barriers. Throws on nonsensical inputs. */
@@ -97,12 +176,21 @@ export function planPaperEntry(input: PaperEntryInput): PaperEntryPlan {
   const leverage = marketType === "FUTURES" ? Math.max(1, input.leverage ?? PAPER_DEFAULT_LEVERAGE) : 1;
   const slip = input.slippagePct ?? PAPER_SLIPPAGE_PCT;
 
-  const fill = entryFill(side, price, slip);
+  // M15: the intended notional is known before the fill (override or the
+  // fraction estimate — both fill-independent), so slippage is sized against
+  // it; the fill then sets the exact qty. Standard execution approximation,
+  // documented in the phase report.
   const override = input.notionalOverride;
   const notional =
     override !== undefined && Number.isFinite(override) && override > 0
       ? override
       : equity * fraction * leverage;
+  const slipEst = sizeAwareSlippagePct({
+    notionalQuote: notional,
+    advQuote24h: input.advQuote24h,
+    basePct: slip,
+  });
+  const fill = entryFill(side, price, slipEst.pct);
   const qty = notional / fill;
 
   // Risk-approved absolute levels win when they sit on the correct side of the
@@ -138,6 +226,12 @@ export function planPaperEntry(input: PaperEntryInput): PaperEntryPlan {
     sl,
     usedPriorLevels,
     priorNote,
+    slippagePct: slipEst.pct,
+    slippageNote: slipEst.usedFallback
+      ? "24h ADV unavailable/below floor — flat base slippage applied (no impact estimate)"
+      : slipEst.capped
+        ? "Size-aware slippage hit the 0.4% cap"
+        : null,
   };
 }
 
@@ -183,6 +277,8 @@ export interface PaperPositionSpec {
   slippagePct: number;
   /** Per-8h funding fraction; 0 = funding not modeled (disclosed in the UI). */
   fundingPctPer8h?: number;
+  /** Master Phase 15: 24h ADV for size-aware EXIT slippage (entry ADV if unknown). */
+  advQuote24h?: number;
   barMs: number;
 }
 
@@ -202,6 +298,10 @@ export interface PaperSettlement {
   fundingPaid: number | null;
   /** Realized quote PnL incl. fees and funding (null while open). */
   pnlQuote: number | null;
+  /** Master Phase 15: applied one-way exit slippage (null while open). */
+  exitSlippagePct: number | null;
+  /** Master Phase 15: pre-slippage exit price (barrier or close; null while open). */
+  rawExitPrice: number | null;
   /** Mark-to-market quote PnL at the last seen close (0 when closed). */
   unrealizedPnlQuote: number;
   /** Last evaluated bar close (for unrealized attribution). */
@@ -223,10 +323,9 @@ export function settlePaperPosition(
 ): PaperSettlement {
   if (!(pos.entryPrice > 0)) throw new Error("Invalid entry price");
   const pessimistic = true; // shared with the backtester default
-  const fundingPerBarPct = ((pos.fundingPctPer8h ?? 0) * pos.barMs) / (8 * 3_600_000);
+  const fundingPerBarPct = fundingPerBarPctOf(pos.fundingPctPer8h ?? 0, pos.barMs);
 
-  const startIdx = candles.findIndex((c) => c.time > pos.entryTime);
-  if (startIdx < 0) {
+  const startIdx = candles.findIndex((c) => c.time > pos.entryTime);  if (startIdx < 0) {
     // No bar after the entry anchor yet.
     const last = candles.length ? candles[candles.length - 1] : null;
     return {
@@ -242,6 +341,8 @@ export function settlePaperPosition(
       feesQuote: null,
       fundingPaid: null,
       pnlQuote: null,
+      exitSlippagePct: null,
+      rawExitPrice: null,
       unrealizedPnlQuote: last ? unrealized(pos, last.close) : 0,
       lastPrice: last?.close ?? null,
     };
@@ -292,6 +393,8 @@ export function settlePaperPosition(
       feesQuote: null,
       fundingPaid: null,
       pnlQuote: null,
+      exitSlippagePct: null,
+      rawExitPrice: null,
       unrealizedPnlQuote: unrealized(pos, last.close),
       lastPrice: last.close,
     };
@@ -300,11 +403,23 @@ export function settlePaperPosition(
   const exitBar = candles[exitIdx];
   // TP/SL/TIME all exit at a barrier or close price with adverse slippage —
   // identical to the backtester. MANUAL exits go through closePaperPosition.
-  const xf = exitFill(pos.side, rawExit, pos.slippagePct);
+  // M15: exit slippage is size-aware against the exiting notional.
+  const exitSlip = sizeAwareSlippagePct({
+    notionalQuote: pos.qty * rawExit,
+    advQuote24h: pos.advQuote24h,
+    basePct: pos.slippagePct,
+  });
+  const xf = exitFill(pos.side, rawExit, exitSlip.pct);
   const exitNotional = pos.qty * xf;
   const feesQuote = pos.feesPct * (pos.notional + exitNotional);
   const barsHeld = exitIdx - startIdx + 1;
-  const fundingPaid = fundingPerBarPct * pos.notional * barsHeld;
+  // M15: side-aware funding (LONG pays positive rates; SHORT mirrored).
+  const fundingPaid = fundingPaidQuote({
+    side: pos.side,
+    notionalQuote: pos.notional,
+    fundingPctPerInterval: fundingPerBarPct,
+    periods: barsHeld,
+  });
   const grossQuote =
     pos.side === "LONG" ? (xf - pos.entryPrice) * pos.qty : (pos.entryPrice - xf) * pos.qty;
   const grossReturnPct = pos.side === "LONG" ? xf / pos.entryPrice - 1 : 1 - xf / pos.entryPrice;
@@ -322,6 +437,8 @@ export function settlePaperPosition(
     feesQuote,
     fundingPaid,
     pnlQuote: grossQuote - feesQuote - fundingPaid,
+    exitSlippagePct: exitSlip.pct,
+    rawExitPrice: rawExit,
     unrealizedPnlQuote: 0,
     lastPrice: exitBar.close,
   };
