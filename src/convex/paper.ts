@@ -55,6 +55,15 @@ import {
   MAX_LEVERAGE_FUTURES,
   type PortfolioRiskAssessment,
 } from "../engine/risk";
+import {
+  assessConcentrationEntry,
+  concentrationReport,
+  fingerprintOf,
+  CORR_VERSION,
+  MAX_BASE_CONCENTRATION_PCT,
+  MAX_GROUP_CONCENTRATION_PCT,
+  MAX_EFFECTIVE_OPEN_RISK_PCT,
+} from "../engine/correlation";
 import { enforceRateLimit } from "./limits";
 import { withEventRecording, scopeKey } from "./observability";
 
@@ -101,6 +110,71 @@ export const listPaperPositions = query({
       .sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0))
       .slice(0, 50);
     return { open, closed };
+  },
+});
+
+/**
+ * Master Phase 16: portfolio-level snapshot of the open book — correlation-
+ * weighted aggregate risk, concentration shares, per-cluster exposure, and
+ * capital accounting. All math lives in the pure correlation engine; this is
+ * the auth-scoped read path for the PAPER tab.
+ */
+export const getPortfolioSummary = query({
+  args: { marketType: marketTypeArg },
+  handler: async (ctx, { marketType }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return null;
+    const accountRows = await ctx.db
+      .query("paperAccounts")
+      .withIndex("by_user_market", (q) => q.eq("userId", userId).eq("marketType", marketType))
+      .collect();
+    const account = accountRows[0];
+    if (!account) return null;
+    const rows = await ctx.db
+      .query("paperPositions")
+      .withIndex("by_account", (q) => q.eq("accountId", account._id))
+      .collect();
+    const open = rows.filter((r) => r.status === "OPEN");
+    const closed = rows.filter((r) => r.status === "CLOSED");
+    const book = open.map((p) => ({
+      symbol: p.symbol,
+      side: p.side,
+      riskAmount: Math.abs(p.entryPrice - p.stopLoss) * p.qty,
+    }));
+    const rep = concentrationReport(book, account.cashQuote);
+    const grossPct = account.cashQuote > 0 ? (rep.grossRiskQuote / account.cashQuote) * 100 : 0;
+    const effPct = account.cashQuote > 0 ? (rep.effectiveRiskQuote / account.cashQuote) * 100 : 0;
+    return {
+      // Capital accounting (margin = committed, cash = free realized equity).
+      equity: account.cashQuote,
+      marginUsed: open.reduce((a, r) => a + r.marginReq, 0),
+      marginAvailable: Math.max(0, account.cashQuote),
+      leverageInUse:
+        open.length > 0 && account.cashQuote > 0
+          ? open.reduce((a, r) => a + r.notional, 0) /
+            Math.max(1e-9, open.reduce((a, r) => a + r.marginReq, 0))
+          : 0,
+      // PnL aggregation.
+      openCount: open.length,
+      unrealizedPnlQuote: open.reduce((a, r) => a + (r.unrealizedPnlQuote ?? 0), 0),
+      realizedPnlQuote: closed.reduce((a, r) => a + (r.pnlQuote ?? 0), 0),
+      // Aggregate risk (correlation-aware).
+      grossOpenRiskQuote: rep.grossRiskQuote,
+      grossOpenRiskPct: grossPct,
+      effectiveOpenRiskQuote: rep.effectiveRiskQuote,
+      effectiveOpenRiskPct: effPct,
+      caps: {
+        maxBasePct: MAX_BASE_CONCENTRATION_PCT,
+        maxGroupPct: MAX_GROUP_CONCENTRATION_PCT,
+        maxEffectivePct: MAX_EFFECTIVE_OPEN_RISK_PCT,
+      },
+      // Concentration structure.
+      hhiBase: rep.hhiBase,
+      perBase: rep.perBase.slice(0, 8),
+      perTheme: rep.perTheme.slice(0, 8),
+      perQuote: rep.perQuote.slice(0, 8),
+      corrVersion: CORR_VERSION,
+    };
   },
 });
 
@@ -242,6 +316,10 @@ export const insertPaperPositionInternal = internalMutation({
     fundingPctPer8h: v.optional(v.number()),
     strategyVersion: v.optional(v.string()),
     mlModelVersion: v.optional(v.string()),
+    // Master Phase 16: cluster identity + guard audit.
+    baseAsset: v.optional(v.string()),
+    quoteAsset: v.optional(v.string()),
+    corrVersion: v.optional(v.string()),
   },
   handler: async (ctx, args) => ctx.db.insert("paperPositions", { ...args, status: "OPEN" }),
 });
@@ -558,6 +636,43 @@ async function openPaperPositionImpl(
     );
   }
 
+  // --- MASTER PHASE 16: correlated/concentrated exposure guard (spec §10) ---
+  // The candidate's stop-risk (from the same sizing math the entry will use)
+  // is checked against the live book BEFORE any reservation: duplicate same-
+  // side base, base/theme concentration, and correlation-aware effective open
+  // risk. Ten individually "good" signals can still be one large bet — this
+  // is the guard that catches it.
+  const priorStopM16 = args.side === "LONG" ? args.price * 0.98 : args.price * 1.02;
+  const candidatePlan = planPosition({
+    marketType: args.marketType,
+    side: args.side,
+    entry: args.price,
+    stop: args.stopLoss ?? priorStopM16,
+    equity: account.cashQuote,
+    riskPerTradePct: RISK_PER_TRADE_PCT,
+    leverage,
+    maxNotional: leverage * account.cashQuote * 0.95,
+    minNotional: 1,
+  });
+  const concentration = assessConcentrationEntry({
+    book: open.map((p) => ({
+      symbol: p.symbol,
+      side: p.side,
+      riskAmount: Math.abs(p.entryPrice - p.stopLoss) * p.qty,
+    })),
+    candidate: {
+      symbol: args.symbol,
+      side: args.side,
+      riskAmount: candidatePlan.ok ? candidatePlan.riskAmount : 0,
+    },
+    equity: account.cashQuote,
+  });
+  if (concentration.blocked.length > 0) {
+    throw new Error(
+      `Entry blocked by portfolio concentration guard: ${concentration.blocked.join(", ")}`,
+    );
+  }
+
   // --- MASTER PHASE 13: position sizing (13.4) ---
   // Size = equity × risk% ÷ stop distance, with spot/futures-specific caps.
   // The levels come from the risk-engine-approved plan when provided; else
@@ -643,6 +758,10 @@ async function openPaperPositionImpl(
     mlModelVersion: args.signalId
       ? ((await ctx.runQuery(internal.paper.getSignalMetaInternal, { id: args.signalId }))?.mlModelVersion ?? undefined)
       : undefined,
+    // Master Phase 16: cluster identity + guard audit.
+    baseAsset: fingerprintOf(args.symbol).base,
+    quoteAsset: fingerprintOf(args.symbol).quote,
+    corrVersion: CORR_VERSION,
   });
   // M15: ENTRY fill in the order ledger (raw price vs slipped fill recorded).
   await ctx.runMutation(internal.paper.insertPaperFillInternal, {

@@ -148,12 +148,15 @@ scripts/
 
 ## Engineering Guarantees
 
-- **375 unit tests** over the pure engine (indicators, features, labeling, backtest,
+- **412 unit tests** over the pure engine (indicators, features, labeling, backtest,
   walk-forward, adaptive weights, portfolio + execution realism, risk, regime,
-  terminal, observability, ML)
+  correlation/concentration, terminal, observability, ML)
 - No look-ahead anywhere: features use only past bars; walk-forward folds are purged and
   embargoed; missing exchange data renders as `unavailable`, never `0`
 - Unvalidated results are labeled **EDGE NOT DEMONSTRATED** rather than dressed up
+- Correlated exposure is bounded: entries are blocked on duplicate same-side assets,
+  base/sector concentration, and correlation-weighted effective open risk — ten
+  "good" signals can never silently become one large bet
 - Live trading stays disabled: Signal generation is not execution
 
 ## Disclaimer

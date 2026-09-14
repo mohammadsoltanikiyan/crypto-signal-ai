@@ -221,6 +221,10 @@ const schema = defineSchema(
       fundingPctPer8h: v.optional(v.number()), // real rate at entry; 0/absent = not modeled
       strategyVersion: v.optional(v.string()), // scoring engine version at entry
       mlModelVersion: v.optional(v.string()), // validated model that gated the origin signal, if any
+      // Master Phase 16: cluster identity + concentration-guard audit.
+      baseAsset: v.optional(v.string()), // parsed base asset (correlation clustering)
+      quoteAsset: v.optional(v.string()), // parsed quote asset
+      corrVersion: v.optional(v.string()), // correlation-prior version at entry
       // Live mark from the latest settle pass (open positions only).
       markPrice: v.optional(v.number()),
       unrealizedPnlQuote: v.optional(v.number()),

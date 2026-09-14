@@ -797,6 +797,7 @@ function PaperPanel() {
   const account = useQuery(api.paper.getPaperAccount, { marketType });
   const stats = useQuery(api.paper.getPaperStats, { marketType });
   const positions = useQuery(api.paper.listPaperPositions, { marketType });
+  const portfolio = useQuery(api.paper.getPortfolioSummary, { marketType });
   const resetAcct = useAction(api.paper.resetPaperAccount);
   const settle = useAction(api.paper.settlePaperPositions);
   const closePos = useAction(api.paper.closePaperPosition);
@@ -939,6 +940,71 @@ function PaperPanel() {
               Settle / mark to market
             </Button>
           </div>
+
+          {portfolio && (
+            <Card className="border-border/70 bg-card/60">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center justify-between font-mono text-xs tracking-wider text-muted-foreground">
+                  <span>PORTFOLIO RISK — CORRELATION-WEIGHTED</span>
+                  <span className="text-[10px] normal-case opacity-60">{portfolio.corrVersion}</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid grid-cols-2 gap-3 font-mono text-xs sm:grid-cols-3 lg:grid-cols-6">
+                  {[
+                    { label: "OPEN RISK (GROSS)", value: `${portfolio.grossOpenRiskPct.toFixed(1)}% equity`, warn: portfolio.grossOpenRiskPct > portfolio.caps.maxEffectivePct },
+                    {
+                      label: "OPEN RISK (EFFECTIVE)",
+                      value: `${portfolio.effectiveOpenRiskPct.toFixed(1)}% equity`,
+                      warn: portfolio.effectiveOpenRiskPct > portfolio.caps.maxEffectivePct,
+                    },
+                    { label: "MARGIN FREE", value: fmtQuote(portfolio.marginAvailable) },
+                    { label: "AVG LEVERAGE", value: portfolio.leverageInUse > 0 ? `${portfolio.leverageInUse.toFixed(1)}×` : "—" },
+                    { label: "CONCENTRATION (HHI)", value: portfolio.hhiBase > 0 ? portfolio.hhiBase.toFixed(2) : "—" },
+                    { label: "DIVERSIFICATION", value: portfolio.grossOpenRiskQuote > 0 ? `${((1 - portfolio.effectiveOpenRiskQuote / portfolio.grossOpenRiskQuote) * 100).toFixed(0)}% discount` : "—" },
+                  ].map((m) => (
+                    <div key={m.label}>
+                      <p className="text-[10px] tracking-wider text-muted-foreground">{m.label}</p>
+                      <p className={m.warn ? "text-gate-block" : ""}>{m.value}</p>
+                    </div>
+                  ))}
+                </div>
+                {(portfolio.perTheme.length > 0 || portfolio.perBase.length > 0) && (
+                  <div className="grid gap-3 text-[10px] font-mono text-muted-foreground sm:grid-cols-2">
+                    <div>
+                      <p className="tracking-wider">SECTOR / THEME EXPOSURE (risk share of equity)</p>
+                      <div className="mt-1 space-y-1">
+                        {portfolio.perTheme.map((t) => (
+                          <div key={t.key} className="flex items-center justify-between gap-2">
+                            <span>{t.key}</span>
+                            <span className={t.sharePct > portfolio.caps.maxGroupPct ? "text-gate-block" : t.sharePct >= 0.8 * portfolio.caps.maxGroupPct ? "text-gate-warn" : ""}>
+                              {t.sharePct.toFixed(1)}%
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <p className="tracking-wider">TOP ASSET EXPOSURE (risk share of equity)</p>
+                      <div className="mt-1 space-y-1">
+                        {portfolio.perBase.slice(0, 5).map((b) => (
+                          <div key={b.key} className="flex items-center justify-between gap-2">
+                            <span>{b.key}</span>
+                            <span className={b.sharePct > portfolio.caps.maxBasePct ? "text-gate-block" : b.sharePct >= 0.8 * portfolio.caps.maxBasePct ? "text-gate-warn" : ""}>
+                              {b.sharePct.toFixed(1)}%
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <p className="font-mono text-[10px] text-muted-foreground">
+                  Correlations are declared priors ({portfolio.corrVersion}), not estimates: same asset 0.95 · same sector 0.75 · shared quote leg 0.55 · market factor 0.35 · disjoint universes 0.15. Entries are blocked above the caps — ten "good" signals can still be one large bet.
+                </p>
+              </CardContent>
+            </Card>
+          )}
 
           {(positions?.open.length ?? 0) > 0 && (
             <Card className="border-border/70 bg-card/60">

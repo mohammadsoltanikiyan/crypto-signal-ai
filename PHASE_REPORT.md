@@ -2088,3 +2088,141 @@ per-instrument history endpoint (same source as the derivatives layer).
 ## Final Status
 
 **COMPLETE**
+---
+
+# MASTER PHASE 16 — 🏦 Portfolio & Multi-Position
+
+*Reported in the mandated format · Producer: Mohammad Mahdi Soltani Kiyan*
+
+## Phase
+
+**Master Phase 16 — Portfolio & Multi-Position** (locked Master Roadmap Phase 0→19). The
+correlated-exposure guard deferred from Master Phase 13 lands here, as scheduled.
+
+## Objective
+
+Portfolio-level intelligence over multiple concurrent paper positions: total exposure,
+available capital, margin, leverage, realized/unrealized PnL, portfolio drawdown,
+correlation, concentration, sector/theme exposure, and aggregate open risk — so that
+independent signals can never unknowingly create excessive correlated exposure. A
+portfolio with ten "good" signals must still be recognized as one large risk when all
+ten are highly correlated.
+
+## Implemented
+
+**1. Correlation & concentration engine — new pure module `src/engine/correlation.ts`**
+
+- **Declared-prior correlation model (honesty contract, Rule 14):** cross-asset
+  correlations are *declared priors, not estimated statistics*. Estimating a correlation
+  matrix from short public candle windows is statistically fragile and regime-dependent;
+  a small static prior set with honest bounds is the defensible choice for risk guarding.
+  Strictly decreasing, fully explainable ladder: identical bet **1.0** · same base asset
+  **0.95** (BTC/USDT vs BTC/USDC) · same sector/theme **0.75** (SOL vs AVAX — static
+  declared groups MAJORS/L1/L2/DEFI/MEME/AI, unmatched bases disclose `OTHER` and fall to
+  default) · shared quote leg **0.55** (any kind — shared quote beta + market factor) ·
+  market factor only **0.35** (different quotes/stables, malformed symbols) · disjoint
+  settlement universes **0.15** (stable vs risk-asset quote).
+- **Correlation-aware aggregate risk** (`effectiveOpenRisk`): standard variance-style
+  combination of stop-risks, `r_eff = √(Σr² + 2Σ s·c·r·r)` with side signs. Executable
+  properties (all unit-tested): empty book → 0; single position → exact; perfectly
+  correlated duplicates → gross (one big bet); same instrument opposite side → exactly 0
+  (true hedge); a near-hedge (long BTC/USDT + short BTC/USDC, c=0.95) keeps
+  `√(2−2c)·r` basis risk as its residual — the honest semantics; always 0 ≤ r_eff ≤ Σr
+  (c ≤ 1 guarantees the upper bound).
+- **Concentration report** (`concentrationReport`): per-base, per-theme, per-quote
+  open-risk shares of equity, plus a Herfindahl–Hirschman index over base shares.
+- **Correlated-entry guard** (`assessConcentrationEntry`, the M13 deferred debt):
+  blocks `SAME_BASE_SAME_SIDE` (two entries, one bet — opposite-side hedges stay
+  allowed), `BASE_CONCENTRATION` (one base > 12% of equity), `GROUP_CONCENTRATION`
+  (one theme > 18%), and `EFFECTIVE_OPEN_RISK` (correlation-weighted aggregate > 10%).
+  Near-limit advisories fire at ≥ 80% of a cap without blocking. Missing equity or
+  malformed symbols degrade safely (no divide-by-zero, conservative default prior).
+
+**2. Paper-open integration (`src/convex/paper.ts`)**
+
+- The M13/M15 guard chain now runs the concentration check BEFORE any margin
+  reservation: the candidate's stop-risk comes from the same `planPosition` sizing math
+  the entry will use, and the book is built from live open positions
+  (`|entry − stop| × qty`, the identical risk convention used everywhere else).
+- Guard codes are surfaced verbatim in the rejection message; a blocked entry never
+  reserves cash or writes a row.
+- Positions persist cluster identity + audit stamps: `baseAsset`, `quoteAsset`,
+  `corrVersion` (schema + internal mutation validator extended, all optional →
+  validation-safe for existing rows).
+
+**3. Portfolio summary surface — new query `getPortfolioSummary`**
+
+- Auth-scoped snapshot of the open book: capital accounting (equity, margin used/free,
+  average leverage in use), PnL aggregation (open count, unrealized, realized), aggregate
+  risk (gross + effective open risk in quote and % of equity, with the caps echoed),
+  concentration structure (HHI, top base/theme/quote shares), and the correlation version.
+- All math lives in the pure engine; the query is a read path only.
+
+**4. PAPER tab — portfolio risk card (`src/pages/Dashboard.tsx`)**
+
+- New "PORTFOLIO RISK — CORRELATION-WEIGHTED" card: gross vs effective open risk
+  (red over cap), margin free, average leverage, concentration HHI, diversification
+  discount %, and per-theme/per-asset exposure bars colored at cap and warn thresholds.
+- The card states the prior ladder and the blocking rule in plain language — no
+  unexplained percentages.
+
+## Files Changed
+
+| File | Change |
+|---|---|
+| `src/engine/correlation.ts` | NEW — correlation priors, fingerprints, variance-style aggregation, concentration report, entry guard |
+| `src/engine/correlation.test.ts` | NEW — 37 hand-computed tests |
+| `src/convex/paper.ts` | concentration guard in open path; getPortfolioSummary query; insert validator + stamps |
+| `src/convex/schema.ts` | `baseAsset`/`quoteAsset`/`corrVersion` on paperPositions |
+| `src/pages/Dashboard.tsx` | portfolio risk card + `getPortfolioSummary` subscription |
+| `README.md` | guarantees + test count |
+
+## Tests
+
+| Check | Command | Result |
+|---|---|---|
+| Full suite | `bun test` | ✅ **412/412 pass** (2,871 expects) — 37 new M16 tests |
+| Typecheck | `bun tsc -b --noEmit` | ✅ 0 errors |
+| Lint | `bun eslint .` | ✅ 0 errors (10 pre-existing warnings) |
+| Convex push | `bunx convex dev --once` | ✅ functions ready, schema validation ON |
+
+## Quantitative Validation
+
+- Aggregation identity spot-checks (hand-computed, exact): duplicates 100+100 → 200;
+  perfect hedge → 0; near-hedge → √1000 ≈ 31.62; BTC+ETH same-side → √35 000 ≈ 187.08;
+  mixed-sign BTC/ETH/SOL book → √14 250 ≈ 119.37.
+- The spec §10 core property is executable: a book of BTC 80 + ETH 60 (14% standalone
+  risk — passes every M13 per-position check) blocks a SOL candidate at
+  √27 400 ≈ 165.5 ≈ 16.6% effective risk, while per-base (19%) and per-theme (24%)
+  shares remain under their caps — only the correlated aggregate catches it.
+
+## Regression Status
+
+- All 375 pre-existing tests pass untouched; no prior expectation changed in this phase.
+- Paper open semantics preserved for books under the caps; new guards only add rejections
+  (higher bound, never looser). No strategy/score/label/backtest path touched.
+
+## Deferred Items
+
+| Item | Severity | Target |
+|---|---|---|
+| Correlation priors estimated from realized candle returns once history depth allows | Low | Phase 18/19 (with honest sample-size disclosure) |
+| Cross-market-type book view (spot+futures unified exposure) | Low | Phase 17/19 |
+| User-editable concentration limits (currently declared constants) | Low | Phase 18 |
+| Portfolio-level funding/OI exposure aggregation | Low | Phase 18/19 |
+
+## Risks
+
+- Static priors can mis-rank genuinely uncorrelated pairs (conservative direction: guard
+  may block more than strictly necessary — the acceptable failure mode for risk).
+- Effective-risk math assumes stop-risk proxies position σ; gap-through-stop scenarios
+  exceed the modeled loss (already documented platform-wide).
+
+## Final Status
+
+**COMPLETE** — 412/412 tests, 0 tsc/lint errors, Convex pushed with validation ON.
+Report appended to `PHASE_REPORT.md`.
+
+Next per the locked roadmap: **Master Phase 17 — 🖥️ Frontend & Trading Terminal**
+(terminal-grade UI: signal ranking, signal detail with WHY/WHY-NOT reasoning, charts,
+data-quality and calibration surfaces).
