@@ -160,6 +160,8 @@ scripts/
 - Correlated exposure is bounded: entries are blocked on duplicate same-side assets,
   base/sector concentration, and correlation-weighted effective open risk — ten
   "good" signals can never silently become one large bet
+- Phase 0→19 roadmap complete: **v1.0 Release Candidate** — audited and hardened,
+  explicitly honest that walk-forward edge is NOT demonstrated on reachable data
 - Live trading stays disabled: Signal generation is not execution
 
 ## Disclaimer

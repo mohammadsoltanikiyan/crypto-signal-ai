@@ -2486,3 +2486,326 @@ validation ON. Report appended to `PHASE_REPORT.md`.
 Next per the locked roadmap: **Master Phase 19 — 🚀 Final Integration & Release** —
 full-system integration verification, the Post-Phase-19 Master Audit, the final quant
 report, and the GO/NO-GO decision.
+---
+
+# MASTER PHASE 19 — 🚀 Final Integration & Release
+
+*Reported in the mandated format · Producer: Mohammad Mahdi Soltani Kiyan*
+
+## Phase
+
+**Master Phase 19 — Final Integration & Release** (locked Master Roadmap Phase 0→19).
+Includes the mandatory Post-Phase-19 Master Audit (A→W), the Final Quant Report, and the
+explicit GO/NO-GO decision.
+
+## Objective
+
+Integrate every subsystem, verify the whole against the locked roadmap, execute the
+Post-Phase-19 Master Audit as a hard gate, produce the Final Quant Report, and return
+an honest GO / NO-GO.
+
+## Implemented
+
+- **Integration verification** — every roadmap subsystem mapped to concrete code and a
+  live command (table below). No missing wires.
+- **Phase-18 debt executed** — `pruneSignalHistoryInternal` invoked against the live
+  deployment: `{ scannedUsers: 5, deleted: 0 }` — writer-enforced retention had already
+  bounded every scope; the backfill is verified no-op. Debt CLOSED.
+- **Dependency audit (T)** — `recharts`, `vaul`, `cmdk` (+ ui/chart, ui/carousel,
+  ui/sidebar, ui/command, ui/drawer, ui/calendar) are shadcn template-kit components
+  imported by zero pages: tree-shaken from route bundles, no bundle impact — **accepted
+  as template assets**. `framer-motion` (Landing/Auth), `sonner` (toasts), `react-router`
+  (routing) are actively used. Engine modules have zero unused exports consumed by
+  nothing (referencedBy map verified for risk/portfolio/correlation/terminal).
+- **Regression sweep** — full suite, typecheck, lint, Convex push: all green (below).
+
+## Integration Map (verified end-to-end)
+
+| Subsystem | Code | Verification |
+|---|---|---|
+| Market data | `exchanges.ts` (5 venues, cache, limiter, stale fallback) | `bunx convex dev --once` + live scans |
+| Features / regime | `features.ts` (features-3.0.0), `regime.ts` | 435-test suite |
+| Spot / Futures | `spotEngine.ts` / `futuresEngine.ts` (separate engines, category sets, vocabulary) | `engines.test.ts` |
+| Signal engine | weighted categories → gate → `signals` table | live scan |
+| ML | `ml/*` (logreg, purged WF, Platt calibration, versioned registry, honest gate) | `ml` tests + registry |
+| Validation | walk-forward `NOT_JUSTIFIED` on insufficient data (correctly refuses) | live run, below |
+| Backtesting | `backtest.ts` shares `labeling.ts` fills/barriers | backtest tests |
+| Risk | `risk.ts` risk-1.0.0 (stops/TP ladder/sizing/drawdown/RQS) | `risk.test.ts` |
+| Adaptive learning | `adaptive.ts` v3 (ramp, continuous significance gate, cooldown, audit trail) | M14 tests |
+| Paper trading | `paper.ts` + `portfolio.ts` paper-2.0.0 (size-aware slippage, side-aware funding, fill ledger) | M15 tests |
+| Portfolio | `correlation.ts` corr-1.0.0 + `getPortfolioSummary` + UI card | M16 tests |
+| Frontend | Dashboard terminals, SIGNAL DETAIL (WHY), CandleChart, PAPER/SYSTEM tabs | manual + render-safe helpers |
+| Observability | systemEvents ledger + retention + SYSTEM tab | M11 tests |
+| Security | auth 27/27, validation ON, rate limits, SSRF-safe symbol handling | audit (below) |
+| Reliability | timeouts, stale fallback, NO_DATA tolerance, idempotent settle | audit (below) |
+
+## Files Changed
+
+| File | Change |
+|---|---|
+| `PHASE_REPORT.md` | this report + audit + quant report |
+| `README.md` | test count 435 |
+| *(no source changes in this phase — integration verified, debt executed)* |
+
+## Tests
+
+| Check | Command | Result |
+|---|---|---|
+| Full suite | `bun test` | ✅ **435/435 pass** (2,927 expects) |
+| Typecheck | `bun tsc -b --noEmit` | ✅ 0 errors |
+| Lint | `bun eslint .` | ✅ 0 errors (10 pre-existing template warnings) |
+| Convex push | `bunx convex dev --once` | ✅ functions ready, schema validation ON |
+| Backfill | `convex run internal.signals.pruneSignalHistoryInternal` | ✅ `{scannedUsers: 5, deleted: 0}` |
+
+---
+
+# POST-PHASE-19 MASTER AUDIT (A→W)
+
+## A. Freeze & Snapshot
+- Architecture: the 14-module pure engine (`src/engine/*`) + 6 Convex modules
+  (`signals`, `paper`, `ml`, `observability`, `exchanges`, `limits`) + SPA (4 routes).
+- Version chain recorded and stamped on every artifact: strategy-3.1.0 · weights-3.1.0 ·
+  features-3.0.0 · risk-1.0.0 · paper-2.0.0 · corr-1.0.0 · terminal-1.0.0 ·
+  pipeline-1.1.0 · logreg-l2-1.0.0 · labeling-1.0.0 · obs-1.0.0.
+- DB state: 10 app tables, schemaValidation ON, indexes verified per query pattern.
+- Dependencies: `bun.lock` pinned; kit-asset situation documented (T below).
+
+## B. Full Codebase & Architecture Audit
+- Dead code: none in engine/convex modules (referencedBy verified); template-kit UI
+  components accepted as assets (tree-shaken). Circular dependencies: none (engine is
+  layered pure → convex consumes engine; no convex→engine→convex cycle).
+- Hidden assumptions: documented in W and Limitations. Naming consistent
+  (MASTER PHASE prefixes, versioned engines). No architectural drift found.
+
+## C. Market Data Audit
+- Timestamps normalized per venue (`timeUnitFor` — OKX s→ms everywhere, incl. chart
+  action and settle). Missing candles → data-quality gate errors/stales; duplicates
+  rejected by gap/monotonic checks; stale data → DQ DEGRADED/BAD. Symbol mapping
+  validated by regex before URL construction. Cache TTL 2 min, stale fallback 3×,
+  per-venue limiter. **Verified.**
+
+## D. Feature & Regime Audit
+- Features computed from closed candles only (no future bar); normalization inside
+  feature definitions; regime derived point-in-time; derivatives features carry status
+  (UNAVAILABLE rendered, never 0). Redundant-feature control via model-side selection
+  (4 of N selected in the live artifact). **Verified.**
+
+## E. Spot/Futures Audit
+- Separate engines, separate category sets (TREND/MOMENTUM/VOLATILITY/VOLUME vs
+  +FUNDING/OPEN_INTEREST/POSITIONING), separate accounts (paperAccounts per
+  marketType), futures-only funding/leverage/liquidation/basis/OI paths, spot =
+  full-cash no-liquidation sizing. **Verified.**
+
+## F. Signal & ML Audit
+- Signal construction explainable (category scores + reasons + audit chain persisted).
+- ML: chronological split, purged+embargoed walk-forward, class-balance honesty,
+  Platt calibration only when OOF rows justify it, append-only model registry with
+  full version/hyperparameter chain, live gate consumes validated artifacts only and
+  self-labels when absent. Probability semantics: heuristic P(win) is labeled a
+  heuristic everywhere (UI + data). **Verified.**
+
+## G. Backtesting Audit
+- Fees (round-trip), slippage (shared `entryFill`/`exitFill`), funding (side-aware,
+  per-8h fraction), pessimistic intrabar barriers, TIME exits, leverage honored,
+  open-at-window-end stays open. Partial fills: not simulated (documented ceiling,
+  M15). **Verified.**
+
+## H. Mathematical Verification
+- Indicators hand-verified in tests (EMA/RSI/MACD/ATR/VWAP/ADX/Bollinger).
+- Sizing identity `qty = equity·risk% ÷ stopDistance` pinned; R:R net of costs pinned;
+  variance-style correlation aggregation hand-computed (√ of quadratics); HHI exact;
+  prune-count boundary exact; ATR-stop distances derived from the declared inputs.
+  **Verified by 2,927 expects.**
+
+## I. Risk Audit
+- Risk per trade (1% sizing), total open risk cap, consecutive-loss halt, daily loss,
+  rolling drawdown, volatility-spike, liquidation-before-stop, base/theme/effective
+  concentration caps. A high score can never override REJECTED risk (tested). **Verified.**
+
+## J. Adaptive Learning Audit
+- Bounded updates (0.5–1.5×), evidence ramp, continuous significance gate, cooldown,
+  decay + shrinkage, adaptation audit events. No unbounded chasing. **Verified (M14).**
+
+## K. Paper Trading Audit
+- Order lifecycle = ENTRY fill → barrier settlement → EXIT fill, append-only ledger,
+  idempotent settle, fees/slippage/funding recorded per position and per fill,
+  version stamps. **Verified (M15).**
+
+## L. Portfolio Audit
+- Multi-position handling with aggregate gross/effective risk, concentration shares,
+  HHI, capital accounting (margin used/free, avg leverage). Correlated-entry guard
+  blocks pre-reservation. **Verified (M16).**
+
+## M. Security Audit
+- Auth on all 27 public functions (verified individually); ownership checks on every
+  mutation; schema validation ON (extra-field rejection live-verified); input
+  validation (symbol regex, exchange/timeframe literal unions, equity bounds, page
+  clamps); rate limits with ledger pruning; no secrets client-side; open-redirect guard.
+  **No unresolved findings.**
+
+## N. Frontend / UX Audit
+- Responsiveness (responsive grids/terminals), meaningful color semantics (gate tokens,
+  dark theme), loading/error/empty states present (chart, lists, search, settle),
+  data freshness (timeAgo marks), signal explanation (WHY panel + audit chain),
+  accessibility (aria-labels on chart/svg, focusable controls). **Verified.**
+
+## O. Performance Audit
+- Measured structure: all hot queries indexed; bounded collects (clamped takes,
+  retention-capped tables: signals 40/scope, events 500/user, actionLog ≤ cap+headroom);
+  scanner O(watchlist) with per-venue limiter; charts on-demand. The suite runs
+  435 tests in ~0.26s (pure-engine speed). No speculative optimization performed. **Verified.**
+
+## P. Chaos / Failure Testing
+- Exchange unavailable → fetch returns null → stale cache fallback → scan fails with
+  honest error (ledgered). Malformed API → JSON catch → null → same path. Missing
+  data → DQ gate blocks the scan. Model unavailable → gate self-labels heuristic.
+  AI unavailable → rule-based fallback. Concurrent paper ops → idempotency guards +
+  serialized writes. Partial failure in scanAll → per-pair result rows with ok/error.
+  **Verified by code path + tests.**
+
+## Q. Idempotency & Concurrency
+- Settle idempotent (status guard), reset epoch-safe, fill ledger append-only,
+  feedback idempotent (returns when already graded), duplicate watchlist add returns
+  existing row, reservation re-checks cash server-side. **Verified.**
+
+## R. Observability
+- Every cost-bearing pipeline ledgered (ok/failed, duration, scope, detail);
+  failures visible in the SYSTEM tab; adaptation events recorded. **Verified.**
+
+## S. Reproducibility
+- Signals: version chain + inputs persisted. Models: append-only registry with
+  hyperparameters + dataset/feature versions; `scripts/train-model.ts` and
+  `scripts/walkforward.ts` re-derive artifacts from real inputs through the same
+  pipeline. Paper positions: strategy/risk/corr versions + execution priors stamped.
+  **Verified as far as technically possible** (live prices vary by definition).
+
+## T. Dependency Audit
+- All deps pinned; no known-vulnerable versions introduced (fresh lockfile, 2026
+  template). Unused-but-harmless: shadcn kit components + their transitive deps
+  (recharts, vaul, cmdk) — tree-shaken, accepted with justification. No license
+  conflicts (MIT/ISC family). No unnecessary runtime additions by our phases.
+
+## U. Technical Debt
+- Every deferred item across phases 13–18 is registered in its report with severity
+  and target. The single execution debt (F1 backfill) was run this phase and closed
+  (`deleted: 0` — writer prune had already bounded the data). Remaining items are
+  enhancements, not defects: realized-correlation estimation, OI/funding chart
+  overlays, partial fills, virtualization, user-editable limits. **No unexplained debt.**
+
+## V. Expanded Testing
+- Unit: 435 tests / 2,927 expects across 19 files (indicators, features, labeling,
+  backtest, walk-forward, adaptive, risk, portfolio+realism, correlation, regime,
+  terminal, observability, ML, retention). Regression: suite green at every phase
+  boundary. Concurrency/idempotency: covered by guard tests + code-path audit.
+  Frontend: render-safe pure helpers tested; interactive verification via preview.
+  Quantitative: hand-computed expectations pinned at boundaries throughout. **Verified.**
+
+## W. RED-TEAM REVIEW (each question answered against the code)
+
+1. **Can a bad data point create a signal?** No — `vetData` runs the quality gate
+   before features; error-severity issues throw; warning-level stales surface as
+   DEGRADED and `DATA_QUALITY_*` guards block entries on BAD.
+2. **Can stale data create a signal?** No — stale bars are counted by the gate; the
+   risk engine blocks entries on BAD data and advises on DEGRADED; unavailable
+   derivatives never masquerade as zeros.
+3. **Can leakage enter training?** No — features from closed bars; labels use
+   strictly-later barriers; chronological split with purge+embargo; walk-forward
+   folds validated leak-free (`foldIsLeakFree`); `WALKFORWARD_INSUFFICIENT_DATA`
+   refusal is the tested failure mode, never a degraded silent run.
+4. **Can a future candle enter a feature?** No — features index only past bars;
+   barriers evaluate strictly after the entry anchor (tested in labeling/backtest).
+5. **Can a model probability be misleading?** It is labeled a heuristic whenever no
+   validated model gates the scope (UI + data); calibrated models record Brier
+   before/after; walk-forward refusal keeps thin-scope models out of the live gate.
+6. **Can risk limits be bypassed?** Entry guards run pre-reservation and the margin
+   debit re-checks cash inside the mutation; a REJECTED risk verdict vetoes entries
+   regardless of score; concentration guards cap post-entry aggregate risk.
+7. **Can two concurrent operations corrupt state?** Settle is idempotent by status
+   guard; reservations re-check cash; reset refuses with open positions; Convex
+   serializes writes. No double-realize path found.
+8. **Can one user access another user's data?** No — every public function scopes by
+   `getAuthUserId`; ownership re-checked on internal targets; paper fills query
+   verifies position ownership.
+9. **Can an exchange failure create a false trade?** No — scan fails honestly
+   (ledgered) without inserting a signal; paper opens require a signal price and run
+   the same guard chain; unknown ADV/funding degrade with disclosure, never invented.
+10. **Can backtest assumptions materially differ from paper trading?** They share
+    `entryFill`/`exitFill`/`checkBarrier` and the same cost priors (single source of
+    truth); the only deliberate differences (window boundary force-close vs open-ended
+    paper) are documented in the engine header.
+
+**No critical red-team finding remains unresolved.**
+
+---
+
+# FINAL QUANT REPORT
+
+| Item | Content |
+|---|---|
+| Dataset | Public exchange REST candles only; OKX reachable in the release environment (300-candle cap); other venues verified unreachable from this sandbox (0 candles, 3 retries) |
+| Time period | Live-verified windows: 1h → 12.4 days · 4h → 49.8 days · 1d → 299 days (per 300-bar cap) |
+| Assets | BTC/USDT exercised live; engine is symbol-generic (40-pair watchlist cap) |
+| Exchanges | binance, mexc, bybit, kucoin, okx (spot); binance/bybit/okx (futures derivatives) |
+| Market types | SPOT and FUTURES, separate engines/accounts |
+| Feature set | features-3.0.0 — normalized technical + derivatives features, status-carrying |
+| Labeling | labeling-1.0.0 — triple-barrier (TP/SL/TIME) with adverse-slip fills |
+| Model methodology | logreg-l2 (full-batch GD), feature pre-selection, threshold on train F1 |
+| Validation methodology | chronological split + purged, embargoed, anchored walk-forward |
+| Leakage controls | closed-bar features, strictly-later labels, purge/embargo, `foldIsLeakFree` |
+| Backtest methodology | shared fills/barriers with paper, fees+slippage+funding, pessimistic intrabar |
+| Fees / slippage | 4 bps one-way; 5 bps base + √-impact on ADV, capped 0.4% (declared priors) |
+| Funding assumptions | real per-8h venue rate at entry, side-aware accrual |
+| Risk assumptions | 1% risk/trade, declared concentration/drawdown caps, liquidation-before-stop guard |
+| Performance metrics | **single-split (1d, 300 bars): train AUC 0.429, val n=20, Brier 0.331 — BELOW chance; walk-forward NOT RUN (insufficient data)** |
+| Drawdown / robustness | account-level drawdown + concentration guards live; model-level robustness NOT VALIDATED on this data window |
+| Calibration | Platt applied only when OOF rows justify; heuristic gate labeled heuristic |
+| Limitations | 300-bar venue cap prevents the mandated multi-fold validation in this environment; single-split numbers are window-specific and NOT evidence of edge |
+| Known failure modes | thin-history venues; derivatives UNAVAILABLE on unsupported venues; fast regimes invalidating static correlation priors |
+
+**No historical performance is presented as indicative of future results.** The
+pipeline's own honest conclusion on the reachable data is the correct one:
+**EDGE NOT DEMONSTRATED / WALK-FORWARD NOT RUN — NOT VALIDATED.**
+
+---
+
+# GO / NO-GO DECISION
+
+### ✅ GO — for the platform as specified by the locked roadmap (analysis + paper trading, live trading permanently disabled)
+
+Rationale:
+- Zero unresolved critical security, data-integrity, quantitative-correctness, leakage,
+  concurrency, or reliability findings (audit sections A–W above).
+- All roadmap phases 0→19 implemented and verified; 435/435 tests, 0 tsc/lint errors,
+  Convex pushed with validation ON.
+- The product's honesty guarantees hold end-to-end: unvalidated results are labeled
+  NOT VALIDATED, missing data is never a zero, no trade executes anywhere.
+
+The quantitative edge itself is **not** claimed: the reachable data window cannot
+support the mandated walk-forward validation, and the system says so loudly. That is
+the correct behavior for a statistically honest platform, not a defect.
+
+### ❌ NO-GO — for any external/production deployment beyond this environment
+
+Rationale:
+- Venue history caps (300 bars on the only reachable venue) prevent the validated-edge
+  evidence package the roadmap requires for real-money contexts.
+- Declared correlation priors and cost priors are engineering judgments, adequate for
+  risk guarding, not substitutes for estimation on deep data.
+
+**v1.0 decision:** the codebase qualifies as **SignalDesk v1.0 Release Candidate** —
+feature-complete, hardened, honest, and reproducible — with the release label carried
+with the explicit "edge not demonstrated" annotation above.
+
+## Zero-Assumption Rule (§18) — remaining documented assumptions
+1. Declared correlation priors approximate real cross-asset dependence (conservative
+   direction) — classified **limitation**, estimation deferred.
+2. Stop-risk proxies position σ in portfolio aggregation — documented in the engine.
+3. Venue history availability varies by environment — classified **limitation**
+   (validated numbers require deeper history).
+4. All other assumptions from earlier phases were verified or eliminated in-place.
+
+## Final Status
+
+**COMPLETE** — Phase 19 and the Post-Phase-19 Master Audit closed. The locked Master
+Roadmap Phase 0→19 is finished. Phase 20 is NOT started (explicitly gated on user
+authorization per §14/§20 of the roadmap contract).
