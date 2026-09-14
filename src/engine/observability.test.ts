@@ -5,11 +5,13 @@ import { describe, expect, test } from "bun:test";
 import {
   nearestRankPercentile,
   pruneCount,
+  signalPruneCount,
   summarizeEvents,
   truncateDetail,
   OBS_VERSION,
   OBS_WINDOW_MS,
   RETENTION_MAX_EVENTS,
+  SIGNALS_PER_SCOPE_CAP,
   type EventRec,
 } from "./observability";
 
@@ -116,5 +118,20 @@ describe("retention + truncation", () => {
 
   test("version constant is recorded", () => {
     expect(OBS_VERSION).toBe("obs-1.0.0");
+  });
+});
+
+describe("Master Phase 18 · bounded signal history", () => {
+  test("signalPruneCount mirrors the retention contract at the signal cap", () => {
+    expect(signalPruneCount(0)).toBe(0);
+    expect(signalPruneCount(SIGNALS_PER_SCOPE_CAP)).toBe(0);
+    expect(signalPruneCount(SIGNALS_PER_SCOPE_CAP + 1)).toBe(1);
+    expect(signalPruneCount(SIGNALS_PER_SCOPE_CAP + 25)).toBe(25);
+  });
+
+  test("cap matches the UI's history window (40 per scope)", () => {
+    // The terminal reads the newest 40 per scope (listSignalHistory cap);
+    // the retention cap must never be tighter than what the UI consumes.
+    expect(SIGNALS_PER_SCOPE_CAP).toBe(40);
   });
 });

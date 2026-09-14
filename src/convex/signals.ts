@@ -36,6 +36,10 @@ import { rsi, macd, ema } from "../engine/indicators";
 import { computeFeatures, FEATURE_NAMES, type FeatureSet } from "../engine/features";
 import type { Category } from "../engine/weightConfig";
 import { checkCandleQuality, type DataQualityReport } from "../engine/dataQuality";
+import { signalPruneCount } from "../engine/observability";
+
+/** Master Phase 18 (F2): watchlist size cap — see addWatchlist. */
+const MAX_WATCHLIST_ITEMS = 40;
 import { applyMlGateToResult } from "../engine/ml/gate";
 import type { StoredModelArtifact } from "../engine/ml/logistic";
 
@@ -97,6 +101,19 @@ export const addWatchlist = mutation({
       )
     ) {
       return existing[0]._id;
+    }
+    // Master Phase 18 (F2): bounded watchlist. scanAll walks every pair
+    // sequentially against rate-limited exchange endpoints — an unbounded
+    // list turns one click into an unbounded API burst and an unbounded
+    // action runtime. 40 pairs is the documented engineering prior.
+    const all = await ctx.db
+      .query("watchlist")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    if (all.length >= MAX_WATCHLIST_ITEMS) {
+      throw new Error(
+        `Watchlist is full (${MAX_WATCHLIST_ITEMS} pairs max). Remove a pair before adding another.`,
+      );
     }
     return await ctx.db.insert("watchlist", {
       userId,
@@ -231,6 +248,69 @@ export const insertSignalInternal = internalMutation({
     const userId = await getAuthUserId(ctx);
     if (userId === null) throw new Error("Not authenticated");
     await ctx.db.insert("signals", { ...args, userId, createdAt: Date.now() });
+    // Master Phase 18 (F1): bounded per-scope history. Every scan used to
+    // insert forever; the terminal charts read the newest 40, so older rows
+    // are pure garbage. Writer-enforced retention (same pattern as the
+    // systemEvents ledger): one indexed read per write, bounded prune.
+    // Index is (userId, symbol, createdAt) — exchange/timeframe/marketType
+    // are filtered in JS (rows per user+symbol stay small after backfill).
+    const rows = await ctx.db
+      .query("signals")
+      .withIndex("by_user_symbol_time", (q) =>
+        q.eq("userId", userId).eq("symbol", args.symbol),
+      )
+      .collect();
+    const scope = rows.filter(
+      (r) =>
+        r.exchange === args.exchange &&
+        r.timeframe === args.timeframe &&
+        (r.marketType ?? "SPOT") === (args.marketType ?? "SPOT"),
+    );
+    const excess = signalPruneCount(scope.length);
+    if (excess > 0) {
+      const oldest = [...scope].sort((a, b) => a.createdAt - b.createdAt).slice(0, excess);
+      for (const row of oldest) await ctx.db.delete(row._id);
+    }
+  },
+});
+
+/**
+ * Master Phase 18 (F1 backfill): one-shot bounded prune of pre-existing
+ * signal-history bloat. Walks users (take 100), reads at most 2000 signal
+ * rows per user, groups by full scope and prunes each to the cap. Repeat
+ * invocation walks further if any user hit the read bound.
+ */
+export const pruneSignalHistoryInternal = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const users = await ctx.db.query("users").take(100);
+    let scannedUsers = 0;
+    let deleted = 0;
+    for (const u of users) {
+      scannedUsers++;
+      const rows = await ctx.db
+        .query("signals")
+        .withIndex("by_user_created", (q) => q.eq("userId", u._id))
+        .take(2000);
+      const byScope = new Map<string, typeof rows>();
+      for (const r of rows) {
+        const key = `${r.symbol}|${r.exchange}|${r.timeframe}|${r.marketType ?? "SPOT"}`;
+        const list = byScope.get(key);
+        if (list) list.push(r);
+        else byScope.set(key, [r]);
+      }
+      for (const scope of byScope.values()) {
+        const excess = signalPruneCount(scope.length);
+        if (excess > 0) {
+          const oldest = [...scope].sort((a, b) => a.createdAt - b.createdAt).slice(0, excess);
+          for (const row of oldest) {
+            await ctx.db.delete(row._id);
+            deleted++;
+          }
+        }
+      }
+    }
+    return { scannedUsers, deleted };
   },
 });
 

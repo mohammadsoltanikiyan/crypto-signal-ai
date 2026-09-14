@@ -102,6 +102,24 @@ export function pruneCount(currentCount: number, maxEvents = RETENTION_MAX_EVENT
   return currentCount > maxEvents ? currentCount - maxEvents : 0;
 }
 
+/**
+ * Master Phase 18: bounded signal history. Every scan inserts a signal row;
+ * without a cap the per-scope table grows forever (thousands of stale rows
+ * per pair) and every history-backed UI read pays for it. The terminal
+ * charts use the most recent 40 per scope, so 40 is the honest cap: older
+ * rows are pure garbage and the writer prunes them on insert (same
+ * writer-enforced pattern as the systemEvents ledger and the actionLog).
+ */
+export const SIGNALS_PER_SCOPE_CAP = 40;
+
+/**
+ * Count of OLDEST rows to delete after a scan inserted one signal, keeping
+ * the (user, symbol, exchange, timeframe, marketType) scope at the cap.
+ */
+export function signalPruneCount(currentCount: number, cap = SIGNALS_PER_SCOPE_CAP): number {
+  return currentCount > cap ? currentCount - cap : 0;
+}
+
 /** Bound a free-text detail string (server applies this before persisting). */
 export function truncateDetail(detail: string | undefined, max = MAX_DETAIL_CHARS): string | undefined {
   if (detail === undefined) return undefined;

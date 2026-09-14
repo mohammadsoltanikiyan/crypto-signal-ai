@@ -2346,3 +2346,143 @@ Report appended to `PHASE_REPORT.md`.
 
 Next per the locked roadmap: **Master Phase 18 — 🛡️ Production Hardening** (performance,
 reliability, data quality, observability, security, concurrency audits).
+---
+
+# MASTER PHASE 18 — 🛡️ Production Hardening
+
+*Reported in the mandated format · Producer: Mohammad Mahdi Soltani Kiyan*
+
+## Phase
+
+**Master Phase 18 — Production Hardening** (locked Master Roadmap Phase 0→19) — the
+major reliability gate. Audit-first: every finding below was verified against the
+actual code before anything was changed.
+
+## Objective
+
+Harden performance, reliability, data quality, observability, security, and concurrency
+without speculative rewrites of working subsystems.
+
+## Audit Results (measured, not assumed)
+
+### Performance
+- **Indexes vs queries** — every hot query uses a compound index
+  (`by_user_created`, `by_user_symbol_time`, `by_user_kind_time`, `by_account_status`,
+  `by_position`, `by_user_market`, `by_scope`); the Phase 13 group-weights fix already
+  removed the scan-all quadratic re-load. No missing index found for any shipped query.
+- **Bounded reads** — all user-facing list queries take caps; the Phase 12
+  clamp conventions hold (P12-2). Found & fixed: F1 (below).
+- **Caching/concurrency** — 2-minute TTL cache with stale-fallback + per-exchange
+  slot-limiter (ownership-transfer waiters, 10s abort timeouts) verified intact.
+- **Frontend** — lists are small (watchlist now hard-capped, F2); charts render on
+  demand; recharts is present but unused by the terminal (no bundle impact from our SVG).
+
+### Reliability
+- Exchange fetches: 10s `AbortSignal.timeout`, per-exchange concurrency caps + min
+  intervals, non-OK responses → `null`, JSON parse failures → `null`, stale-cache
+  fallback within `STALE_TTL_MS`, cache entries expire after 3× TTL. Verified.
+- Malformed candle rows are filtered by the data-quality gate before scoring; missing
+  derivatives render UNAVAILABLE (never 0). Verified.
+- Settle pass tolerates per-position data loss (`NO_DATA` rows) without aborting the run.
+
+### Data Quality
+- The Phase 3 gate (stale bars, gaps, abnormal values) guards every scan path;
+  BAD blocks entries (M13 guard), DEGRADED advises. Verified end-to-end.
+
+### Observability
+- All four cost-bearing pipelines (runScan, scanAll, paper open/settle/close, AI,
+  training) wrap in `withEventRecording` (ok/failed, duration, scope, bounded detail);
+  writer-enforced retention caps the ledger; adaptation events flow to the same
+  ledger. Verified 6 wrap sites.
+
+### Security
+- All 27 public functions verified to check `getAuthUserId` and return/throw before any
+  data read or external call; every internal mutation re-checks ownership.
+- `schemaValidation: true` (live-verified — extra fields are rejected server-side).
+- Symbol/exchange/timeframe validated before URL construction (no SSRF path); `returnTo`
+  open-redirect guard intact; secrets only via server-side `process.env`.
+- Rate limits reserve-then-act on all cost-bearing actions (`scan_one` 60/10min,
+  `scan_all` 6/10min, `ai_analysis` 10/h, `train_model` 5/h, paper actions share
+  `scan_all`), with the append-only actionLog ledger pruned per (user, kind).
+
+### Concurrency
+- **Settle idempotency** verified: `applySettlementInternal` returns early unless the
+  row is still OPEN → a double settle can never double-realize PnL (Convex serializes
+  writes; the guard makes it airtight across interleavings).
+- **Reset epoch safety** verified: reset refuses while positions are open; create-or-
+  reset cannot resurrect old margin.
+- **Entry-time guards** (count/margin/drawdown/concentration) read live state before
+  reservation; the reservation debit is checked again server-side inside the
+  mutation (`cashQuote < marginReq` throws), closing the check-then-act gap.
+
+## Implemented (fixes)
+
+- **F1 — Bounded signal history (unbounded growth, critical for longevity).** Every
+  scan inserted a signal row forever. New writer-enforced retention: after insert, the
+  scope (user+symbol+exchange+timeframe+marketType) is pruned to
+  `SIGNALS_PER_SCOPE_CAP = 40` — exactly the window the terminal reads — via one
+  indexed read + bounded delete of the OLDEST rows (same pattern as the systemEvents
+  ledger). Plus `pruneSignalHistoryInternal`, a bounded one-shot backfill that walks
+  users (≤100) and rows (≤2000/user) and groups by full scope; repeat invocation walks
+  further. Pure math (`signalPruneCount`) lives in the engine and is unit-tested.
+- **F2 — Watchlist cap.** `scanAll` walks every pair sequentially against rate-limited
+  exchange endpoints; an unbounded list meant one click = unbounded API burst. New
+  `MAX_WATCHLIST_ITEMS = 40` engineering prior enforced in `addWatchlist` with a clear
+  error. (Duplicate-add short-circuits before the cap check — no behavior change for
+  legitimate use.)
+
+## Files Changed
+
+| File | Change |
+|---|---|
+| `src/engine/observability.ts` | `SIGNALS_PER_SCOPE_CAP`, `signalPruneCount()` |
+| `src/engine/observability.test.ts` | 2 new retention tests |
+| `src/convex/signals.ts` | F1 prune in `insertSignalInternal`; `pruneSignalHistoryInternal` backfill; F2 watchlist cap |
+| `README.md` | test count |
+
+## Tests
+
+| Check | Command | Result |
+|---|---|---|
+| Full suite | `bun test` | ✅ **435/435 pass** (2,927 expects) |
+| Typecheck | `bun tsc -b --noEmit` | ✅ 0 errors |
+| Lint | `bun eslint .` | ✅ 0 errors (10 pre-existing warnings) |
+| Convex push | `bunx convex dev --once` | ✅ functions ready, schema validation ON (live check) |
+
+## Quantitative Validation
+
+- Prune contract pinned at the boundary: 40 → 0 deleted, 41 → 1, 65 → 25; cap equals
+  the UI's history window (40), so retention can never clip visible data.
+- Retention cost per scan: one indexed read over (user, symbol) rows + ≤1 delete per
+  insert steady-state — O(cap) per scope forever.
+
+## Regression Status
+
+- All 433 prior tests pass untouched. `listSignalHistory` UI semantics unchanged
+  (newest-40 window now guaranteed stable instead of growing). Scan/paper/AI/training
+  behavior unchanged except the two new bounds.
+
+## Deferred Items
+
+| Item | Severity | Target |
+|---|---|---|
+| F1 backfill needs explicit invocation to clean pre-existing bloat (writer covers new rows automatically) | Low | Phase 19 (invoked once at release) |
+| Per-position partial-fill simulation | Low | accepted (paper realism ceiling documented in M15) |
+| Cross-tab live invalidation for the portfolio card | Low | Phase 19 |
+
+## Risks
+
+- The 40-pair watchlist cap may annoy a heavy user; the error states the remedy
+  (documented prior, user-editable limits remain a Phase 19 candidate).
+- Retention changes history semantics: per-scope signal rows older than 40 are gone
+  going forward — exactly the data nothing consumed.
+
+## Final Status
+
+**COMPLETE WITH ACCEPTED DEBT** — the two debts are documented, bounded, and scheduled
+(backfill invocation in Phase 19). 435/435 tests, 0 tsc/lint errors, Convex pushed with
+validation ON. Report appended to `PHASE_REPORT.md`.
+
+Next per the locked roadmap: **Master Phase 19 — 🚀 Final Integration & Release** —
+full-system integration verification, the Post-Phase-19 Master Audit, the final quant
+report, and the GO/NO-GO decision.

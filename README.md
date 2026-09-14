@@ -151,7 +151,7 @@ scripts/
 
 ## Engineering Guarantees
 
-- **433 unit tests** over the pure engine (indicators, features, labeling, backtest,
+- **435 unit tests** over the pure engine (indicators, features, labeling, backtest,
   walk-forward, adaptive weights, portfolio + execution realism, risk, regime,
   correlation/concentration, terminal, observability, ML)
 - No look-ahead anywhere: features use only past bars; walk-forward folds are purged and
