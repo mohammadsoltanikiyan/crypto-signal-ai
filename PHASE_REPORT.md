@@ -2226,3 +2226,123 @@ Report appended to `PHASE_REPORT.md`.
 Next per the locked roadmap: **Master Phase 17 — 🖥️ Frontend & Trading Terminal**
 (terminal-grade UI: signal ranking, signal detail with WHY/WHY-NOT reasoning, charts,
 data-quality and calibration surfaces).
+---
+
+# MASTER PHASE 17 — 🖥️ Frontend & Trading Terminal
+
+*Reported in the mandated format · Producer: Mohammad Mahdi Soltani Kiyan*
+
+## Phase
+
+**Master Phase 17 — Frontend & Trading Terminal** (locked Master Roadmap Phase 0→19).
+
+## Objective
+
+The frontend must reflect the actual engine state: signal ranking and search, a
+signal-detail view that answers WHY / why NOT / what contradicts, market regime,
+data quality, calibration information, risk plan, and derivatives context — without
+ever presenting a single unexplained percentage. Interactive charts over real candles.
+
+## Implemented
+
+**1. WHY / WHY-NOT derivation (pure, `src/engine/terminal.ts`)**
+
+- `signalWhy()` derives from persisted fields only: `headline`, `supports[]`,
+  `contradicts[]`, and `gateReason`. Supports/contradicts include directional category
+  scores (named, not just numbers), EMA-stack agreement/disagreement, RSI state
+  (momentum / extended-move / neutral — explicitly disclosed), regime agreement or
+  disagreement, volatility bounds (ATR > 6% flags "abnormal volatility"), risk verdict
+  with machine guard codes, and net R:R vs the 1.2 floor.
+- Non-directional sides (NEUTRAL/HOLD/EXIT) honestly explain why NO trade is suggested;
+  directional regime/volatility context is disclosed as contradiction, not omitted.
+- Every gate band (PASS ≥50 / WARN 35–50 / BLOCK <35) states its thresholds and carries
+  the ML attribution clause: `ML-gated by <version>` or `no validated model for this
+  scope — the heuristic stands` (14.4 honesty — the heuristic is never dressed as ML).
+
+**2. Signal ranking & search**
+
+- `sortWatchlistBySignals()` ranks the terminal by NEWEST (watchlist order), SCORE
+  magnitude, RQS (risk quality; null below any), or net R:R — deterministic with
+  input-order tie-breaking; missing signals sort last, nothing is dropped.
+- Terminal toolbar: symbol search (case-insensitive substring) + sort selector +
+  visible/total count; a dedicated empty state for unmatched searches.
+
+**3. Market chart (dependency-free SVG, `CandleChart` in Dashboard.tsx)**
+
+- New auth-scoped, rate-limited `getCandlesAction` (180 bars) reusing the SAME cached
+  `fetchKlinesHistory` the scanner uses (a chart pull right after a scan is free),
+  symbol-validated, OKX ms-normalized.
+- `vwapSeries()` added to indicators (session-anchored cumulative VWAP; zero-volume
+  bars hold the prior value instead of producing holes).
+- Chart layers: candles (gate-token colors), EMA21 overlay, VWAP (dashed), volume strip,
+  SL/TP dashed levels — **levels only widen the axis when within 75% of the mid-range**
+  (`chartScale()`), so a distant TP cannot squash candles into noise. Hover crosshair +
+  per-bar O/H/L/C readout. Deterministic render (no hooks in the SVG math), gridline
+  price labels, monospace terminal styling.
+- Lazily loaded from SIGNAL DETAIL (user-controlled API spend), with refresh + error
+  states.
+
+**4. Signal Detail panel**
+
+- The old "Reasons" list became **SIGNAL DETAIL — why this, why not otherwise**:
+  the WHY card (supports vs contradicts columns + gate reason), the full audit chain
+  (version chain, regime, risk verdict/rejects, RQS, net R:R, stop basis, liq distance,
+  data-quality summary, excluded metrics, ML attribution), the reasons list, and the
+  market chart section.
+
+## Files Changed
+
+| File | Change |
+|---|---|
+| `src/engine/terminal.ts` | `signalWhy`, `sortWatchlistBySignals`/`SIGNAL_SORT_OPTIONS`, `chartScale` + types |
+| `src/engine/terminalM17.test.ts` | NEW — 21 hand-computed tests |
+| `src/engine/indicators.ts` | `vwapSeries()` |
+| `src/convex/signals.ts` | `getCandlesAction` |
+| `src/pages/Dashboard.tsx` | `CandleChart` + `TerminalChartSection`, SIGNAL DETAIL panel, terminal toolbar (search+sort) |
+| `README.md` | signal-flow step 4 + test count |
+
+## Tests
+
+| Check | Command | Result |
+|---|---|---|
+| Full suite | `bun test` | ✅ **433/433 pass** (2,922 expects) — 21 new M17 tests |
+| Typecheck | `bun tsc -b --noEmit` | ✅ 0 errors |
+| Lint | `bun eslint .` | ✅ 0 errors (10 pre-existing warnings) |
+| Convex push | `bunx convex dev --once` | ✅ functions ready, validation ON |
+
+## Quantitative Validation
+
+- `chartScale` hand-computed: range 98..102 + overlay 101 + level 99.5 → padded
+  97.8/102.2; y(102.2)=0, y(97.8)=h, midpoint exact; 103 included at the ≤ boundary,
+  104 excluded; flat/degenerate inputs safe (no NaN).
+- Ranking: magnitude ordering with tie-stability, null-RQS below any, missing last —
+  all pinned by tests.
+
+## Regression Status
+
+- All 412 prior tests pass untouched; `terminal.ts` changes are additive (existing
+  exports byte-identical). Watchlist rendering order changes only when a non-default
+  sort is selected (default = NEWEST = previous order).
+
+## Deferred Items
+
+| Item | Severity | Target |
+|---|---|---|
+| OI/funding historical overlays on the chart (derivatives time series) | Low | Phase 18/19 |
+| Liquidation-cluster annotations (venue data where exposed) | Low | Phase 18 |
+| Multi-timeframe chart switcher inside SIGNAL DETAIL | Low | Phase 19 |
+| Virtualized list for very large watchlists | Low | Phase 18 (performance) |
+
+## Risks
+
+- Chart fetch shares the scan rate-limit ledger: a user spamming chart refreshes
+  consumes scan budget (deliberate — same upstream cost).
+- Declared correlation/style limits are UI-conservative; no false precision added.
+
+## Final Status
+
+**COMPLETE** — 433/433 tests, 0 tsc/lint errors, Convex pushed with validation ON.
+Report appended to `PHASE_REPORT.md`.
+
+Next per the locked roadmap: **Master Phase 18 — 🛡️ Production Hardening** (performance,
+reliability, data quality, observability, security, concurrency audits).

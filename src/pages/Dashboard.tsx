@@ -7,7 +7,15 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { EXCHANGES, TIMEFRAMES, supportsFutures } from "@/convex/exchanges";
 import { shrunkWinRate } from "@/engine/adaptive";
-import { signalAuditLines } from "@/engine/terminal";
+import { ema, vwapSeries } from "@/engine/indicators";
+import {
+  SIGNAL_SORT_OPTIONS,
+  chartScale,
+  signalAuditLines,
+  signalWhy,
+  sortWatchlistBySignals,
+  type SignalSortKey,
+} from "@/engine/terminal";
 import { useNowMs } from "@/hooks/use-now";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -517,17 +525,61 @@ function SignalCard({
 
             <details className="group">
               <summary className="cursor-pointer font-mono text-xs text-muted-foreground hover:text-foreground">
-                ▸ Reasons ({signal.reasons.length})
+                ▸ SIGNAL DETAIL — why this, why not otherwise
               </summary>
-              <ul className="mt-2 space-y-1 font-mono text-xs leading-5 text-muted-foreground">
-                {signalAuditLines(signal).map((line, i) => (
-                  <li key={`audit-${i}`}>│ {line}</li>
-                ))}
-                {signal.reasons.map((r, i) => (
-                  <li key={i}>├ {r}</li>
-                ))}
-                <li>└ scanned {timeAgo(signal.createdAt)}</li>
-              </ul>
+              <div className="mt-3 space-y-3">
+                {(() => {
+                  const why = signalWhy(signal);
+                  return (
+                    <div className="rounded-lg border border-border/60 bg-secondary/20 p-3">
+                      <p className="font-mono text-xs font-semibold">{why.headline}</p>
+                      <p className="mt-1 font-mono text-[11px] leading-5 text-muted-foreground">{why.gateReason}</p>
+                      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <p className="font-mono text-[10px] tracking-wider text-gate-pass">SUPPORTS THE SIGNAL</p>
+                          <ul className="mt-1 space-y-0.5 font-mono text-[11px] leading-5 text-muted-foreground">
+                            {why.supports.length === 0 && <li>—</li>}
+                            {why.supports.map((line, i) => (
+                              <li key={`sup-${i}`}>✓ {line}</li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div>
+                          <p className="font-mono text-[10px] tracking-wider text-gate-block">CONTRADICTS / WATCH</p>
+                          <ul className="mt-1 space-y-0.5 font-mono text-[11px] leading-5 text-muted-foreground">
+                            {why.contradicts.length === 0 && <li>—</li>}
+                            {why.contradicts.map((line, i) => (
+                              <li key={`con-${i}`}>✗ {line}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+                <div>
+                  <p className="font-mono text-[10px] tracking-wider text-muted-foreground">REASONS ({signal.reasons.length})</p>
+                  <ul className="mt-1 space-y-1 font-mono text-xs leading-5 text-muted-foreground">
+                    {signalAuditLines(signal).map((line, i) => (
+                      <li key={`audit-${i}`}>│ {line}</li>
+                    ))}
+                    {signal.reasons.map((r, i) => (
+                      <li key={i}>├ {r}</li>
+                    ))}
+                    <li>└ scanned {timeAgo(signal.createdAt)}</li>
+                  </ul>
+                </div>
+                {item._id && (
+                  <TerminalChartSection
+                    symbol={item.symbol}
+                    exchange={item.exchange}
+                    timeframe={item.timeframe}
+                    marketType={item.marketType ?? "SPOT"}
+                    stopLoss={signal.stopLoss}
+                    takeProfit={signal.takeProfit}
+                  />
+                )}
+              </div>
             </details>
 
             {canFeedback && (
@@ -662,8 +714,46 @@ function TerminalList({
   onRemove: (id: Id<"watchlist">) => void;
 }) {
   const scoped = items.filter((i) => (i.marketType ?? "SPOT") === marketType);
+  // Master Phase 17: signal ranking + symbol search over the terminal.
+  const [sortBy, setSortBy] = useState<SignalSortKey>("NEWEST");
+  const [query, setQuery] = useState("");
+  const signalOf = useCallback(
+    (item: WatchlistItem) =>
+      signals.get(`${item.symbol}|${item.exchange}|${item.timeframe}|${item.marketType ?? "SPOT"}`),
+    [signals],
+  );
+  const visible = useMemo(() => {
+    const q = query.trim().toUpperCase();
+    const filtered = q ? scoped.filter((i) => i.symbol.toUpperCase().includes(q)) : scoped;
+    return sortWatchlistBySignals(filtered, signalOf, sortBy);
+  }, [scoped, query, signalOf, sortBy]);
   return (
     <div className="space-y-4">
+      {scoped.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search symbol…"
+            className="h-8 w-40 font-mono text-xs"
+          />
+          <Select value={sortBy} onValueChange={(v) => setSortBy(v as SignalSortKey)}>
+            <SelectTrigger className="h-8 w-44 font-mono text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SIGNAL_SORT_OPTIONS.map((o) => (
+                <SelectItem key={o.key} value={o.key} className="font-mono text-xs">
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="font-mono text-[10px] text-muted-foreground">
+            {visible.length} of {scoped.length} pair{scoped.length === 1 ? "" : "s"}
+          </span>
+        </div>
+      )}
       {marketType === "FUTURES" && (
         <p className="font-mono text-xs leading-5 text-muted-foreground">
           Derivatives categories (FUNDING / OPEN_INTEREST / POSITIONING) are scored where
@@ -677,8 +767,14 @@ function TerminalList({
             No {marketType.toLowerCase()} pairs on the watchlist yet — add one above and scan it.
           </CardContent>
         </Card>
+      ) : visible.length === 0 ? (
+        <Card className="border-dashed border-border/60 bg-card/40">
+          <CardContent className="py-6 text-center font-mono text-sm text-muted-foreground">
+            No pair matches “{query}”.
+          </CardContent>
+        </Card>
       ) : (
-        scoped.map((item) => {
+        visible.map((item) => {
           const key = `${item.symbol}|${item.exchange}|${item.timeframe}|${item.marketType ?? "SPOT"}`;
           const signal = signals.get(key);
           return (
@@ -788,6 +884,205 @@ function AdaptivePanel({ rows }: { rows: AdaptiveRow[] }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+// ---------- Master Phase 17: terminal candle chart (pure SVG, no deps) ----------
+const CHART_W = 720;
+const CHART_H = 220;
+const VOLUME_H = 36;
+
+/**
+ * Chart section inside SIGNAL DETAIL: lazily pulls 180 cached candles via the
+ * rate-limited action on first expand (or manual refresh), overlays EMA21 +
+ * session VWAP, and marks the risk plan's SL/TP.
+ */
+function TerminalChartSection({
+  symbol,
+  exchange,
+  timeframe,
+  marketType,
+  stopLoss,
+  takeProfit,
+}: {
+  symbol: string;
+  exchange: string;
+  timeframe: string;
+  marketType: "SPOT" | "FUTURES";
+  stopLoss?: number | null;
+  takeProfit?: number | null;
+}) {
+  const getCandles = useAction(api.signals.getCandlesAction);
+  const [data, setData] = useState<
+    { time: number; open: number; high: number; low: number; close: number; volume: number }[] | null
+  >(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const rows = await getCandles({ symbol, exchange, timeframe, marketType });
+      setData(rows);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Chart data failed");
+    } finally {
+      setBusy(false);
+    }
+  }, [getCandles, symbol, exchange, timeframe, marketType]);
+
+  const overlays = useMemo(() => {
+    if (!data || data.length === 0) return { emaVals: [] as (number | null)[], vwapVals: [] as (number | null)[] };
+    return {
+      emaVals: ema(
+        data.map((c) => c.close),
+        21,
+      ).map((v) => (Number.isFinite(v) ? v : null)),
+      vwapVals: vwapSeries(data),
+    };
+  }, [data]);
+
+  return (
+    <div className="rounded-lg border border-border/60 bg-secondary/20 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-mono text-[10px] tracking-wider text-muted-foreground">
+          MARKET CHART · {symbol} {timeframe} {marketType}
+        </p>
+        <Button size="sm" variant="outline" onClick={() => void load()} disabled={busy} className="h-7 gap-1.5 font-mono text-[10px]">
+          {busy ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}
+          {data ? "Refresh" : "Load chart"}
+        </Button>
+      </div>
+      {error && <p className="mt-2 font-mono text-[11px] text-gate-block">{error}</p>}
+      {data && data.length > 0 && (
+        <div className="mt-2">
+          <CandleChart candles={data} emaSeries={overlays.emaVals} vwapSeries={overlays.vwapVals} stopLoss={stopLoss} takeProfit={takeProfit} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Interactive-lite candle chart: candles + EMA21 overlay + session VWAP +
+ * volume bars, with the risk plan's SL/TP marked when they sit near the
+ * action. Deterministic SVG from props (render-safe), hover reveals the
+ * per-bar readout. Colors come from the gate token system.
+ */
+function CandleChart({
+  candles,
+  emaSeries,
+  vwapSeries: vwapVals,
+  stopLoss,
+  takeProfit,
+}: {
+  candles: { time: number; open: number; high: number; low: number; close: number; volume: number }[];
+  emaSeries: (number | null)[];
+  vwapSeries: (number | null)[];
+  stopLoss?: number | null;
+  takeProfit?: number | null;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const n = candles.length;
+  const scale = chartScale(candles, [...emaSeries, ...vwapVals], [stopLoss ?? NaN, takeProfit ?? NaN], CHART_W, CHART_H);
+  if (!scale || n === 0) {
+    return (
+      <p className="py-6 text-center font-mono text-xs text-muted-foreground">No chart data.</p>
+    );
+  }
+  const maxVol = Math.max(...candles.map((c) => c.volume), 1e-9);
+  const bodyW = Math.max(1, scale.band * 0.6);
+  const last = candles[n - 1]!;
+  const hb = hover != null ? candles[hover] : null;
+  const fmtT = (t: number) => new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return (
+    <div>
+      <svg
+        viewBox={`0 0 ${CHART_W} ${CHART_H + VOLUME_H + 18}`}
+        className="w-full select-none"
+        role="img"
+        aria-label="Candlestick chart with EMA and VWAP overlays"
+        onMouseLeave={() => setHover(null)}
+      >
+        {/* gridlines: 4 horizontal levels with price labels */}
+        {[0, 1, 2, 3].map((i) => {
+          const price = scale.max - ((scale.max - scale.min) * i) / 3;
+          const yy = scale.y(price);
+          return (
+            <g key={i}>
+              <line x1={0} x2={CHART_W} y1={yy} y2={yy} className="stroke-border/40" strokeWidth={1} />
+              <text x={CHART_W - 2} y={yy - 3} textAnchor="end" className="fill-muted-foreground" fontSize={9} fontFamily="monospace">
+                {fmtPrice(price)}
+              </text>
+            </g>
+          );
+        })}
+        {/* volume bars (bottom strip) */}
+        {candles.map((c, i) => {
+          const vh = (c.volume / maxVol) * VOLUME_H;
+          return (
+            <rect
+              key={`v${i}`}
+              x={scale.x(i) - bodyW / 2}
+              y={CHART_H + VOLUME_H - vh}
+              width={bodyW}
+              height={vh}
+              className={c.close >= c.open ? "fill-gate-pass/30" : "fill-gate-block/30"}
+            />
+          );
+        })}
+        {/* candles */}
+        {candles.map((c, i) => {
+          const up = c.close >= c.open;
+          const yO = scale.y(c.open);
+          const yC = scale.y(c.close);
+          const top = Math.min(yO, yC);
+          const hgt = Math.max(1, Math.abs(yC - yO));
+          return (
+            <g key={i} onMouseEnter={() => setHover(i)}>
+              <line x1={scale.x(i)} x2={scale.x(i)} y1={scale.y(c.high)} y2={scale.y(c.low)} className={up ? "stroke-gate-pass/70" : "stroke-gate-block/70"} strokeWidth={1} />
+              <rect x={scale.x(i) - bodyW / 2} y={top} width={bodyW} height={hgt} className={up ? "fill-gate-pass/60" : "fill-gate-block/60"} />
+            </g>
+          );
+        })}
+        {/* EMA + VWAP polylines */}
+        {[
+          { vals: emaSeries, cls: "stroke-primary/80", dash: undefined as string | undefined },
+          { vals: vwapVals, cls: "stroke-gate-warn/80", dash: "4 3" },
+        ].map((ov, oi) => {
+          const pts = ov.vals
+            .map((v, i) => (v != null ? `${scale.x(i).toFixed(1)},${scale.y(v).toFixed(1)}` : null))
+            .filter((p): p is string => p != null)
+            .join(" ");
+          return pts ? <polyline key={oi} points={pts} fill="none" className={ov.cls} strokeWidth={1.5} strokeDasharray={ov.dash} /> : null;
+        })}
+        {/* risk plan levels */}
+        {stopLoss != null && scale.y(stopLoss) >= -4 && scale.y(stopLoss) <= CHART_H + 4 && (
+          <line x1={0} x2={CHART_W} y1={scale.y(stopLoss)} y2={scale.y(stopLoss)} className="stroke-gate-block" strokeWidth={1} strokeDasharray="6 4" />
+        )}
+        {takeProfit != null && scale.y(takeProfit) >= -4 && scale.y(takeProfit) <= CHART_H + 4 && (
+          <line x1={0} x2={CHART_W} y1={scale.y(takeProfit)} y2={scale.y(takeProfit)} className="stroke-gate-pass" strokeWidth={1} strokeDasharray="6 4" />
+        )}
+        {/* hover crosshair */}
+        {hover != null && hb && (
+          <line x1={scale.x(hover)} x2={scale.x(hover)} y1={0} y2={CHART_H + VOLUME_H} className="stroke-foreground/30" strokeWidth={1} strokeDasharray="3 3" />
+        )}
+        <text x={2} y={CHART_H + VOLUME_H + 12} className="fill-muted-foreground" fontSize={9} fontFamily="monospace">
+          {fmtT(candles[0]!.time)} → {fmtT(last.time)} · {n} bars
+        </text>
+      </svg>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground">
+        <span>
+          <span className="text-primary">— EMA21</span> · <span className="text-gate-warn">-- VWAP</span> · SL dashed red · TP dashed green
+        </span>
+        <span className="min-h-[1em]">
+          {hb
+            ? `O ${fmtPrice(hb.open)} H ${fmtPrice(hb.high)} L ${fmtPrice(hb.low)} C ${fmtPrice(hb.close)} · vol ${hb.volume.toFixed(0)} · ${fmtT(hb.time)}`
+            : "hover the chart for per-bar detail"}
+        </span>
+      </div>
+    </div>
   );
 }
 

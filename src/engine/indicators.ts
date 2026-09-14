@@ -191,6 +191,30 @@ export function vwap(candles: Candle[], lookback = 30): number | null {
   return pv / vol;
 }
 
+/**
+ * Master Phase 17: rolling (anchored-to-session-start) VWAP series — the
+ * cumulative VWAP from the first bar of `candles`, one value per bar, with
+ * leading nulls until the first bar with positive volume. Standard session
+ * semantics: once volume starts, VWAP is always defined (a zero-volume bar
+ * holds the previous value rather than producing a hole).
+ */
+export function vwapSeries(candles: Candle[]): (number | null)[] {
+  const out: (number | null)[] = [];
+  let pv = 0;
+  let vol = 0;
+  let last: number | null = null;
+  for (const c of candles) {
+    const typical = (c.high + c.low + c.close) / 3;
+    if (c.volume > 0) {
+      pv += typical * c.volume;
+      vol += c.volume;
+      last = pv / vol;
+    }
+    out.push(last);
+  }
+  return out;
+}
+
 // ---------- Market structure ----------
 
 export interface SwingPoint {

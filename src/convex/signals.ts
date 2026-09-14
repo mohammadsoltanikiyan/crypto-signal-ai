@@ -21,6 +21,7 @@ import {
   ML_WARN_PROB,
   fetchSpotData,
   fetchFuturesData,
+  fetchKlinesHistory,
   supportsFutures,
   timeUnitFor,
   type ExchangeName,
@@ -704,6 +705,59 @@ export const listSignalHistory = query({
 // =========================
 // FEEDBACK — record win/loss, update adaptive weights
 // =========================
+
+/**
+ * Master Phase 17: recent candles for the terminal chart. Auth-scoped,
+ * rate-limited (shares the scan_one ledger — it hits the same exchange
+ * endpoints), symbol-validated, and served through the SAME cached fetcher
+ * the scanner uses, so a chart pull right after a scan is free.
+ */
+export const getCandlesAction = action({
+  args: {
+    symbol: v.string(),
+    exchange: v.string(),
+    timeframe: v.string(),
+    marketType: v.union(v.literal("SPOT"), v.literal("FUTURES")),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Not authenticated");
+    await enforceRateLimit(ctx, userId, "scan_one");
+    if (!EXCHANGES.includes(args.exchange as ExchangeName)) {
+      throw new Error("Unknown exchange");
+    }
+    if (!TIMEFRAMES.includes(args.timeframe as Timeframe)) {
+      throw new Error("Unknown timeframe");
+    }
+    if (!/^[A-Z0-9]{2,20}\/[A-Z0-9]{2,10}$/.test(args.symbol)) {
+      throw new Error("Invalid symbol format");
+    }
+    // 180 bars: enough context for EMA50 + structure without bloating the
+    // payload (the scanner fetches the same window through the same cache).
+    const raw = await fetchKlinesHistory(
+      args.exchange as ExchangeName,
+      args.symbol,
+      args.timeframe as Timeframe,
+      args.marketType,
+      180,
+    );
+    if (!raw || raw.length === 0) throw new Error("No market data for this pair");
+    // Normalize OKX second-stamps to ms (same convention as the scanner).
+    const candles =
+      timeUnitFor(args.exchange as ExchangeName) === "s"
+        ? raw.map((k) => ({ ...k, time: k.time * 1000 }))
+        : raw;
+    return candles.map((c) => ({
+      time: c.time,
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+      volume: c.volume,
+    }));
+  },
+});
+
 export const giveFeedback = mutation({
   args: { signalId: v.id("signals"), outcome: v.union(v.literal("win"), v.literal("loss")) },
   handler: async (ctx, { signalId, outcome }) => {

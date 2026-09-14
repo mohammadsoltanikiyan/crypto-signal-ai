@@ -140,6 +140,9 @@ scripts/
    adaptive weights
 3. If a validated ML model exists for that scope it gates the result; otherwise the
    heuristic score stands and the card says so honestly
+4. **Signal Detail** expands the WHY: what supports the direction, what contradicts it,
+   why the gate passed/warned/blocked, the audit chain, and the market chart (candles +
+   EMA21 + VWAP + volume with the risk plan's SL/TP marked)
 4. Take the idea on paper: **open → settle → close** a paper position sized by the
    portfolio engine
 5. Grade outcomes **Win/Loss** — feedback drives the decayed, shrunk adaptive weights
@@ -148,7 +151,7 @@ scripts/
 
 ## Engineering Guarantees
 
-- **412 unit tests** over the pure engine (indicators, features, labeling, backtest,
+- **433 unit tests** over the pure engine (indicators, features, labeling, backtest,
   walk-forward, adaptive weights, portfolio + execution realism, risk, regime,
   correlation/concentration, terminal, observability, ML)
 - No look-ahead anywhere: features use only past bars; walk-forward folds are purged and
