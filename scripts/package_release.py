@@ -21,6 +21,9 @@ EXCLUDE_DIRS = {
     "node_modules", "dist", "dist-ssr", ".vite", ".cache", "coverage",
     # python noise
     "__pycache__",
+    # Phase 20 experiment data cache (datasets + registry) — reproducible
+    # from scripts/phase20/, not release material (§39 release hygiene)
+    ".phase20-data",
 }
 EXCLUDE_FILES = {
     ".DS_Store",
