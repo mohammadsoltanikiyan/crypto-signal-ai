@@ -19,6 +19,9 @@ import { predictProbability, scoreWithArtifact, type LogisticModel, type StoredM
 
 export type GateState = "PASS" | "WARN" | "BLOCK";
 
+/** Pre-Phase-20 G/H: honest validation status carried by the gate line. */
+export type GateValidationStatus = "NOT_VALIDATED" | "ADVISORY" | "VALIDATED";
+
 /**
  * Live ML probability gate (spec §13: ML/META MODEL → FINAL SIGNAL).
  *
@@ -44,7 +47,7 @@ export function applyMlGateToResult<
   result: R,
   artifact: StoredModelArtifact,
   values: Record<string, number>,
-  opts: { hardBlockPct: number; warnPct: number },
+  opts: { hardBlockPct: number; warnPct: number; validationStatus?: GateValidationStatus },
 ): R {
   if (result.side === "HOLD" || result.side === "NEUTRAL") return result;
 
@@ -62,19 +65,39 @@ export function applyMlGateToResult<
     pPct < opts.hardBlockPct ? "BLOCK" : pPct < opts.warnPct ? "WARN" : "PASS";
   const gate: GateState = hadRiskVeto ? "BLOCK" : mlGate;
 
+  // Strip the engines' heuristic gate line(s) — both the legacy "win
+  // probability" wording and the Pre-Phase-20 "confidence" wording — so the
+  // ML gate line is the single gate explanation.
   const reasons = result.reasons.filter(
     (r) =>
       !r.startsWith("Gate PASS: win probability") &&
       !r.startsWith("Gate WARN: win probability") &&
-      !r.startsWith("Gate BLOCK: win probability"),
+      !r.startsWith("Gate BLOCK: win probability") &&
+      !r.startsWith("Gate PASS: confidence") &&
+      !r.startsWith("Gate WARN: confidence") &&
+      !r.startsWith("Gate BLOCK: confidence"),
   );
+  // Pre-Phase-20 G/H (mandate §28): a model that has not earned VALIDATED or
+  // ADVISORY status must not present its score as a proven probability — the
+  // line is explicitly labeled NOT VALIDATED and the raw score is NOT adopted
+  // as `probability` (the heuristic value stands for display).
+  const status: GateValidationStatus = opts.validationStatus ?? "NOT_VALIDATED";
+  const notValidated = status === "NOT_VALIDATED";
   reasons.push(
-    `Gate ${gate}: ML model probability ${pPct.toFixed(1)}% (model ${artifact.modelVersion})` +
-      (hadRiskVeto ? " — risk veto upheld" : ""),
+    notValidated
+      ? `Gate ${gate}: ML score ${pPct.toFixed(1)}% — NOT VALIDATED (model ${artifact.modelVersion}; heuristic fallback stands)`
+      : `Gate ${gate}: ML model probability ${pPct.toFixed(1)}% (model ${artifact.modelVersion}, status ${status})` +
+        (hadRiskVeto ? " — risk veto upheld" : ""),
   );
   // mlModelVersion rides on the result so the caller can persist exactly
   // which model produced the probability (spec §44/§47).
-  return { ...result, probability: Math.round(pPct * 10) / 10, gate, reasons, mlModelVersion: artifact.modelVersion };
+  return {
+    ...result,
+    probability: notValidated ? result.probability : Math.round(pPct * 10) / 10,
+    gate,
+    reasons,
+    mlModelVersion: artifact.modelVersion,
+  };
 }
 
 export const GATE_VERSION = "gate-1.0.0";

@@ -79,6 +79,42 @@ export type WalkForwardOutcome =
   | { status: "APPLIED"; result: WalkForwardResult }
   | { status: "NOT_JUSTIFIED"; reason: string };
 
+/**
+ * Pre-Phase-20 G/H — explicit validation-status gate (mandate §13).
+ *
+ * Distinguishes NOT_VALIDATED (single tiny split, or none) from ADVISORY
+ * (some out-of-sample evidence, below the validated bar) from VALIDATED
+ * (purged walk-forward applied with a usable pooled AUC and enough OOF rows
+ * to mean anything). Never asserts model quality from a tiny sample.
+ */
+export type ValidationStatus = "NOT_VALIDATED" | "ADVISORY" | "VALIDATED";
+
+/** Minimum OOF/pooled validation rows for a status above NOT_VALIDATED. */
+export const MIN_VALIDATION_ROWS = 100;
+/** Pooled walk-forward AUC at or above which a model may be called VALIDATED. */
+export const VALIDATED_MIN_AUC = 0.55;
+
+export function validationStatusOf(
+  walkForward: WalkForwardOutcome,
+  validationRows: number,
+  rocAuc: number | null,
+): ValidationStatus {
+  if (walkForward.status === "APPLIED") {
+    const n = walkForward.result.oof.length;
+    const auc = walkForward.result.pooledAuc;
+    if (n >= MIN_VALIDATION_ROWS && auc != null && auc >= VALIDATED_MIN_AUC) return "VALIDATED";
+    if (n >= MIN_VALIDATION_ROWS) return "ADVISORY";
+    return "NOT_VALIDATED";
+  }
+  // Single-split evidence: only advisory when the held-out block is large
+  // enough to mean anything AND the AUC is above chance. Below either bar —
+  // or with no usable AUC at all — the honest state is NOT_VALIDATED.
+  if (validationRows >= MIN_VALIDATION_ROWS && rocAuc != null && rocAuc >= 0.5) {
+    return "ADVISORY";
+  }
+  return "NOT_VALIDATED";
+}
+
 export interface OutOfSampleMetrics {
   rocAuc: number | null;
   prAuc: number | null;
@@ -103,6 +139,8 @@ export interface TrainingArtifacts {
   walkForward: WalkForwardOutcome;
   /** Phase 7: Platt calibration fitted on walk-forward OOF logits (justification-gated). */
   calibration: PlattCalibration | null;
+  /** Pre-Phase-20 G/H: explicit validation status of this artifact. */
+  validationStatus: ValidationStatus;
 }
 
 /** Trailing 24h quote volume ending at bar i (Σ close × volume). */
@@ -267,5 +305,6 @@ export function runTrainingPipeline(
     classBalance: classBalance(valY),
     walkForward,
     calibration,
+    validationStatus: validationStatusOf(walkForward, split.validation.length, metrics.rocAuc),
   };
 }

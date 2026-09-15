@@ -50,6 +50,25 @@ export function categoriesFor(marketType: MarketType): readonly Category[] {
 // bumps to 3.0.0: the adaptive layer gained time decay + continuous shrinkage
 // (adaptive-2.0.0), so signals record which weight semantics produced them.
 // Empirical validation happens in Phase 5+ (backtesting), not before.
+//
+// ---- SCORING ARCHITECTURE & KNOWN DOUBLE-COUNTING DISCLOSURE (Pre-Phase-20 F) ----
+// Final architecture: 6 spot / 8 futures category scores (each clamped to
+// ±100) → weighted mean by the priors below × bounded adaptive multipliers
+// (0.5–1.5×) → blended score (±100) → side/gate. Known conceptual overlap,
+// disclosed rather than hidden:
+//   • MOMENTUM combines RSI(14), MACD histogram, and ROC(10) — three measures
+//     of the same underlying price-change behavior; within the category they
+//     correlate, so MOMENTUM is effectively ~1.5–2× a single indicator. It is
+//     bounded by the ±100 category clamp and the 0.9 weight, so the overlap
+//     cannot exceed the category's total budget.
+//   • TREND includes EMA21 slope, which is itself a momentum measure — a
+//     genuine TREND↔MOMENTUM overlap. It is accepted deliberately: trend
+//     persistence and momentum are correlated by construction in trending
+//     markets, and both categories are bounded as above.
+// `redundancyReport` (features.ts) exists to measure feature correlation
+// empirically; no validated empirical reweighting exists yet, so the priors
+// stand and this disclosure is the honest state. Changing weights silently
+// would violate the no-silent-assumption-change rule.
 export interface WeightConfig {
   version: string;
   marketType: MarketType;

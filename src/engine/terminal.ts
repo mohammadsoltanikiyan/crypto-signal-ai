@@ -143,7 +143,8 @@ export function signalAuditLines(s: SignalAuditInput): string[] {
     lines.push(`stop anchored on ${s.stopBasis}`);
   }
   if (s.liquidationDistancePct != null) {
-    lines.push(`liquidation distance ${s.liquidationDistancePct.toFixed(1)}%`);
+    // LIQUIDATION_ESTIMATE semantics (Pre-Phase-20 L): never bare fake precision.
+    lines.push(`liquidation estimate ${s.liquidationDistancePct.toFixed(1)}% (~1/leverage, approximate — true venue distance is shorter)`);
   }
   const dq = dataQualitySummary(s.dataQuality);
   if (dq) lines.push(dq);

@@ -412,7 +412,14 @@ function SignalCard({
                     signal.priceChangePct24h >= 0 ? "text-gate-pass" : "text-gate-block",
                 },
                 { label: "SCORE", value: signal.score.toFixed(1) },
-                { label: "P(WIN)", value: `${signal.probability.toFixed(0)}%` },
+                {
+                  // Pre-Phase-20 T (mandate §28): never imply a proven
+                  // probability. The asterisk marks it as either the heuristic
+                  // blend or an unvalidated/validated model output — the exact
+                  // status is stated in SIGNAL DETAIL (gate line).
+                  label: "P(WIN)*",
+                  value: `${signal.probability.toFixed(0)}%`,
+                },
                 { label: "RSI", value: signal.rsi.toFixed(1) },
                 { label: "ATR", value: `${signal.atrPct.toFixed(2)}%` },
               ].map((m) => (
@@ -511,8 +518,11 @@ function SignalCard({
                   TP {signal.takeProfit != null ? fmtPrice(signal.takeProfit) : "—"}
                 </span>
                 {signal.liquidationDistancePct != null && (
-                  <span className="rounded border border-gate-warn/30 bg-gate-warn/5 px-2 py-0.5 text-gate-warn">
-                    LIQ DIST {signal.liquidationDistancePct.toFixed(1)}%
+                  <span
+                    className="rounded border border-gate-warn/30 bg-gate-warn/5 px-2 py-0.5 text-gate-warn"
+                    title="LIQUIDATION_ESTIMATE — linear isolated-margin approximation (~1/leverage), not a venue liquidation price; true distance is shorter (maintenance margin > 0)"
+                  >
+                    LIQ EST {signal.liquidationDistancePct.toFixed(1)}%
                   </span>
                 )}
                 {signal.unavailable && signal.unavailable.length > 0 && (

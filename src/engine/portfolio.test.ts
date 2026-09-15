@@ -338,7 +338,7 @@ describe("phase 9 — manualExitFill and constants", () => {
   });
 
   test("versioned constants are honest priors", () => {
-    expect(PAPER_VERSION).toBe("paper-2.0.0"); // M15: size-aware slippage + side-aware funding
+    expect(PAPER_VERSION).toBe("paper-2.1.0"); // Pre-Phase-20 K: exact net accounting (funding in netReturn)
     expect(PAPER_FEES_PCT).toBe(0.0004);
     expect(PAPER_SLIPPAGE_PCT).toBe(0.0005);
     expect(PAPER_POSITION_FRACTION).toBe(0.1);

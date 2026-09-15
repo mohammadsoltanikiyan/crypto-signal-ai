@@ -16,15 +16,33 @@
 //   never be used as model features at decision time (spec Rule 4). Features
 //   for bar i come exclusively from bars ≤ i (enforced by features.ts).
 //
-//   netReturnPct = grossReturnPct − 2 × feesPct is the ML-facing outcome
-//   variable (round-trip fee approximation). Exact quote accounting lives in
-//   backtest.ts.
+//   netReturnPct is the ML-facing outcome variable. Pre-Phase-20 K: it is now
+//   EXACT net per-unit return — gross − fees − funding (all as return
+//   fractions) — computed by `netReturnPctOf` below and shared by labeling,
+//   backtest, and paper. The old `gross − 2×feesPct` approximation silently
+//   excluded funding from a field named "net"; that misleading semantic is
+//   retired (mandate §17).
 //
 // Producer: Mohammad Mahdi Soltani Kiyan
 
 import type { Candle } from "./indicators";
 
-export const LABELING_VERSION = "labeling-1.0.0";
+export const LABELING_VERSION = "labeling-1.1.0"; // Pre-Phase-20 K: exact net accounting
+
+/**
+ * Pre-Phase-20 K (mandate §17): the ONE definition of net return.
+ * grossReturn is the price move net of nothing; feeReturn is round-trip fees
+ * as a return fraction (2 × one-way fee); fundingReturn is the side-aware
+ * funding accrual as a return fraction (positive = a cost to this position).
+ * A field named netReturn must represent actual net performance.
+ */
+export function netReturnPctOf(args: {
+  grossReturn: number;
+  feeReturn: number; // round-trip: 2 × feesPct (both legs)
+  fundingReturn?: number; // signed cost as return fraction, 0 when absent
+}): number {
+  return args.grossReturn - args.feeReturn - (args.fundingReturn ?? 0);
+}
 
 /** A discrete strategy event: decided at bar `index` close, side to take. */
 export interface StrategySignal {
@@ -158,6 +176,11 @@ export function labelAt(
 
   const xf = exitFill(side, rawExit, cfg.slippagePct);
   const gross = side === "LONG" ? xf / fill - 1 : 1 - xf / fill;
+  // Pre-Phase-20 K: labels carry no funding input (TripleBarrierConfig has no
+  // funding field — the label approximates a fee-inclusive spot-like round
+  // trip, documented). Backtest/paper trades use the exact funding-inclusive
+  // net on their own trade records.
+  // netReturnPct here = gross − 2 × feesPct via the single shared helper.
   return {
     labelingVersion: LABELING_VERSION,
     signalIndex,
@@ -173,7 +196,7 @@ export function labelAt(
     exitPrice: xf,
     outcome,
     grossReturnPct: gross,
-    netReturnPct: gross - 2 * cfg.feesPct,
+    netReturnPct: netReturnPctOf({ grossReturn: gross, feeReturn: 2 * cfg.feesPct }),
     mfePct: Math.max(0, mfe),
     maePct: Math.max(0, mae),
     barsHeld: exitIndex - entryIndex + 1,

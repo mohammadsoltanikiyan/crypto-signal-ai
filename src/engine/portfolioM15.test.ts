@@ -107,7 +107,7 @@ describe("M15 — planPaperEntry size-aware slippage", () => {
     expect(plan.fill).toBeCloseTo(entryFill("LONG", 100, slip), 12);
     expect(plan.slippagePct).toBeCloseTo(slip, 12);
     expect(plan.slippageNote).toBe(null);
-    expect(PAPER_VERSION).toBe("paper-2.0.0");
+    expect(PAPER_VERSION).toBe("paper-2.1.0"); // Pre-Phase-20 K: exact net accounting
   });
 
   test("missing ADV falls back to the flat base WITH a disclosure", () => {

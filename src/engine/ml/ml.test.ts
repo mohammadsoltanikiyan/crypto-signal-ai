@@ -17,6 +17,7 @@ import {
 } from "./logistic";
 import { buildDataset, chronologicalSplit, type DatasetRow } from "./dataset";
 import { gateSignals } from "./gate";
+import { validationStatusOf, MIN_VALIDATION_ROWS, VALIDATED_MIN_AUC } from "./pipeline";
 import { type StrategySignal, type TripleBarrierConfig } from "../labeling";
 import { computeFeatures, FEATURE_LOOKBACK_NEEDED, FEATURE_NAMES } from "../features";
 import type { Candle } from "../indicators";
@@ -390,5 +391,66 @@ describe("end-to-end: separable synthetic strategy", () => {
     const brierModel = brierScore(valTrue, valProbs)!;
     const brierBase = brierScore(valTrue, valTrue.map(() => base))!;
     expect(brierModel).toBeLessThan(brierBase);
+  });
+});
+
+describe("validation status gate (Pre-Phase-20 G/H)", () => {
+  const wfResult = (auc: number | null, oofRows: number) => ({
+    walkforwardVersion: "test",
+    config: { nFolds: 3, embargoBars: 1 },
+    testRegionStartRow: 10,
+    folds: [],
+    oof: new Array(oofRows).fill({ index: 0, y: 1, p: 0.5 }),
+    pooledAuc: auc,
+    pooledPrAuc: null,
+    pooledBrier: null,
+    pooledConfusion: { tp: 0, fp: 0, tn: 0, fn: 0 },
+    pooledPrecisionRecallF1: { precision: null, recall: null, f1: null },
+    pooledClassBalance: { positives: 0, negatives: 0, positiveRate: null },
+    pooledCalibration: [],
+  });
+
+  test("walk-forward applied + strong AUC + enough rows → VALIDATED", () => {
+    expect(
+      validationStatusOf({ status: "APPLIED", result: wfResult(0.62, 150) }, 150, 0.6),
+    ).toBe("VALIDATED");
+  });
+
+  test("walk-forward applied but AUC below the validated bar → ADVISORY (never silent upgrade)", () => {
+    expect(
+      validationStatusOf({ status: "APPLIED", result: wfResult(0.52, 150) }, 150, 0.52),
+    ).toBe("ADVISORY");
+  });
+
+  test("walk-forward applied but too few OOF rows → NOT_VALIDATED", () => {
+    expect(
+      validationStatusOf({ status: "APPLIED", result: wfResult(0.7, 40) }, 40, 0.7),
+    ).toBe("NOT_VALIDATED");
+  });
+
+  test("single split with AUC below chance → NOT_VALIDATED (the Phase-19 quant state)", () => {
+    expect(
+      validationStatusOf({ status: "NOT_JUSTIFIED", reason: "X" }, 120, 0.429),
+    ).toBe("NOT_VALIDATED");
+  });
+
+  test("single split, tiny validation block → NOT_VALIDATED (n < 100)", () => {
+    expect(
+      validationStatusOf({ status: "NOT_JUSTIFIED", reason: "X" }, 20, 0.9),
+    ).toBe("NOT_VALIDATED");
+  });
+
+  test("boundary: exactly MIN_VALIDATION_ROWS and VALIDATED_MIN_AUC validates", () => {
+    expect(MIN_VALIDATION_ROWS).toBe(100);
+    expect(VALIDATED_MIN_AUC).toBe(0.55);
+    expect(
+      validationStatusOf({ status: "APPLIED", result: wfResult(0.55, 100) }, 100, 0.55),
+    ).toBe("VALIDATED");
+  });
+
+  test("no usable AUC → never above NOT_VALIDATED on a single split", () => {
+    expect(
+      validationStatusOf({ status: "NOT_JUSTIFIED", reason: "X" }, 200, null),
+    ).toBe("NOT_VALIDATED");
   });
 });

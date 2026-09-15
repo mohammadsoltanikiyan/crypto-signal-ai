@@ -157,7 +157,7 @@ describe("phase 10 — terminal", () => {
       "versions 3.0.0 · futures-weights-3.0.0 · features-3.0.0",
       "regime STRONG BULL",
       "risk APPROVED",
-      "liquidation distance 3.0%",
+      "liquidation estimate 3.0% (~1/leverage, approximate — true venue distance is shorter)",
       "DQ GOOD · 150 candles · 0 issues · stale 0 bars · max gap 0",
       "data excluded: FUNDING: okx spot has no funding",
       "ML-gated by logreg-l2-1.0.0+abc",

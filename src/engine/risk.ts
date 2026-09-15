@@ -51,6 +51,21 @@ export const TP_R = 1.5;
 
 export const RISK_VERSION = "risk-1.0.0";
 
+/**
+ * Pre-Phase-20 L (mandate §19): LIQUIDATION_ESTIMATE semantics.
+ * `liquidationDistancePct ≈ 100 / leverage` is the isolated-margin LINEAR
+ * approximation for USDT-margined perpetuals assuming zero maintenance
+ * margin. It is NOT an exchange liquidation price: real venues apply tiered
+ * maintenance-margin rates (≈0.4–5% by notional/asset), so the TRUE distance
+ * is somewhat SHORTER than this estimate. Tiered per-venue MMR data would add
+ * fake precision without live contract specs, so the approximation is kept —
+ * explicitly labeled ESTIMATE in the engine, the UI, and all reports, and
+ * always used with a safety factor (LIQ_BEFORE_STOP_MARGIN), never alone.
+ */
+export const LIQUIDATION_MODEL = "ISOLATED_LINEAR_ESTIMATE" as const;
+export const LIQUIDATION_ESTIMATE_NOTE =
+  "~1/leverage of entry — approximate venue liquidation estimate (true distance is shorter; maintenance margin > 0)";
+
 // --- Documented priors (spec §8 discipline: explicit, versioned, tunable) ---
 
 /** Stop-loss anchor: ATR multiple from entry (structure anchor may widen it). */
@@ -439,6 +454,8 @@ export function planPosition(input: PositionPlanInput): PositionPlan {
     );
   }
   const marginReq = notional / leverage;
+  // LIQUIDATION_ESTIMATE (see LIQUIDATION_MODEL above): linear isolated-margin
+  // approximation, NOT a venue liquidation price.
   const liquidationDistancePct = 100 / leverage;
   const liquidationBeforeStop = liquidationDistancePct <= stopDistancePct * LIQ_BEFORE_STOP_MARGIN;
   if (liquidationBeforeStop) {

@@ -28,13 +28,14 @@ import {
   entryFill,
   exitFill,
   LABELING_VERSION,
+  netReturnPctOf,
   type BarrierOutcome,
   type LabelSide,
   type StrategySignal,
   type TripleBarrierConfig,
 } from "./labeling";
 
-export const BACKTEST_VERSION = "backtest-1.0.0";
+export const BACKTEST_VERSION = "backtest-1.1.0"; // Pre-Phase-20 I/J/K: sizing model + exact net
 const MS_PER_YEAR = 365 * 24 * 3_600_000;
 const MS_PER_8H = 8 * 3_600_000;
 
@@ -44,6 +45,21 @@ export interface BacktestConfig extends TripleBarrierConfig {
   positionFraction: number;
   /** 1 = spot. Futures > 1. */
   leverage: number;
+  /**
+   * Pre-Phase-20 I (mandate §15): position-sizing model. "FRACTION" (legacy,
+   * default) commits equity × positionFraction × leverage regardless of stop
+   * distance. "RISK" commits exactly the amount that loses riskPerTradePct of
+   * equity if the stop is hit — the SAME sizing model the Risk Engine uses for
+   * paper entries (single authoritative definition of realistic sizing), with
+   * the R:R-implied stop when the signal lacks one. NOT_PRACTICAL if the stop
+   * distance would demand more than positionFraction × leverage (capped there,
+   * disclosed in sizingCapped).
+   */
+  sizingModel?: "FRACTION" | "RISK";
+  /** Risk-per-trade as % of equity for sizingModel "RISK" (default 1%). */
+  riskPerTradePct?: number;
+  /** Set when a RISK-sized entry hit the notional cap (disclosed per trade). */
+  sizingCapped?: boolean;
   /** Candle interval in ms — drives annualization and funding accrual. */
   barMs: number;
   /** Futures funding rate per 8h as a fraction; default 0. */
@@ -71,6 +87,8 @@ export interface BacktestTrade {
   mfePct: number;
   maePct: number;
   barsHeld: number;
+  /** Pre-Phase-20 I: true when RISK sizing hit the positionFraction×leverage cap. */
+  sizingCapped: boolean;
   /** Entry notional (margin × leverage basis). */
   notional: number;
   qty: number;
@@ -108,6 +126,8 @@ export interface BacktestResult {
   equityCurve: number[];
   trades: BacktestTrade[];
   metrics: BacktestMetrics;
+  /** Pre-Phase-20 I: the sizing model actually used (config echo). */
+  sizingModel: "FRACTION" | "RISK";
 }
 
 interface OpenPosition {
@@ -115,6 +135,7 @@ interface OpenPosition {
   qty: number;
   fill: number;
   notional: number;
+  sizingCapped: boolean;
   tp: number;
   sl: number;
   entryIndex: number;
@@ -183,16 +204,37 @@ export function runBacktest(
         const equity =
           cash + open.reduce((a, p) => a + unrealized(p, bar.open), 0);
         if (equity <= 0) break; // bankrupt — no new entries
-        const notional = equity * cfg.positionFraction * cfg.leverage;
         const fill = entryFill(sig.side, bar.open, cfg.slippagePct);
         const dir = sig.side === "LONG" ? 1 : -1;
+        const tp = fill * (1 + dir * cfg.tpPct);
+        const sl = fill * (1 - dir * cfg.slPct);
+        // Pre-Phase-20 I: sizing model selection (single source of truth for
+        // "realistic trade sizing", shared semantics with the Risk Engine).
+        let notional: number;
+        let sizingCapped = false;
+        if ((cfg.sizingModel ?? "FRACTION") === "RISK") {
+          const riskFraction = (cfg.riskPerTradePct ?? 1) / 100;
+          const stopDistPct = Math.abs(fill - sl) / fill;
+          if (stopDistPct <= 0 || !Number.isFinite(stopDistPct)) {
+            notional = 0; // degenerate stop — skip this entry honestly
+          } else {
+            const riskNotional = (equity * riskFraction) / stopDistPct;
+            const capNotional = equity * cfg.positionFraction * cfg.leverage;
+            sizingCapped = riskNotional > capNotional;
+            notional = Math.min(riskNotional, capNotional);
+          }
+        } else {
+          notional = equity * cfg.positionFraction * cfg.leverage;
+        }
+        if (notional <= 0) continue;
         open.push({
           side: sig.side,
           qty: notional / fill,
           fill,
           notional,
-          tp: fill * (1 + dir * cfg.tpPct),
-          sl: fill * (1 - dir * cfg.slPct),
+          sizingCapped,
+          tp,
+          sl,
           entryIndex: i,
           entryTime: bar.time,
           signalIndex: sig.index,
@@ -221,13 +263,21 @@ export function runBacktest(
         const xf = exitFill(p.side, raw, cfg.slippagePct);
         const exitNotional = p.qty * xf;
         const feesQuote = cfg.feesPct * (p.notional + exitNotional);
-        const fundingPaid = fundingPerBarPct * p.notional * barsHeld;
+        // Pre-Phase-20 K: funding is SIDE-AWARE (the same convention M15 fixed
+        // in paper): a LONG pays a positive rate, a SHORT is mirrored (receives
+        // it). The old unsigned accrual charged shorts — a latent bug while the
+        // default rate was 0. Signed: negative fundingPaid = income.
+        const fundingPaid = (p.side === "LONG" ? 1 : -1) * fundingPerBarPct * p.notional * barsHeld;
         const grossQuote =
           p.side === "LONG" ? (xf - p.fill) * p.qty : (p.fill - xf) * p.qty;
         const pnlQuote = grossQuote - feesQuote - fundingPaid;
         cash += pnlQuote;
         const grossReturnPct =
           p.side === "LONG" ? xf / p.fill - 1 : 1 - xf / p.fill;
+        // Pre-Phase-20 K: netReturn is EXACT — gross − fees − funding, all as
+        // return fractions. pnlQuote / entryNotional is the same number by
+        // construction; the two must never diverge again.
+        const fundingReturnPct = fundingPaid / p.notional;
         trades.push({
           labelingVersion: LABELING_VERSION,
           signalIndex: p.signalIndex,
@@ -243,7 +293,12 @@ export function runBacktest(
           exitPrice: xf,
           outcome: touch ?? "TIME",
           grossReturnPct,
-          netReturnPct: grossReturnPct - 2 * cfg.feesPct,
+          netReturnPct: netReturnPctOf({
+            grossReturn: grossReturnPct,
+            feeReturn: 2 * cfg.feesPct,
+            fundingReturn: fundingReturnPct,
+          }),
+          sizingCapped: p.sizingCapped,
           mfePct: Math.max(0, p.mfe),
           maePct: Math.max(0, p.mae),
           barsHeld,
@@ -275,6 +330,7 @@ export function runBacktest(
     equityCurve,
     trades,
     metrics: computeMetrics(equityCurve, trades, cfg, notionalTraded),
+    sizingModel: cfg.sizingModel ?? "FRACTION",
   };
 }
 

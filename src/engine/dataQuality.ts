@@ -9,6 +9,15 @@
 
 import type { Candle } from "./indicators";
 import { stdev } from "./indicators";
+import { FEATURE_LOOKBACK_NEEDED } from "./features";
+
+/**
+ * Pre-Phase-20 D: the scan-level minimum is the FEATURE engine's minimum.
+ * The old floor (40) admitted 40–50 candle series that then silently produced
+ * feature-less "analysis" (computeFeatures → null → unknownRegime) presented
+ * as precise output. One floor, documented: ≥ 51 closed candles.
+ */
+const CANDLE_MIN_COUNT = FEATURE_LOOKBACK_NEEDED;
 
 /** Candle interval in milliseconds per app timeframe (kline open-time spacing). */
 export const TF_MS: Record<string, number> = {
@@ -37,11 +46,20 @@ export interface DataQualityReport {
   issues: DqIssue[];
   /** Max consecutive missing-candle gap found (0 = none). */
   maxGap: number;
-  /** Staleness of the newest candle in bars (0 = current bar). */
+  /** Staleness of the newest candle CLOSE in bars (0 = closed within one interval). */
   staleBars: number;
+  /**
+   * Formal closed-candle policy verdict (Pre-Phase-20 remediation B): the
+   * newest candle is CLOSED iff `nowMs ≥ openTime + interval`. False means the
+   * bar may still be forming — analysis consumers must drop it (the fetch
+   * chokepoint in exchanges.ts already does) or explicitly justify keeping it.
+   */
+  lastCandleClosed: boolean;
+  /** Newest candle open time, normalized to ms (last element's time). */
+  lastOpenTimeMs: number | undefined;
+  /** Newest candle close time in ms (open + interval) when the timeframe is known. */
+  lastCloseTimeMs: number | undefined;
 }
-
-const CANDLE_MIN_COUNT = 40;
 
 /**
  * Full integrity check over an ordered candle series (oldest → newest).
@@ -115,11 +133,11 @@ export function checkCandleQuality(
     });
   }
 
-  // ---- Partial final candle: newest bar still forming (heuristic — the last
-  // candle's range must not exceed the max range of the prior 50 bars by a
-  // large factor; a half-formed bar has a truncated range). Conservative: only
-  // flags when the excess is extreme, because genuine volatility spikes can
-  // legitimately produce outsized bars. ----
+  // ---- Partial/suspicious final candle — HONESTLY NAMED: candle range is NOT
+  // proof of partiality. A half-formed bar has a truncated range (smaller, not
+  // larger), while a large range is usually genuine volatility. This check is
+  // retained ONLY as an anomaly detector on the CLOSED tail; the authoritative
+  // forming-bar determination is the time-based lastCandleClosed above. ----
   const last = candles[candles.length - 1];
   if (candles.length >= 51 && last) {
     let maxPriorRange = 0;
@@ -130,9 +148,9 @@ export function checkCandleQuality(
     const lastRange = last.high - last.low;
     if (maxPriorRange > 0 && lastRange > maxPriorRange * 4) {
       issues.push({
-        code: "PARTIAL_FINAL_CANDLE",
+        code: "SUSPICIOUS_LAST_CANDLE",
         severity: "warn",
-        message: "Final candle range is >4x the max of the prior 50 — may be a partially formed bar",
+        message: "Final closed candle range is >4x the max of the prior 50 — anomalous volatility (range alone is NOT proof of a partial bar)",
       });
     }
   }
@@ -165,20 +183,35 @@ export function checkCandleQuality(
     }
   }
 
-  // ---- Staleness: newest candle older than 2 interval widths from now ----
-  // (The newest kline is usually the still-forming bar, so its open time is
-  // normally within one interval of now.)
+  // ---- Closed-candle policy + staleness (measured from the bar CLOSE, not
+  // its open). A kline row is CLOSED iff `now ≥ openTime + interval`; before
+  // that the bar is still forming and its OHLCV are provisional. Staleness is
+  // the number of full intervals since the last CLOSED bar, so a series whose
+  // newest row is the just-opened forming bar is 0 bars stale by definition. ----
   let staleBars = 0;
   let maxGap = 0;
+  let lastCandleClosed = true;
+  let lastOpenTimeMs: number | undefined;
+  let lastCloseTimeMs: number | undefined;
   if (tf > 0 && candles.length > 0) {
-    const newestOpenMs = candles[candles.length - 1].time * unit;
-    const age = nowMs - newestOpenMs;
+    const newest = candles[candles.length - 1];
+    lastOpenTimeMs = newest.time * unit;
+    lastCloseTimeMs = lastOpenTimeMs + tf;
+    lastCandleClosed = nowMs >= lastCloseTimeMs;
+    if (!lastCandleClosed) {
+      issues.push({
+        code: "FORMING_FINAL_CANDLE",
+        severity: "info",
+        message: "Newest candle is still forming (now < open + interval) — dropped at the fetch chokepoint per the closed-candle policy",
+      });
+    }
+    const age = nowMs - lastCloseTimeMs; // time since the newest bar finished
     if (age > tf * 2) {
       staleBars = Math.floor(age / tf);
       issues.push({
         code: "STALE_CANDLES",
         severity: "error",
-        message: `Newest candle is ~${staleBars} bars old (exceeds 2-bar staleness limit)`,
+        message: `Newest candle closed ~${staleBars} bars ago (exceeds 2-bar staleness limit)`,
       });
     }
 
@@ -210,7 +243,7 @@ export function checkCandleQuality(
     issues.push({
       code: "INSUFFICIENT_CANDLES",
       severity: "error",
-      message: `Only ${candles.length} candles available; ≥ ${CANDLE_MIN_COUNT} required`,
+      message: `INSUFFICIENT_DATA: only ${candles.length} candles available; ≥ ${CANDLE_MIN_COUNT} closed candles required (feature-engine minimum)`,
     });
   }
 
@@ -229,5 +262,8 @@ export function checkCandleQuality(
     issues,
     maxGap,
     staleBars,
+    lastCandleClosed,
+    lastOpenTimeMs,
+    lastCloseTimeMs,
   };
 }

@@ -152,15 +152,68 @@ const schema = defineSchema(
       embargoBars: v.number(),
       validationFraction: v.number(),
       threshold: v.number(),
-      metrics: v.any(),
-      classBalance: v.any(),
+      // Pre-Phase-20 P: OutOfSampleMetrics shape (typed — scored at the gate).
+      metrics: v.object({
+        rocAuc: v.union(v.number(), v.null()),
+        prAuc: v.union(v.number(), v.null()),
+        brier: v.union(v.number(), v.null()),
+        precisionRecallF1: v.object({
+          precision: v.union(v.number(), v.null()),
+          recall: v.union(v.number(), v.null()),
+          f1: v.union(v.number(), v.null()),
+        }),
+        confusion: v.object({
+          tp: v.number(),
+          fp: v.number(),
+          tn: v.number(),
+          fn: v.number(),
+        }),
+        calibrationBins: v.array(
+          v.object({
+            binLow: v.number(),
+            binHigh: v.number(),
+            count: v.number(),
+            meanPredicted: v.number(),
+            empiricalRate: v.number(),
+          }),
+        ),
+      }),
+      classBalance: v.object({
+        positives: v.number(),
+        negatives: v.number(),
+        positiveRate: v.union(v.number(), v.null()),
+      }),
       // Phase 7: full reproducibility artifact (spec §43/§44/§48)
       selectedFeatures: v.optional(v.array(v.string())),
-      standardizer: v.optional(v.any()),
+      // Pre-Phase-20 P: scoring-critical — typed (Standardizer: { mean, std }).
+      standardizer: v.optional(
+        v.object({ mean: v.array(v.number()), std: v.array(v.number()) }),
+      ),
       modelWeights: v.optional(v.array(v.number())),
       modelBias: v.optional(v.number()),
-      calibration: v.optional(v.any()), // PlattCalibration or null
+      calibration: v.optional(
+        v.union(
+          v.object({
+            calibrationVersion: v.string(),
+            status: v.union(v.literal("APPLIED"), v.literal("NOT_JUSTIFIED")),
+            a: v.union(v.number(), v.null()),
+            b: v.union(v.number(), v.null()),
+            reason: v.union(v.string(), v.null()),
+            oofBrierBefore: v.union(v.number(), v.null()),
+            oofBrierAfter: v.union(v.number(), v.null()),
+          }),
+          v.null(), // explicitly "not applied" — distinct from absent
+        ),
+      ), // PlattCalibration or null (typed per Pre-Phase-20 P)
       walkForward: v.optional(v.any()), // WalkForwardOutcome (APPLIED or NOT_JUSTIFIED + reason)
+      // Pre-Phase-20 G/H: explicit validation status — NOT_VALIDATED (no
+      // out-of-sample evidence worth the name) / ADVISORY (some OOS evidence,
+      // below the validated bar) / VALIDATED (purged walk-forward applied with
+      // meaningful AUC + sample). Absent on pre-gate artifacts ⇒ read as
+      // NOT_VALIDATED (see effectiveValidationStatus in ml.ts).
+      validationStatus: v.optional(
+        v.union(v.literal("NOT_VALIDATED"), v.literal("ADVISORY"), v.literal("VALIDATED")),
+      ),
       trainedAt: v.number(),
     })
       .index("by_user", ["userId"])

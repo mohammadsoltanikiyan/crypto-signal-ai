@@ -36,6 +36,7 @@ import { rsi, macd, ema } from "../engine/indicators";
 import { computeFeatures, FEATURE_NAMES, type FeatureSet } from "../engine/features";
 import type { Category } from "../engine/weightConfig";
 import { checkCandleQuality, type DataQualityReport } from "../engine/dataQuality";
+import { validationStatusOf } from "../engine/ml/pipeline";
 import { signalPruneCount } from "../engine/observability";
 
 /** Master Phase 18 (F2): watchlist size cap — see addWatchlist. */
@@ -460,8 +461,16 @@ async function applyLiveMlGate(
     modelWeights?: number[];
     modelBias?: number;
     calibration?: { status: string; a: number | null; b: number | null } | null;
+    validationStatus?: "NOT_VALIDATED" | "ADVISORY" | "VALIDATED";
+    metrics?: { rocAuc?: number | null } | null;
+    validationRows?: number;
+    walkForward?: { status: string } | null;
   } | null;
   if (!model?.selectedFeatures?.length || !model.standardizer || !model.modelWeights) return result;
+  // Pre-Phase-20 G/H: artifacts trained before the validation-status gate carry
+  // no status field — they are NOT_VALIDATED by definition, not silently
+  // upgraded. Status derives from the persisted artifact, never from hope.
+  const validationStatus = effectiveValidationStatus(model);
 
   const artifact: StoredModelArtifact = {
     modelVersion: model.modelVersion,
@@ -478,7 +487,8 @@ async function applyLiveMlGate(
   return applyMlGateToResult(result, artifact, values, {
     hardBlockPct: ML_HARD_BLOCK_PROB,
     warnPct: ML_WARN_PROB,
-  });
+    validationStatus,
+  } as Parameters<typeof applyMlGateToResult>[3]);
 }
 
 async function scanOne(
@@ -581,6 +591,26 @@ async function scanOne(
     ...(gated !== result ? { mlModelVersion: (gated as { mlModelVersion?: string }).mlModelVersion } : {}),
   });
   return gated;
+}
+
+/**
+ * Pre-Phase-20 G/H: resolve a model artifact's honest validation status.
+ * Artifacts trained before the status gate have no persisted field — their
+ * evidence is at best a single held-out split (the walk-forward result was
+ * never re-derivable at gate time), so they are evaluated through the stricter
+ * single-split branch: NOT_VALIDATED by definition.
+ */
+function effectiveValidationStatus(model: {
+  validationStatus?: "NOT_VALIDATED" | "ADVISORY" | "VALIDATED";
+  validationRows?: number;
+  metrics?: { rocAuc?: number | null } | null;
+}): "NOT_VALIDATED" | "ADVISORY" | "VALIDATED" {
+  if (model.validationStatus) return model.validationStatus;
+  return validationStatusOf(
+    { status: "NOT_JUSTIFIED", reason: "LEGACY_ARTIFACT_NO_STATUS_FIELD" },
+    model.validationRows ?? 0,
+    model.metrics?.rocAuc ?? null,
+  );
 }
 
 /**

@@ -10,10 +10,12 @@ import type { Candle } from "./indicators";
 const HOUR = 3_600_000;
 const NOW = 1_700_000_000_000;
 
-/** Clean 1h series of `n` candles ending 10 minutes before `nowMs`. */
+/** Clean 1h series of `n` CLOSED candles ending 70 minutes before `nowMs`.
+ *  (Pre-Phase-20 B: every fixture bar satisfies the formal closed-candle
+ *  policy — now ≥ open + 1h — so tests target other integrity dimensions.) */
 function cleanSeries(n: number, nowMs = NOW): Candle[] {
   const out: Candle[] = [];
-  const t0 = nowMs - 10 * 60_000 - (n - 1) * HOUR;
+  const t0 = nowMs - 70 * 60_000 - (n - 1) * HOUR;
   let price = 100;
   for (let i = 0; i < n; i++) {
     const drift = (i % 7) - 3; // small oscillation
@@ -146,8 +148,31 @@ describe("checkCandleQuality — warnings (degraded but usable)", () => {
     // injected bar needs range > 4 × maxPriorRange (≈2.8); 5.0 clears it.
     cs[59] = { time: cs[59].time, open: 100, high: 105, low: 100, close: 104, volume: 1000 };
     const r = checkCandleQuality(cs, "1h", "ms", NOW);
-    expect(r.issues.some((i) => i.code === "PARTIAL_FINAL_CANDLE" && i.severity === "warn")).toBe(true);
+    // Pre-Phase-20 B: renamed from PARTIAL_FINAL_CANDLE — candle range is NOT
+    // proof of partiality; this is an anomaly detector on the CLOSED tail.
+    expect(r.issues.some((i) => i.code === "SUSPICIOUS_LAST_CANDLE" && i.severity === "warn")).toBe(true);
     expect(r.ok).toBe(true);
+  });
+
+  test("forming final candle (now < open + interval) is classified not-closed", () => {
+    const cs = cleanSeries(60);
+    cs[59] = { ...cs[59], time: NOW - 10 * 60_000 }; // opened 10 min ago, 1h bar
+    const r = checkCandleQuality(cs, "1h", "ms", NOW);
+    expect(r.lastCandleClosed).toBe(false);
+    expect(r.lastCloseTimeMs).toBe(cs[59].time + HOUR);
+    expect(r.issues.some((i) => i.code === "FORMING_FINAL_CANDLE" && i.severity === "info")).toBe(true);
+    // A forming bar is NOT staleness — the bar simply has not finished.
+    expect(r.staleBars).toBe(0);
+    expect(r.ok).toBe(true);
+  });
+
+  test("just-closed final candle is classified closed and 0 bars stale", () => {
+    const cs = cleanSeries(60);
+    cs[59] = { ...cs[59], time: NOW - HOUR - 60_000 }; // closed 1 min ago
+    const r = checkCandleQuality(cs, "1h", "ms", NOW);
+    expect(r.lastCandleClosed).toBe(true);
+    expect(r.staleBars).toBe(0);
+    expect(r.lastCloseTimeMs).toBe(cs[59].time + HOUR);
   });
 });
 

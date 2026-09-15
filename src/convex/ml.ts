@@ -121,6 +121,7 @@ async function trainMetaModelImpl(
       modelBias: artifacts.model.bias,
       calibration: artifacts.calibration,
       walkForward: artifacts.walkForward,
+      validationStatus: artifacts.validationStatus,
     })) as string;
 
     return {
@@ -195,6 +196,10 @@ export const recordModel = internalMutation({
     modelBias: v.optional(v.number()),
     calibration: v.optional(v.any()),
     walkForward: v.optional(v.any()),
+    // Pre-Phase-20 G/H: explicit validation status, computed by the pipeline.
+    validationStatus: v.optional(
+      v.union(v.literal("NOT_VALIDATED"), v.literal("ADVISORY"), v.literal("VALIDATED")),
+    ),
   },
   handler: async (ctx, args) => {
     return await ctx.db.insert("mlModels", { ...args, trainedAt: Date.now() });

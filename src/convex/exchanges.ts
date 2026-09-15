@@ -20,6 +20,7 @@
 // Producer: Mohammad Mahdi Soltani Kiyan
 
 import type { Candle } from "../engine/indicators";
+import { TF_MS } from "../engine/dataQuality";
 import { oiChangePct, takerImbalance, type Deriv, type FundingPoint, type OIPoint, type Unavailable } from "../engine/derivatives";
 import type { MarketType } from "../engine/weightConfig";
 
@@ -164,9 +165,11 @@ const BYBIT_OI_INTERVAL: Record<Timeframe, string> = { "15m": "15min", "1h": "1h
 const KUCOIN_GRANULARITY: Record<Timeframe, string> = { "15m": "15", "1h": "60", "4h": "240", "1d": "1440" };
 const OKX_BAR: Record<Timeframe, string> = { "15m": "15m", "1h": "1H", "4h": "4H", "1d": "1D" };
 
-type KlineLayout = "binance" | "bybit" | "kucoin" | "okx";
+/** Exported for Pre-Phase-20 R failure-injection tests (malformed responses). */
+export type KlineLayout = "binance" | "bybit" | "kucoin" | "okx";
 
-function parseKlinesGeneric(raw: unknown, layout: KlineLayout): KlineWithTaker[] {
+/** Exported for Pre-Phase-20 R failure-injection tests (malformed responses). */
+export function parseKlinesGeneric(raw: unknown, layout: KlineLayout): KlineWithTaker[] {
   const out: KlineWithTaker[] = [];
   const push = (o: number, h: number, l: number, c: number, v: number, t: number, tb?: number) => {
     if ([o, h, l, c].every((x) => Number.isFinite(x))) {
@@ -176,27 +179,34 @@ function parseKlinesGeneric(raw: unknown, layout: KlineLayout): KlineWithTaker[]
       });
     }
   };
+  // Pre-Phase-20 R: a malformed venue response (valid JSON, wrong shape) must
+  // degrade to an empty list — the caller's ≥40-candle floor then yields null
+  // and the scan reports NO_DATA — never a thrown TypeError mid-scan.
   if (layout === "binance") {
+    if (!Array.isArray(raw)) return out;
     for (const row of raw as unknown[][]) {
       // Binance layout: [openTime, open, high, low, close, volume, ..., takerBuyBase, ...]
-      push(Number(row[1]), Number(row[2]), Number(row[3]), Number(row[4]), Number(row[5]), Number(row[0]), Number(row[9]));
+      push(Number(row?.[1]), Number(row?.[2]), Number(row?.[3]), Number(row?.[4]), Number(row?.[5]), Number(row?.[0]), Number(row?.[9]));
     }
   } else if (layout === "bybit") {
-    const list = (raw as { result?: { list?: string[][] } }).result?.list ?? [];
+    const list = (raw as { result?: { list?: string[][] } } | null)?.result?.list;
+    if (!Array.isArray(list)) return out;
     for (const row of list) {
-      push(Number(row[1]), Number(row[2]), Number(row[3]), Number(row[4]), Number(row[5]), Number(row[0]));
+      push(Number(row?.[1]), Number(row?.[2]), Number(row?.[3]), Number(row?.[4]), Number(row?.[5]), Number(row?.[0]));
     }
     out.reverse();
   } else if (layout === "kucoin") {
-    const data = (raw as { data?: string[][] }).data ?? [];
+    const data = (raw as { data?: string[][] } | null)?.data;
+    if (!Array.isArray(data)) return out;
     for (const row of data) {
-      push(Number(row[3]), Number(row[4]), Number(row[5]), Number(row[2]), Number(row[6]), Number(row[0]));
+      push(Number(row?.[3]), Number(row?.[4]), Number(row?.[5]), Number(row?.[2]), Number(row?.[6]), Number(row?.[0]));
     }
     out.reverse();
   } else {
-    const data = (raw as { data?: string[][] }).data ?? [];
+    const data = (raw as { data?: string[][] } | null)?.data;
+    if (!Array.isArray(data)) return out;
     for (const row of data) {
-      push(Number(row[1]), Number(row[2]), Number(row[3]), Number(row[4]), Number(row[5]), Number(row[0]));
+      push(Number(row?.[1]), Number(row?.[2]), Number(row?.[3]), Number(row?.[4]), Number(row?.[5]), Number(row?.[0]));
     }
     out.reverse();
   }
@@ -243,9 +253,37 @@ async function fetchKlines(
     }
     const raw = await fetchJson(url, exchange);
     if (!raw) return null;
-    const out = parseKlinesGeneric(raw, layout);
-    return out.length >= 40 ? out : null;
+    const parsed = parseKlinesGeneric(raw, layout);
+    // ---- Closed-candle policy + integrity normalization (Pre-Phase-20 B) ----
+    // This is the single chokepoint every kline consumer flows through (scan,
+    // chart, settle, manual close, ML scripts), so the policy is applied
+    // exactly once (see normalizeClosedCandles):
+    //   dedupe → sort oldest → newest → drop still-forming bars. A forming bar
+    //   can only be re-classified closed after the cache TTL, which errs
+    //   conservative (fewer bars, never provisional data). DQ independently
+    //   re-derives the closure verdict per report.
+    const unit = timeUnitFor(exchange) === "s" ? 1000 : 1;
+    const interval = unit * (TF_MS[timeframe] ?? 0);
+    const normalized = normalizeClosedCandles(parsed, interval, Date.now());
+    return normalized.length >= 40 ? normalized : null;
   });
+}
+
+/**
+ * Pre-Phase-20 B/R: the closed-candle policy as a pure function (unit-tested).
+ * `intervalMs` is the bar interval ALREADY normalized to the same time unit as
+ * the candle stamps (ms venue → ms; KuCoin seconds venue → seconds × 1000).
+ * Unknown interval (≤ 0) keeps every candle — DQ flags the unknown timeframe.
+ */
+export function normalizeClosedCandles<
+  C extends { time: number },
+>(candles: C[], intervalMs: number, nowMs: number): C[] {
+  const byOpen = new Map<number, C>();
+  for (const c of candles) byOpen.set(c.time, c); // dedupe: last row wins
+  return [...byOpen.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .filter(([t]) => intervalMs <= 0 || nowMs >= t + intervalMs) // drop forming
+    .map(([, c]) => c);
 }
 
 // =========================

@@ -24,11 +24,12 @@ import {
   checkBarrier,
   entryFill,
   exitFill,
+  netReturnPctOf,
   type BarrierOutcome,
   type LabelSide,
 } from "./labeling";
 
-export const PAPER_VERSION = "paper-2.0.0";
+export const PAPER_VERSION = "paper-2.1.0"; // Pre-Phase-20 K: exact net accounting
 
 // --- Documented priors (spec §8: explicit, versioned, NOT empirically tuned) ---
 /** One-way taker fee as a fraction of notional (4 bps). */
@@ -430,7 +431,14 @@ export function settlePaperPosition(
     exitTime: exitBar.time,
     exitPrice: xf,
     grossReturnPct,
-    netReturnPct: grossReturnPct - 2 * pos.feesPct,
+    // Pre-Phase-20 K: netReturn is EXACT — gross − fees − funding (fundingPaid
+    // is signed; positive = paid cost). pnlQuote / notional matches by
+    // construction.
+    netReturnPct: netReturnPctOf({
+      grossReturn: grossReturnPct,
+      feeReturn: 2 * pos.feesPct,
+      fundingReturn: fundingPaid / pos.notional,
+    }),
     mfePct: Math.max(0, mfe),
     maePct: Math.max(0, mae),
     barsHeld,

@@ -394,16 +394,27 @@ describe("applyMlGateToResult", () => {
     return { side, probability, gate, reasons };
   }
 
-  test("overrides heuristic probability and gate line; keeps other reasons", () => {
+  test("overrides heuristic probability and gate line; keeps other reasons (status ADVISORY)", () => {
     const r = result("LONG", 70, "PASS", [
       "Gate PASS: win probability 70%",
       "Trend BULL: EMA stack aligned",
     ]);
-    const out = applyMlGateToResult(r, artifact, { x1: 0 }, { hardBlockPct: 35, warnPct: 50.1 });
+    // Pre-Phase-20 G/H: probability adoption requires a status above
+    // NOT_VALIDATED — the old unconditional pin, now made explicit.
+    const out = applyMlGateToResult(r, artifact, { x1: 0 }, { hardBlockPct: 35, warnPct: 50.1, validationStatus: "ADVISORY" });
     expect(out.probability).toBeCloseTo(50, 6);
     expect(out.gate).toBe("WARN"); // 50 < 50.1 → warn zone
     expect(out.reasons.some((x) => x.includes("Trend BULL"))).toBe(true);
     expect(out.reasons.some((x) => x.startsWith("Gate PASS: win probability"))).toBe(false);
+    expect(out.reasons.some((x) => x.includes("status ADVISORY"))).toBe(true);
+  });
+
+  test("NOT_VALIDATED model: gate from the score but heuristic probability stands (mandate §28)", () => {
+    const r = result("LONG", 70, "PASS", ["Gate PASS: win probability 70%"]);
+    const out = applyMlGateToResult(r, artifact, { x1: 0 }, { hardBlockPct: 35, warnPct: 50.1 });
+    expect(out.gate).toBe("WARN"); // gate still applied from the raw score
+    expect(out.probability).toBe(70); // score NOT adopted — heuristic value stands
+    expect(out.reasons.some((x) => x.includes("NOT VALIDATED"))).toBe(true);
   });
 
   test("PASS at exactly the warn boundary: p < warn is strict", () => {
@@ -416,7 +427,7 @@ describe("applyMlGateToResult", () => {
     const a = { ...artifact, weights: [-3] }; // sigmoid(−3·std(x))… use x1=0 → 0.5; need low p
     const lowArtifact = { ...artifact, bias: -4 }; // sigmoid(−4) ≈ 0.018 → 1.8%
     const r = result("LONG", 80, "PASS", ["Gate PASS: win probability 80%"]);
-    const out = applyMlGateToResult(r, lowArtifact, { x1: 0 }, { hardBlockPct: 35, warnPct: 50 });
+    const out = applyMlGateToResult(r, lowArtifact, { x1: 0 }, { hardBlockPct: 35, warnPct: 50, validationStatus: "ADVISORY" });
     expect(out.gate).toBe("BLOCK");
     expect(out.probability).toBe(1.8); // sigmoid(−4)·100 = 1.798… → rounded to 1 decimal
     expect(out.reasons.some((x) => x.includes("ML model probability 1.8%"))).toBe(true);
@@ -437,7 +448,7 @@ describe("applyMlGateToResult", () => {
       "Gate BLOCK: win probability 70% below 35%",
       "Gate BLOCK: risk engine veto on entry",
     ]);
-    const out = applyMlGateToResult(r, hiArtifact, { x1: 0 }, { hardBlockPct: 35, warnPct: 50 });
+    const out = applyMlGateToResult(r, hiArtifact, { x1: 0 }, { hardBlockPct: 35, warnPct: 50, validationStatus: "ADVISORY" });
     expect(out.gate).toBe("BLOCK");
     expect(out.reasons.some((x) => x.includes("risk veto upheld"))).toBe(true);
   });

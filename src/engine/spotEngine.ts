@@ -124,13 +124,13 @@ export function runSpotScan(input: SpotScanInput): SpotEngineResult {
           ? "WARN"
           : "PASS";
   if (gate === "BLOCK" && side !== "HOLD") {
-    reasons.push(`Gate BLOCK: win probability ${probability.toFixed(0)}% below ${ML_HARD_BLOCK_PROB}%`);
+    reasons.push(`Gate BLOCK: confidence ${probability.toFixed(0)}% below ${ML_HARD_BLOCK_PROB}% — heuristic blend, NOT a validated probability`);
   } else if (gate === "BLOCK" && side === "HOLD") {
     reasons.push("Gate BLOCK: HOLD verdict — no tradeable edge");
   } else if (gate === "WARN") {
-    reasons.push(`Gate WARN: win probability ${probability.toFixed(0)}% below ${ML_WARN_PROB}%`);
+    reasons.push(`Gate WARN: confidence ${probability.toFixed(0)}% below ${ML_WARN_PROB}% — heuristic blend, NOT a validated probability`);
   } else if (gate === "PASS") {
-    reasons.push(`Gate PASS: win probability ${probability.toFixed(0)}%`);
+    reasons.push(`Gate PASS: confidence ${probability.toFixed(0)}% — heuristic blend, NOT a validated probability`);
   }
 
   // --- REGIME + RISK (Phase 4 / Master Phase 13) ---

@@ -34,6 +34,7 @@ import {
   type Timeframe,
 } from "./exchanges";
 import { TF_MS } from "../engine/dataQuality";
+import { netReturnPctOf } from "../engine/labeling";
 import {
   PAPER_VERSION,
   PAPER_FEES_PCT,
@@ -236,6 +237,40 @@ export const getSignalMetaInternal = internalQuery({
   handler: async (ctx, { id }) => {
     const s = await ctx.db.get(id);
     return s ? { mlModelVersion: s.mlModelVersion ?? null } : null;
+  },
+});
+
+/**
+ * Pre-Phase-20 N (mandate §22): full integrity check of a claimed origin
+ * signal before a paper position may reference it. Auth-scoped and
+ * ownership-checked inside the query — a foreign or nonexistent id is
+ * indistinguishable to the caller (SIGNAL_NOT_FOUND) so no cross-user
+ * probing is possible.
+ */
+export const getSignalForPaperIntegrityInternal = internalQuery({
+  args: {
+    id: v.id("signals"),
+    userId: v.id("users"),
+    symbol: v.string(),
+    exchange: v.string(),
+    timeframe: v.string(),
+    marketType: v.union(v.literal("SPOT"), v.literal("FUTURES")),
+    side: v.union(v.literal("LONG"), v.literal("SHORT")),
+  },
+  handler: async (ctx, { id, userId, symbol, exchange, timeframe, marketType, side }) => {
+    const s = await ctx.db.get(id);
+    if (!s) return { ok: false as const, reason: "SIGNAL_NOT_FOUND" };
+    if (s.userId !== userId) return { ok: false as const, reason: "SIGNAL_NOT_FOUND" };
+    const mismatches: string[] = [];
+    if (s.symbol !== symbol) mismatches.push("symbol");
+    if (s.exchange !== exchange) mismatches.push("exchange");
+    if (s.timeframe !== timeframe) mismatches.push("timeframe");
+    if (s.marketType !== marketType) mismatches.push("marketType");
+    if (s.side !== side) mismatches.push("side");
+    if (mismatches.length > 0) {
+      return { ok: false as const, reason: `SIGNAL_MISMATCH(${mismatches.join(",")})` };
+    }
+    return { ok: true as const, mlModelVersion: s.mlModelVersion ?? null };
   },
 });
 
@@ -545,6 +580,48 @@ async function openPaperPositionImpl(
   if (!(args.price > 0) || !Number.isFinite(args.price)) {
     throw new Error("Invalid entry price — scan the pair first.");
   }
+  // Pre-Phase-20 N: entry-price sanity against the LIVE price. A stale signal
+  // price (or a typo'd manual entry) must be refused, not filled — paper or
+  // not, a position at a nonexistent price corrupts every downstream statistic.
+  try {
+    const tk = await fetchTicker(args.exchange as ExchangeName, args.symbol, args.marketType);
+    if (tk && Number.isFinite(tk.price) && tk.price > 0) {
+      if (args.price > tk.price * 1.25 || args.price < tk.price * 0.75) {
+        throw new Error(
+          `Entry price ${args.price} is far from the live price ${tk.price} — re-scan the pair and enter at the current price.`,
+        );
+      }
+    }
+    // Ticker unavailable → no opinion; the fill is still slippage-adjusted.
+  } catch (e) {
+    if (e instanceof Error && e.message.includes("live price")) throw e; // sanity rejection is real
+    // genuine fetch failure → sanity check unavailable, proceed without it
+  }
+  // Pre-Phase-20 N (mandate §22): when the open cites an origin signal, the
+  // link is VALIDATED, not trusted — same user, and symbol/exchange/timeframe/
+  // marketType/side must all match. Foreign ids are rejected (indistinguishable
+  // from nonexistent — no cross-user probing). This prevents mismatched
+  // signal/position records forever.
+  let signalMlVersion: string | undefined;
+  if (args.signalId) {
+    const integrity = (await ctx.runQuery(
+      internal.paper.getSignalForPaperIntegrityInternal,
+      {
+        id: args.signalId,
+        userId,
+        symbol: args.symbol,
+        exchange: args.exchange,
+        timeframe: args.timeframe,
+        marketType: args.marketType,
+        side: args.side,
+      },
+    )) as { ok: boolean; reason?: string; mlModelVersion?: string | null };
+    if (!integrity.ok) {
+      throw new Error(`Signal integrity check failed: ${integrity.reason}`);
+    }
+    signalMlVersion = integrity.mlModelVersion ?? undefined;
+  }
+
   const account = await ctx.runQuery(internal.paper.getAccountInternal, {
     userId,
     marketType: args.marketType,
@@ -755,9 +832,7 @@ async function openPaperPositionImpl(
     slippageNote: (plan.slippageNote ?? fundingNote) ?? undefined,
     fundingPctPer8h: args.marketType === "FUTURES" ? fundingPctPer8h : undefined,
     strategyVersion: STRATEGY_VERSION,
-    mlModelVersion: args.signalId
-      ? ((await ctx.runQuery(internal.paper.getSignalMetaInternal, { id: args.signalId }))?.mlModelVersion ?? undefined)
-      : undefined,
+    mlModelVersion: signalMlVersion,
     // Master Phase 16: cluster identity + guard audit.
     baseAsset: fingerprintOf(args.symbol).base,
     quoteAsset: fingerprintOf(args.symbol).quote,
@@ -1004,7 +1079,12 @@ async function closePaperPositionImpl(
     exitTime: Date.now(),
     exitPrice: fill,
     grossReturnPct,
-    netReturnPct: grossReturnPct - 2 * pos.feesPct,
+    // Pre-Phase-20 K: EXACT net — funding over the actual hold is part of net.
+    netReturnPct: netReturnPctOf({
+      grossReturn: grossReturnPct,
+      feeReturn: 2 * pos.feesPct,
+      fundingReturn: pos.notional > 0 ? fundingPaid / pos.notional : 0,
+    }),
     mfePct: 0, // excursion stats are settlement-time only; manual closes skip them
     maePct: 0,
     // (M15 funding + exit slippage are recorded with the values below)
