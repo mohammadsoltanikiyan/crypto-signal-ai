@@ -323,15 +323,23 @@ function list() {
 function verify() {
   const file = join(MANIFESTS, "checksums.jsonl");
   if (!existsSync(file)) { console.log("no checksums recorded"); return; }
-  let ok = 0, fail = 0;
+  // Append-only checksum history: judge the LATEST record per file (older records
+  // for the same path are superseded history, not failures).
+  const latest = new Map<string, { dataset_id: string; sha256: string }>();
+  let records = 0;
   for (const l of readFileSync(file, "utf8").split("\n").filter((x) => x.trim())) {
     const r = JSON.parse(l);
-    const p = join(ROOT, r.file_path);
-    if (!existsSync(p)) { console.log(`MISSING ${r.dataset_id}`); fail++; continue; }
-    const h = sha256File(p);
+    records++;
+    latest.set(r.file_path, { dataset_id: r.dataset_id, sha256: r.sha256 });
+  }
+  let ok = 0, fail = 0;
+  for (const [p, r] of latest) {
+    const full = join(ROOT, p);
+    if (!existsSync(full)) { console.log(`MISSING ${r.dataset_id}`); fail++; continue; }
+    const h = sha256File(full);
     if (h === r.sha256) ok++; else { console.log(`CHECKSUM FAIL ${r.dataset_id}`); fail++; }
   }
-  console.log(`verify: ${ok} ok, ${fail} failed`);
+  console.log(`verify: ${ok} ok, ${fail} failed (${records} records, latest-per-file judged)`);
 }
 
 async function main() {

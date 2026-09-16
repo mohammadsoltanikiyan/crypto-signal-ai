@@ -887,6 +887,8 @@ export interface FoldResult21 {
   thresholdShort: number;
   /** Fold-local test AUC (diagnostics). */
   testAuc: number | null;
+  /** Phase 22 §A5: TRAIN-score quantiles per fold (strategy thresholds — never OOS-derived). */
+  trainQuantiles?: Record<string, number>;
 }
 
 export interface OofRecord {
@@ -1065,6 +1067,11 @@ export function runWalkForward21(
     const sortedTrain = [...foldTrainScores].sort((a, b) => a - b);
     const thrLong = quantileSorted(sortedTrain, 1 - q);
     const thrShort = quantileSorted(sortedTrain, q);
+    // Phase 22 §A5: train-side quantiles at the pre-registered strategy grid.
+    const trainQuantiles: Record<string, number> = {};
+    for (const p of [0.4, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75]) {
+      trainQuantiles[String(p)] = quantileSorted(sortedTrain, p);
+    }
     for (let idx = 0; idx < foldTrainScores.length; idx++) {
       trainScores.push(foldTrainScores[idx]!);
       trainY.push(y[idx]!);
@@ -1107,6 +1114,7 @@ export function runWalkForward21(
       thresholdLong: thrLong,
       thresholdShort: thrShort,
       testAuc: rocAucLocal(foldY, foldScores),
+      trainQuantiles,
     });
   }
 

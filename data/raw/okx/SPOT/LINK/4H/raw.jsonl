@@ -19016,3 +19016,6 @@
 {"exchange":"okx","marketType":"SPOT","symbol":"LINK/USDT","timeframe":"4H","timestamp":1515686400000,"open":1.125,"high":1.35,"low":1.125,"close":1.21,"volume":5345.522546,"quoteVolume":6270.510743,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"LINK/USDT","timeframe":"4H","timestamp":1515672000000,"open":1.198,"high":1.198,"low":1.149,"close":1.197,"volume":111.085938,"quoteVolume":131.85502,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"LINK/USDT","timeframe":"4H","timestamp":1515657600000,"open":1.172,"high":1.172,"low":1.149,"close":1.149,"volume":831.284305,"quoteVolume":973.372914,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"LINK/USDT","timeframe":"4H","timestamp":1789545600000,"open":10.76,"high":10.909,"low":10.68,"close":10.884,"volume":147391.145456,"quoteVolume":1591182.744385352,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"LINK/USDT","timeframe":"4H","timestamp":1789531200000,"open":10.824,"high":10.912,"low":10.746,"close":10.762,"volume":119846.265677,"quoteVolume":1298340.397378558,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"LINK/USDT","timeframe":"4H","timestamp":1789516800000,"open":10.888,"high":10.943,"low":10.768,"close":10.824,"volume":139310.621382,"quoteVolume":1513338.740098511,"confirm":1}

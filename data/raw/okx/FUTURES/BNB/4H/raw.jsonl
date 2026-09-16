@@ -8174,3 +8174,7 @@
 {"exchange":"okx","marketType":"FUTURES","symbol":"BNB/USDT","timeframe":"4H","timestamp":1671796800000,"open":245.01,"high":246.58,"low":240,"close":244.77,"volume":577594,"quoteVolume":1411413.0395,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"BNB/USDT","timeframe":"4H","timestamp":1671782400000,"open":246.34,"high":246.88,"low":244.02,"close":245.02,"volume":670999,"quoteVolume":1644337.0819,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"BNB/USDT","timeframe":"4H","timestamp":1671768000000,"open":252.74,"high":256.41,"low":245.69,"close":247.01,"volume":164063,"quoteVolume":404613.624,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"BNB/USDT","timeframe":"4H","timestamp":1789545600000,"open":709.3,"high":715.5,"low":703.8,"close":714,"volume":978829,"quoteVolume":6939666.434,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"BNB/USDT","timeframe":"4H","timestamp":1789531200000,"open":713.8,"high":715.7,"low":708.9,"close":709.3,"volume":572265,"quoteVolume":4081208.966,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"BNB/USDT","timeframe":"4H","timestamp":1789516800000,"open":711.7,"high":715.9,"low":707.4,"close":713.7,"volume":1231022,"quoteVolume":8770117.783,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"BNB/USDT","timeframe":"4H","timestamp":1789502400000,"open":719.1,"high":720.2,"low":708.3,"close":711.7,"volume":1006413,"quoteVolume":7180540.81,"confirm":1}

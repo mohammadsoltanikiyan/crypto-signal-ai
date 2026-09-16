@@ -17858,3 +17858,6 @@
 {"exchange":"okx","marketType":"SPOT","symbol":"ADA/USDT","timeframe":"4H","timestamp":1532361600000,"open":0.1695,"high":0.16969,"low":0.166,"close":0.166,"volume":280947.60644482,"quoteVolume":47446.07143643,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"ADA/USDT","timeframe":"4H","timestamp":1532347200000,"open":0.1701,"high":0.17499,"low":0.16819,"close":0.16939,"volume":504376.49867453,"quoteVolume":86311.62959815,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"ADA/USDT","timeframe":"4H","timestamp":1532332800000,"open":0.17599,"high":0.17699,"low":0.17,"close":0.17019,"volume":570788.05990214,"quoteVolume":99100.23644264,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"ADA/USDT","timeframe":"4H","timestamp":1789545600000,"open":0.194,"high":0.1956,"low":0.1926,"close":0.1948,"volume":4684970.2221,"quoteVolume":907971.69543632,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"ADA/USDT","timeframe":"4H","timestamp":1789531200000,"open":0.1949,"high":0.1969,"low":0.1941,"close":0.1941,"volume":3982291.7225,"quoteVolume":778993.03940049,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"ADA/USDT","timeframe":"4H","timestamp":1789516800000,"open":0.1955,"high":0.1959,"low":0.1923,"close":0.1948,"volume":5795715.657,"quoteVolume":1125962.00867216,"confirm":1}

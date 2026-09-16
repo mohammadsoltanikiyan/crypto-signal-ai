@@ -13106,3 +13106,6 @@
 {"exchange":"okx","marketType":"SPOT","symbol":"AVAX/USDT","timeframe":"4H","timestamp":1600790400000,"open":4.668,"high":4.861,"low":4.076,"close":4.485,"volume":1392793.3789,"quoteVolume":6212003.7779679,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"AVAX/USDT","timeframe":"4H","timestamp":1600776000000,"open":5.778,"high":6.136,"low":4.267,"close":4.668,"volume":1455349.6751,"quoteVolume":7584314.6376391,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"AVAX/USDT","timeframe":"4H","timestamp":1600761600000,"open":3.92,"high":10,"low":3.92,"close":5.777,"volume":832087.8185,"quoteVolume":4883194.7555097,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"AVAX/USDT","timeframe":"4H","timestamp":1789545600000,"open":7.241,"high":7.338,"low":7.19,"close":7.318,"volume":63063.03674,"quoteVolume":457333.444447519,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"AVAX/USDT","timeframe":"4H","timestamp":1789531200000,"open":7.287,"high":7.347,"low":7.236,"close":7.241,"volume":36061.086466,"quoteVolume":263651.705403727,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"AVAX/USDT","timeframe":"4H","timestamp":1789516800000,"open":7.271,"high":7.308,"low":7.197,"close":7.288,"volume":56416.837717,"quoteVolume":409461.670763234,"confirm":1}

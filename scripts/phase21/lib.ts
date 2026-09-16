@@ -16,7 +16,7 @@
 //
 // Producer: Mohammad Mahdi Soltani Kiyan
 
-import { readFileSync, existsSync, appendFileSync, mkdirSync, statSync, readdirSync } from "node:fs";
+import { readFileSync, existsSync, appendFileSync, writeFileSync, mkdirSync, statSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Candle } from "../../src/engine/indicators";
 import {
@@ -160,18 +160,22 @@ export function getScopeData(spec: ScopeSpec, mode: DatasetMode): ScopeData {
   const path = datasetPath(spec, mode);
 
   let rows: R21Row[];
-  if (existsSync(path)) {
+  const freshMeta = (() => {
+    if (!existsSync(path)) return null;
+    const first = JSON.parse(readFileSync(path, "utf8").split("\n")[0]!) as DatasetMeta & { kind: string };
+    return first.kind === "meta" ? first : null;
+  })();
+  // Stale-cache guard (Phase 22 B7): derived datasets are rebuilt — never appended
+  // to, never silently trusted — whenever the underlying candles moved forward.
+  const lastCandleTime = candles[candles.length - 1]!.time;
+  if (freshMeta && freshMeta.rowCount > 0 && freshMeta.lastTime >= lastCandleTime) {
     const lines = readFileSync(path, "utf8").split("\n").filter((l) => l.trim());
-    const metaLine = JSON.parse(lines[0]!) as DatasetMeta & { kind: string };
-    if (metaLine.kind === "meta" && metaLine.rowCount === lines.length - 1) {
-      rows = lines.slice(1).map((l) => {
-        const r = JSON.parse(l) as R21Row & { x: number[] };
-        return r;
-      });
-      return { candles, matrix, rows, meta: metaLine };
+    if (freshMeta.rowCount === lines.length - 1) {
+      rows = lines.slice(1).map((l) => JSON.parse(l) as R21Row & { x: number[] });
+      return { candles, matrix, rows, meta: freshMeta };
     }
   }
-  // Build fresh
+  // Build fresh (derived layer: rewrite, not append — raw archive stays immutable)
   if (mode === "CANDIDATES") {
     const scan = loadScanCache(spec.tf, spec.symbol, spec.marketType, candles.length);
     rows = buildScopeRows(candles, matrix, spec, LABELING, "CANDIDATES", { scores: scan as never });
@@ -190,7 +194,9 @@ export function getScopeData(spec: ScopeSpec, mode: DatasetMode): ScopeData {
     lastTime: rows[rows.length - 1]?.t ?? 0,
     builtAt: new Date().toISOString(),
   };
-  appendFileSync(path, JSON.stringify(meta) + "\n" + rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const payload = JSON.stringify(meta) + "\n" + rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+  if (existsSync(path)) writeFileSync(path, payload);
+  else appendFileSync(path, payload);
   return { candles, matrix, rows, meta };
 }
 

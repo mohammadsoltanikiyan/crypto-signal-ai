@@ -14282,3 +14282,6 @@
 {"exchange":"okx","marketType":"FUTURES","symbol":"ADA/USDT","timeframe":"4H","timestamp":1583856000000,"open":0.041,"high":0.041,"low":0.041,"close":0.041,"volume":0,"quoteVolume":0,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"ADA/USDT","timeframe":"4H","timestamp":1583841600000,"open":0.041,"high":0.041,"low":0.041,"close":0.041,"volume":0,"quoteVolume":0,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"ADA/USDT","timeframe":"4H","timestamp":1583827200000,"open":0.041,"high":0.041,"low":0.041,"close":0.041,"volume":1,"quoteVolume":4.1,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"ADA/USDT","timeframe":"4H","timestamp":1789545600000,"open":0.1938,"high":0.1954,"low":0.1924,"close":0.1946,"volume":312608.1,"quoteVolume":6053999.85,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"ADA/USDT","timeframe":"4H","timestamp":1789531200000,"open":0.1946,"high":0.1968,"low":0.1938,"close":0.1939,"volume":343667.4,"quoteVolume":6704186.744,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"ADA/USDT","timeframe":"4H","timestamp":1789516800000,"open":0.1953,"high":0.1957,"low":0.192,"close":0.1946,"volume":354552.9,"quoteVolume":6881306.077,"confirm":1}

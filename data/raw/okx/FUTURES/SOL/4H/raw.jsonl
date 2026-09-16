@@ -12373,3 +12373,8 @@
 {"exchange":"okx","marketType":"FUTURES","symbol":"SOL/USDT","timeframe":"4H","timestamp":1611316800000,"open":3.222,"high":3.432,"low":3.216,"close":3.387,"volume":180974,"quoteVolume":600105.9305,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"SOL/USDT","timeframe":"4H","timestamp":1611302400000,"open":3.091,"high":3.234,"low":3.065,"close":3.22,"volume":148931,"quoteVolume":469443.468,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"SOL/USDT","timeframe":"4H","timestamp":1611288000000,"open":3.02,"high":3.2,"low":3.001,"close":3.091,"volume":17084,"quoteVolume":52704.2215,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"SOL/USDT","timeframe":"4H","timestamp":1789545600000,"open":96.9,"high":98.26,"low":96.32,"close":97.95,"volume":1444487.38,"quoteVolume":140395412.8591,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"SOL/USDT","timeframe":"4H","timestamp":1789531200000,"open":97.2,"high":97.69,"low":96.81,"close":96.91,"volume":1065389.1,"quoteVolume":103588476.9262,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"SOL/USDT","timeframe":"4H","timestamp":1789516800000,"open":96.82,"high":97.54,"low":96.33,"close":97.19,"volume":1128904.49,"quoteVolume":109494336.3837,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"SOL/USDT","timeframe":"4H","timestamp":1789502400000,"open":97.83,"high":98.03,"low":96.24,"close":96.81,"volume":1380134.63,"quoteVolume":133865791.1371,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"SOL/USDT","timeframe":"4H","timestamp":1789488000000,"open":99.32,"high":100.66,"low":95.66,"close":97.82,"volume":3913150.75,"quoteVolume":384583520.0462,"confirm":1}

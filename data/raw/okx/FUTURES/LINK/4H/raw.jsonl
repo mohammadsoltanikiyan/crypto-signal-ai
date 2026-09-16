@@ -14306,3 +14306,6 @@
 {"exchange":"okx","marketType":"FUTURES","symbol":"LINK/USDT","timeframe":"4H","timestamp":1583510400000,"open":4.596,"high":4.596,"low":4.596,"close":4.596,"volume":0,"quoteVolume":0,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"LINK/USDT","timeframe":"4H","timestamp":1583496000000,"open":4.596,"high":4.596,"low":4.596,"close":4.596,"volume":0,"quoteVolume":0,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"LINK/USDT","timeframe":"4H","timestamp":1583481600000,"open":4.596,"high":4.596,"low":4.596,"close":4.596,"volume":1,"quoteVolume":4.596,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"LINK/USDT","timeframe":"4H","timestamp":1789545600000,"open":10.75,"high":10.903,"low":10.669,"close":10.873,"volume":559527.6,"quoteVolume":6038656.3095,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"LINK/USDT","timeframe":"4H","timestamp":1789531200000,"open":10.818,"high":10.902,"low":10.735,"close":10.751,"volume":523334.4,"quoteVolume":5662662.8715,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"LINK/USDT","timeframe":"4H","timestamp":1789516800000,"open":10.878,"high":10.939,"low":10.762,"close":10.818,"volume":648779.6,"quoteVolume":7047590.549,"confirm":1}

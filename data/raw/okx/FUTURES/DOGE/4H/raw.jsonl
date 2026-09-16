@@ -13552,3 +13552,6 @@
 {"exchange":"okx","marketType":"FUTURES","symbol":"DOGE/USDT","timeframe":"4H","timestamp":1594368000000,"open":0.00391,"high":0.003956,"low":0.003648,"close":0.003748,"volume":90940,"quoteVolume":344296.40025,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"DOGE/USDT","timeframe":"4H","timestamp":1594353600000,"open":0.004097,"high":0.004245,"low":0.003753,"close":0.00391,"volume":43679,"quoteVolume":173799.06575,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"DOGE/USDT","timeframe":"4H","timestamp":1594339200000,"open":0.004284,"high":0.00429,"low":0.004016,"close":0.004087,"volume":3318,"quoteVolume":13704.2915,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"DOGE/USDT","timeframe":"4H","timestamp":1789545600000,"open":0.07964,"high":0.08035,"low":0.07914,"close":0.08016,"volume":438685.27,"quoteVolume":34940842.7748,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"DOGE/USDT","timeframe":"4H","timestamp":1789531200000,"open":0.07999,"high":0.08071,"low":0.07958,"close":0.07964,"volume":407777.94,"quoteVolume":32679086.0403,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"DOGE/USDT","timeframe":"4H","timestamp":1789516800000,"open":0.08005,"high":0.0804,"low":0.07943,"close":0.07999,"volume":353470.52,"quoteVolume":28260157.996,"confirm":1}
