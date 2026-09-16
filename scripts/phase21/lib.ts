@@ -50,6 +50,7 @@ export const ROOT = join(import.meta.dir, "..", "..");
 const NORM = join(ROOT, "data", "normalized", "okx");
 const SCAN_CACHE = join(ROOT, "data", "scan-cache");
 export const DATA_DIR = join(ROOT, ".phase21-data");
+export const OOF_DIR = join(DATA_DIR, "oof");
 const DATASETS_DIR = join(DATA_DIR, "datasets");
 const REGISTRY = join(DATA_DIR, "phase21_registry.jsonl");
 mkdirSync(DATASETS_DIR, { recursive: true });
