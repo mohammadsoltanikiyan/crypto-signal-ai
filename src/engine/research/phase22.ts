@@ -9,6 +9,8 @@
 // A8  sizing: FIXED · VOLATILITY_TARGET · RISK_PER_TRADE · CONFIDENCE_SCALED
 // A9  costs: fees + slippage one-way each side; FUTURES funding on held bars
 // B18 drift: PSI with 10k-cells fallback; DriftEvent
+// B9-B12 retraining policy (pure, pre-registered, never OOS-tuned)
+// B13 lineage record builder; A16 pooled verdict aggregation
 // B13-B17 lineage/promotion/rollback records and gates (§I criteria, versioned)
 //
 // Producer: Mohammad Mahdi Soltani Kiyan
@@ -591,6 +593,173 @@ export function classDriftEvent(basePosRate: number, curPosRate: number): DriftE
     kind: "CLASS", feature: null, psi, baseline: basePosRate, current: curPosRate,
     verdict: psi >= PSI_FLAG ? "FLAGGED" : "OK",
     note: `positive rate ${basePosRate.toFixed(3)} → ${curPosRate.toFixed(3)}`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// B9–B12 — retraining policy (pure, pre-registered, never OOS-tuned)
+// ---------------------------------------------------------------------------
+
+export interface RetrainState {
+  /** Closed candles appended to the scope's archive since the last training run. */
+  newCandles: number;
+  /** Feature PSI events from B18 on the newest window (count FLAGGED). */
+  flaggedFeatureDrifts: number;
+  /** Class drift PSI (positive-rate shift). */
+  classDriftPsi: number;
+  /** Bars since the model's last training anchor. */
+  barsSinceTrain: number;
+  /** Last run failed (error class, e.g. fetch down) — backoff applies. */
+  lastRunFailed: boolean;
+  /** Consecutive failed runs (drives exponential backoff). */
+  consecutiveFailures: number;
+}
+
+export interface RetrainPolicyConfig {
+  version: string;
+  /** Minimum NEW closed candles before retraining is even considered (§B10). */
+  minNewCandles: number;
+  /** PSIs at/above this count force an evaluate-first (not auto-retrain). */
+  maxFlaggedDrifts: number;
+  /** Class-drift PSI above which retraining is FORCED (label distribution moved). */
+  classDriftForcePsi: number;
+  /** Bars since last train above which a scheduled retrain is allowed. */
+  scheduledIntervalBars: number;
+  /** Backoff multiplies the minNewCandles threshold per consecutive failure. */
+  backoffMultiplier: number;
+  maxConsecutiveFailures: number;
+}
+
+export const RETRAIN_POLICY_V1: RetrainPolicyConfig = {
+  version: "retrain-policy-1.0.0",
+  minNewCandles: 60, // ≥ one 4H fold block; below this a retrain sees nothing new
+  maxFlaggedDrifts: 3,
+  classDriftForcePsi: 0.25,
+  scheduledIntervalBars: 180, // ~30 days of 4H bars
+  backoffMultiplier: 2,
+  maxConsecutiveFailures: 5,
+};
+
+export type RetrainDecisionKind =
+  | "RETRAIN_NOW"       // policy triggers: data growth + clean drift, or forced by class drift
+  | "EVALUATE_FIRST"    // drift flagged — human/analysis gate before weights change
+  | "BACKOFF"           // previous failure — wait for more data
+  | "SKIP";             // nothing new worth training on
+
+export interface RetrainDecision {
+  decision: RetrainDecisionKind;
+  reason: string;
+  /** Effective new-candle threshold after backoff (recorded for audit). */
+  thresholdCandles: number;
+}
+
+/**
+ * Pre-registered retraining gate. The decision is a pure function of measured
+ * state — it cannot see or optimize against any OOS result.
+ */
+export function retrainDecision(
+  s: RetrainState,
+  p: RetrainPolicyConfig = RETRAIN_POLICY_V1,
+): RetrainDecision {
+  const thresholdCandles = s.lastRunFailed
+    ? p.minNewCandles * Math.pow(p.backoffMultiplier, Math.min(s.consecutiveFailures, p.maxConsecutiveFailures))
+    : p.minNewCandles;
+  if (s.lastRunFailed && s.newCandles < thresholdCandles) {
+    return { decision: "BACKOFF", reason: `last run failed; ${s.newCandles}/${thresholdCandles} new candles (backoff ×${p.backoffMultiplier})`, thresholdCandles };
+  }
+  if (s.classDriftPsi >= p.classDriftForcePsi) {
+    return { decision: "EVALUATE_FIRST", reason: `class drift PSI ${s.classDriftPsi.toFixed(3)} ≥ ${p.classDriftForcePsi} — label distribution moved`, thresholdCandles };
+  }
+  if (s.flaggedFeatureDrifts > p.maxFlaggedDrifts) {
+    return { decision: "EVALUATE_FIRST", reason: `${s.flaggedFeatureDrifts} flagged feature drifts > ${p.maxFlaggedDrifts}`, thresholdCandles };
+  }
+  if (s.newCandles >= thresholdCandles) {
+    return { decision: "RETRAIN_NOW", reason: `${s.newCandles} new candles ≥ ${thresholdCandles}, drift clean`, thresholdCandles };
+  }
+  if (s.barsSinceTrain >= p.scheduledIntervalBars && s.newCandles > 0) {
+    return { decision: "RETRAIN_NOW", reason: `scheduled interval ${p.scheduledIntervalBars} bars reached with new data`, thresholdCandles };
+  }
+  return { decision: "SKIP", reason: `${s.newCandles}/${thresholdCandles} new candles; ${s.barsSinceTrain}/${p.scheduledIntervalBars} bars since train`, thresholdCandles };
+}
+
+// ---------------------------------------------------------------------------
+// B13 — lineage record builder (append-only evolution, never overwrite)
+// ---------------------------------------------------------------------------
+
+/**
+ * Build the B13 lineage record for a new training run. `previous` is the
+ * prior record for the same scope (or null on first train). The record is
+ * explicit about WHAT changed so a registry reviewer can diff runs.
+ */
+export function buildLineage(
+  previous: LineageRecord | null,
+  current: {
+    datasetVersion: string;
+    featureVersion: string;
+    labelVersion: string;
+    trainingRunId: string;
+    newCandles: number;
+    configChanged: boolean;
+  },
+): LineageRecord {
+  const changes: string[] = [];
+  if (!previous) changes.push("initial training run");
+  if (previous) {
+    if (previous.dataset_version !== current.datasetVersion)
+      changes.push(`dataset ${previous.dataset_version} → ${current.datasetVersion}`);
+    if (previous.feature_version !== current.featureVersion)
+      changes.push(`features ${previous.feature_version} → ${current.featureVersion}`);
+    if (previous.label_version !== current.labelVersion)
+      changes.push(`labels ${previous.label_version} → ${current.labelVersion}`);
+    if (current.configChanged) changes.push("hyperparameters changed");
+    if (changes.length === 0) changes.push(`refresh on +${current.newCandles} new candles (no definition change)`);
+  }
+  return {
+    previous_model_id: previous ? previous.training_run_id : null,
+    dataset_version: current.datasetVersion,
+    feature_version: current.featureVersion,
+    label_version: current.labelVersion,
+    training_run_id: current.trainingRunId,
+    new_candles_since_previous: current.newCandles,
+    changes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// A16 — Mission A pooled verdict (aggregation across scopes, pure)
+// ---------------------------------------------------------------------------
+
+export interface ScopeOutcome {
+  scope: string;
+  avgNetPct: number;
+  trades: number;
+  auc: number | null;
+}
+
+export interface PooledVerdict {
+  scopesTested: number;
+  scopesPositive: number;
+  positiveScopeShare: number;
+  aucMean: number | null;
+  aucAboveChance: number | null;
+  netPerTradePct: number;
+  totalTrades: number;
+}
+
+/** Aggregate scope outcomes into the §A16 evidence object (no cherry-picking: pass ALL scopes). */
+export function pooledVerdict(outcomes: ReadonlyArray<ScopeOutcome>): PooledVerdict {
+  const n = outcomes.length;
+  const pos = outcomes.filter((o) => o.avgNetPct > 0).length;
+  const aucs = outcomes.map((o) => o.auc).filter((v): v is number => v != null);
+  const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
+  return {
+    scopesTested: n,
+    scopesPositive: pos,
+    positiveScopeShare: n > 0 ? pos / n : 0,
+    aucMean: aucs.length ? mean(aucs) : null,
+    aucAboveChance: aucs.length ? aucs.filter((v) => v > 0.5).length / aucs.length : null,
+    netPerTradePct: n > 0 ? mean(outcomes.map((o) => o.avgNetPct)) : 0,
+    totalTrades: outcomes.reduce((a, o) => a + o.trades, 0),
   };
 }
 
