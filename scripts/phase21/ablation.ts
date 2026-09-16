@@ -95,8 +95,21 @@ function allScopes(): ScopeSpec[] {
   return out;
 }
 
+// Experiment ids explicitly voided by EXP-21-D-VOID records (append-only discipline:
+// voided cells must be redone, not skipped, and excluded from aggregates).
+function voidedIds(suite: string): Set<string> {
+  return new Set(
+    registryRecords(`${suite}-VOID`).map((r) => String((r.config as { voids?: string }).voids ?? "")),
+  );
+}
+
 function registeredKeys(suite: string): Set<string> {
-  return new Set(registryRecords(suite).map((r) => String(r.config.key)));
+  const dead = voidedIds(suite);
+  return new Set(
+    registryRecords(suite)
+      .filter((r) => !dead.has(r.experiment_id))
+      .map((r) => String(r.config.key)),
+  );
 }
 
 function modelSpecs(): { key: string; factory: ModelFactory }[] {
@@ -126,7 +139,14 @@ function runAblationCell(spec: ScopeSpec, group: string, modelKey: string): void
     return;
   }
   const features = GROUPS[group]!;
-  const res = runWalkForward21(rows, CFG, modelSpecs().find((m) => m.key === modelKey)!.factory, MATRIX_FEATURE_NAMES, features);
+  if (features.length < 2 || features.length > MATRIX_FEATURE_NAMES.length) {
+    throw new Error(`EXP21_D_INVALID_GROUP: ${group} → ${features.length} features`);
+  }
+  const cfg: WFConfig21 = { ...CFG, featureSubset: features };
+  const res = runWalkForward21(rows, cfg, modelSpecs().find((m) => m.key === modelKey)!.factory, MATRIX_FEATURE_NAMES);
+  if (res.featureNames.length !== features.length) {
+    throw new Error(`EXP21_D_SUBSET_NOT_APPLIED: requested ${features.length}, harness used ${res.featureNames.length}`);
+  }
   const ths = res.folds.map((f) => ({ hi: f.thresholdLong, lo: f.thresholdShort }));
   const trade = oofTradeStats(res.oof, ths, 0.18, `ablate-${group}-${modelKey}`);
   const baseline = oofBaselineStats(res.oof);
@@ -141,7 +161,7 @@ function runAblationCell(spec: ScopeSpec, group: string, modelKey: string): void
       model: modelKey,
       nFeatures: features.length,
       features,
-      wf: CFG,
+      wf: cfg,
     },
     result: {
       rows: rows.length,
@@ -373,7 +393,8 @@ function fmtPct(x: number): string {
 }
 
 function aggregate(suite: string, groupBy: (r: { config: Record<string, unknown>; result: Record<string, unknown> }) => string): void {
-  const recs = registryRecords(suite);
+  const dead = voidedIds(suite);
+  const recs = registryRecords(suite).filter((r) => !dead.has(r.experiment_id));
   const buckets = new Map<string, { auc: number[]; net: number[]; base: number[]; n: number }>();
   for (const r of recs) {
     const key = groupBy(r);
