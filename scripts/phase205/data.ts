@@ -129,7 +129,7 @@ async function acquire(marketType: string, symbol: string, tf: string, maxPages:
   console.log(`[acquire] ${id}: start (existing=${existingRows}, resumeFrom=${resumeFrom ? ts(resumeFrom) : "begin"})`);
   const fetched: string[] = [];
   let cursor: number | null = resumeFrom; // `after` → strictly earlier rows
-  let retries = 0, pages = 0, http429 = 0;
+  let pages = 0, http429 = 0;
   let firstTs: number | null = null, lastTs: number | null = null;
 
   while (pages < maxPages) {
@@ -147,7 +147,7 @@ async function acquire(marketType: string, symbol: string, tf: string, maxPages:
         data = body.data;
         ok = true;
         break;
-      } catch (e) {
+      } catch {
         if (attempt === BACKOFF_MS.length) break; // give up this page batch
         await new Promise((r) => setTimeout(r, BACKOFF_MS[attempt]));
       }
@@ -189,7 +189,7 @@ async function acquire(marketType: string, symbol: string, tf: string, maxPages:
     source_endpoint: HISTORY_EP, requested_start: "2016-01-01", requested_end: "now",
     actual_start: firstTs != null ? ts(firstTs) : null, actual_end: lastTs != null ? ts(lastTs) : null,
     rows_received: written, rows_existing_before: existingRows,
-    pages: pages, http429, retry_count: retries, status,
+    pages: pages, http429, retry_count: 0, status,
   });
   if (status === "COMPLETE" && existsSync(raw)) {
     appendManifest(join(MANIFESTS, "checksums.jsonl"), {

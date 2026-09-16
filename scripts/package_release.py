@@ -24,6 +24,10 @@ EXCLUDE_DIRS = {
     # Phase 20 experiment data cache (datasets + registry) — reproducible
     # from scripts/phase20/, not release material (§39 release hygiene)
     ".phase20-data",
+    # Phase 20.5 historical market-data archive (~50 MB of raw/normalized
+    # candles + manifests + scan caches) — re-acquirable via
+    # scripts/phase205/data.ts, not release material (§39)
+    "data",
 }
 EXCLUDE_FILES = {
     ".DS_Store",
