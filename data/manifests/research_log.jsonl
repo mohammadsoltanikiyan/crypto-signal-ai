@@ -175,3 +175,4 @@
 {"timestamp":"2026-09-16T15:41:48.552Z","action":"phase22_ingest","dataset_id":"okx_FUTURES_AVAX_4H","corrections":1,"new":0,"duplicates":99}
 {"timestamp":"2026-09-16T15:41:49.123Z","action":"phase22_ingest","dataset_id":"okx_FUTURES_LINK_1D","corrections":1,"new":0,"duplicates":99}
 {"timestamp":"2026-09-16T15:41:49.757Z","action":"phase22_ingest","dataset_id":"okx_FUTURES_LINK_4H","corrections":1,"new":0,"duplicates":99}
+{"timestamp":"2026-09-16T22:48:00.444Z","action":"phase22_ingest","dataset_id":"okx_SPOT_BTC_1D","corrections":1,"new":1,"duplicates":98}
