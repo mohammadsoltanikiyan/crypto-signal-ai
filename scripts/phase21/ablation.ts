@@ -102,7 +102,9 @@ function registeredKeys(suite: string): Set<string> {
 function modelSpecs(): { key: string; factory: ModelFactory }[] {
   return [
     { key: "logreg", factory: makeLogregFactory() },
-    { key: "gbm", factory: makeGbmFactory() },
+    // Identical hyperparameters to the EXP-21-B GBM so ablation deltas are
+    // attributable to the feature group, not to a config change.
+    { key: "gbm", factory: makeGbmFactory({ nRounds: 60, maxLeaves: 12, minLeaf: 30, minChildWeight: 10, learningRate: 0.1, gamma: 0.5, lambda: 1 }) },
   ];
 }
 
