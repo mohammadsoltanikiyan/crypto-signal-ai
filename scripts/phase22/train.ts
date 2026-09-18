@@ -260,8 +260,9 @@ function report(): void {
 }
 
 function main(): void {
-  const [cmd, a, b, c] = process.argv.slice(2);
+  const [cmd, a, b, c, dArg] = process.argv.slice(2);
   const t0 = Date.now();
+  const deadlineMs = dArg && Number(dArg) > 0 ? Number(dArg) * 1000 : 170_000;
   const specsFor = (tf?: string, market?: string, symbol?: string): ScopeSpec[] => {
     const out: ScopeSpec[] = [];
     for (const tf2 of (tf ? [tf] : ["1D", "4H"]) as Timeframe[])
@@ -271,11 +272,11 @@ function main(): void {
     return out;
   };
   if (cmd === "run" && (a === "1D" || a === "4H") && (b === "SPOT" || b === "FUTURES"))
-    trainTargets(specsFor(a, b, c), t0 + 170_000);
-  else if (cmd === "all") trainTargets(specsFor(), t0 + 170_000);
+    trainTargets(specsFor(a, b, c), t0 + deadlineMs);
+  else if (cmd === "all") trainTargets(specsFor(), t0 + deadlineMs);
   else if (cmd === "retrain-check") retrainCheck();
   else if (cmd === "report") report();
-  else { console.log("usage: train.ts run <TF> <MKT> [SYM] | all | retrain-check | report"); process.exit(1); }
+  else { console.log("usage: train.ts run <TF> <MKT> [SYM] [deadlineSec] | all [deadlineSec] | retrain-check | report"); process.exit(1); }
   console.log(`elapsed ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 }
 

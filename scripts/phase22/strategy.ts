@@ -318,13 +318,14 @@ function summary(): void {
 }
 
 function main(): void {
-  const [cmd, a, b] = process.argv.slice(2);
+  const [cmd, a, b, dlArg] = process.argv.slice(2);
   const t0 = Date.now();
+  const deadlineMs = dlArg && Number(dlArg) > 0 ? Number(dlArg) * 1000 : 150_000;
   if (cmd === "freeze") freeze();
-  else if (cmd === "scope" && (a === "1D" || a === "4H") && (b === "SPOT" || b === "FUTURES")) runScopes(scopesFor(a, b), t0 + 150_000);
-  else if (cmd === "all") runScopes(allScopes(), t0 + 150_000);
+  else if (cmd === "scope" && (a === "1D" || a === "4H") && (b === "SPOT" || b === "FUTURES")) runScopes(scopesFor(a, b), t0 + deadlineMs);
+  else if (cmd === "all") runScopes(allScopes(), t0 + deadlineMs);
   else if (cmd === "summary") summary();
-  else { console.log("usage: strategy.ts freeze | scope <TF> <MKT> | all | summary"); process.exit(1); }
+  else { console.log("usage: strategy.ts freeze | scope <TF> <MKT> [deadlineSec] | all [deadlineSec] | summary"); process.exit(1); }
   console.log(`elapsed ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 }
 
