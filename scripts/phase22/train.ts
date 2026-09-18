@@ -23,7 +23,7 @@ import {
 } from "../phase21/lib";
 import { makeGbmFactory, makeLogregFactory } from "../phase21/models";
 import {
-  FROZEN_DIRECTION_LABELS, buildDirectionRows, runWalkForward21, DIRECTION_WF_CONFIG,
+  buildDirectionRows, runWalkForward21, DIRECTION_WF_CONFIG,
   featureDriftEvents, classDriftEvent, promotionDecision, buildLineage,
   PROMOTION_CRITERIA_V1, RETRAIN_POLICY_V1, retrainDecision, PHASE22_VERSION,
   MATRIX_FEATURE_NAMES,

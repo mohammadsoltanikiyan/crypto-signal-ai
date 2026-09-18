@@ -2182,3 +2182,6 @@
 {"exchange":"okx","marketType":"FUTURES","symbol":"AVAX/USDT","timeframe":"1D","timestamp":1600963200000,"open":4.14,"high":4.87,"low":3.99,"close":4.71,"volume":2203704,"quoteVolume":9862007.82875,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"AVAX/USDT","timeframe":"1D","timestamp":1600876800000,"open":4.07,"high":4.46,"low":3.37,"close":4.15,"volume":1714467,"quoteVolume":6774364.72325,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"AVAX/USDT","timeframe":"1D","timestamp":1600790400000,"open":4.6,"high":4.6,"low":3.84,"close":4.09,"volume":697392,"quoteVolume":2938927.825,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"AVAX/USDT","timeframe":"1D","timestamp":1789660800000,"open":7.598,"high":8.17,"low":7.542,"close":8.108,"volume":3202589.2,"quoteVolume":25217327.6002,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"AVAX/USDT","timeframe":"1D","timestamp":1789574400000,"open":7.223,"high":7.651,"low":7.168,"close":7.598,"volume":2313637.9,"quoteVolume":17212347.4042,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"AVAX/USDT","timeframe":"1D","timestamp":1789488000000,"open":7.425,"high":7.534,"low":7.177,"close":7.223,"volume":2553006.4,"quoteVolume":18636661.0867,"confirm":1}

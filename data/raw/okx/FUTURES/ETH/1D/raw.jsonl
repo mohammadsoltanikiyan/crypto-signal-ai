@@ -2480,3 +2480,6 @@
 {"exchange":"okx","marketType":"FUTURES","symbol":"ETH/USDT","timeframe":"1D","timestamp":1575216000000,"open":150.2,"high":151.5,"low":145,"close":148.59,"volume":62300,"quoteVolume":927164.175,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"ETH/USDT","timeframe":"1D","timestamp":1575129600000,"open":150.2,"high":150.2,"low":150.2,"close":150.2,"volume":40,"quoteVolume":600.8,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"ETH/USDT","timeframe":"1D","timestamp":1575043200000,"open":155,"high":155,"low":150,"close":150,"volume":0,"quoteVolume":0,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"ETH/USDT","timeframe":"1D","timestamp":1789660800000,"open":2469.2,"high":2596.98,"low":2435.55,"close":2583.2,"volume":33377611.89,"quoteVolume":8385804443.35748,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"ETH/USDT","timeframe":"1D","timestamp":1789574400000,"open":2391.66,"high":2482.97,"low":2366.01,"close":2469.2,"volume":37825741.17,"quoteVolume":9176427592.99019,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"ETH/USDT","timeframe":"1D","timestamp":1789488000000,"open":2423.26,"high":2447.81,"low":2356.18,"close":2391.65,"volume":33525126.52,"quoteVolume":8051519602.23499,"confirm":1}

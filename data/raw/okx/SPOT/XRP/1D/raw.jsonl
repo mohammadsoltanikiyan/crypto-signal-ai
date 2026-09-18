@@ -3168,3 +3168,6 @@
 {"exchange":"okx","marketType":"SPOT","symbol":"XRP/USDT","timeframe":"1D","timestamp":1515772800000,"open":1.95459,"high":2.1,"low":1.905,"close":2.00729,"volume":1088929.41185,"quoteVolume":2215671.356434,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"XRP/USDT","timeframe":"1D","timestamp":1515686400000,"open":2.19989,"high":2.2568,"low":1.8101,"close":1.96039,"volume":1466938.128047,"quoteVolume":2989160.113472,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"XRP/USDT","timeframe":"1D","timestamp":1515600000000,"open":1.71209,"high":2.431,"low":1.65599,"close":2.22869,"volume":628405.522076,"quoteVolume":1268107.152664,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"XRP/USDT","timeframe":"1D","timestamp":1789660800000,"open":1.3079,"high":1.4029,"low":1.2877,"close":1.3854,"volume":67922916.495251,"quoteVolume":90561712.34426452,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"XRP/USDT","timeframe":"1D","timestamp":1789574400000,"open":1.2664,"high":1.3202,"low":1.248,"close":1.3078,"volume":62738028.557958,"quoteVolume":81030931.67712095,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"XRP/USDT","timeframe":"1D","timestamp":1789488000000,"open":1.3898,"high":1.4136,"low":1.26,"close":1.2663,"volume":92351989.892746,"quoteVolume":120977883.53750387,"confirm":1}

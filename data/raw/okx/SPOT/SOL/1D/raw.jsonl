@@ -2175,3 +2175,6 @@
 {"exchange":"okx","marketType":"SPOT","symbol":"SOL/USDT","timeframe":"1D","timestamp":1601568000000,"open":2.85,"high":2.98,"low":2.43,"close":2.63,"volume":36053.6001,"quoteVolume":95997.0924,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"SOL/USDT","timeframe":"1D","timestamp":1601481600000,"open":2.89,"high":2.99,"low":2.83,"close":2.87,"volume":10719.4728,"quoteVolume":31204.1206,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"SOL/USDT","timeframe":"1D","timestamp":1601395200000,"open":2.04,"high":3.48,"low":2.04,"close":2.88,"volume":21859.9009,"quoteVolume":63030.1974,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"SOL/USDT","timeframe":"1D","timestamp":1789660800000,"open":101.29,"high":111.61,"low":100.71,"close":111.17,"volume":1456360.187711,"quoteVolume":153923071.35875398,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"SOL/USDT","timeframe":"1D","timestamp":1789574400000,"open":97.12,"high":101.82,"low":96.1,"close":101.3,"volume":1190526.985212,"quoteVolume":118249174.00754906,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"SOL/USDT","timeframe":"1D","timestamp":1789488000000,"open":99.37,"high":100.7,"low":95.79,"close":97.1,"volume":932711.973995,"quoteVolume":91014593.84510162,"confirm":1}

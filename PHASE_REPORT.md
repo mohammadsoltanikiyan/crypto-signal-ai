@@ -3007,3 +3007,64 @@ Measured where measurable; explicitly unavailable where not.
 Work stops here. Phase 20 has not been started, designed, scaffolded, or
 renamed. This gate carries no phase number. Awaiting explicit authorization
 from the project owner before any Phase 20 work begins.
+
+---
+
+# PHASE 22 — DIRECTION STRATEGY VALIDATION, CONTINUOUS LEARNING & MODEL EVOLUTION — APPENDIX
+
+**SignalDesk · Phase 22 · Completed 2026-09-18**
+Producer: Mohammad Mahdi Soltani Kiyan
+
+> Live trading NOT disabled or modified. No research model connected to execution.
+> Zero promotions. Full detail: `docs/PHASE_22_REPORT.md`.
+
+## Classification
+
+# STRATEGY_PARTIALLY_VALIDATED__EDGE_REGIONAL__CHAMPION_NONE
+
+## What was executed
+
+- **Mission A (strategy-level direction validation)**: 216/216 pre-registered cells
+  (3 frozen direction labels × 2 models × 36 scopes), walk-forward per fold with
+  purge/embargo, train-fold quantile thresholds only (the v1 OOS-threshold pass is
+  VOIDed and preserved as 32 EXP-22-A-VOID audit records), full strategy simulation
+  with 0.18% round-trip costs. Registry: EXP-22-FR (3) + EXP-22-A (216) + VOID (32).
+- **Mission B (continuous learning)**: append-only ingestion pipeline over all 36
+  datasets (live run: +305 new closed candles, 3,259 dedupes, 0 errors; 36/36
+  datasets versioned), 216/216 unique training runs with lineage + drift + promotion
+  gating (241 EXP-22-B records), pre-registered retrain policy (final state 36/36 SKIP,
+  correct post-training).
+
+## Measured headline (PRIMARY: dir-A-forward-N · logreg · NEXT_OPEN · FIXED_HORIZON · FIXED · q0.60/0.40)
+
+| Metric | Value | Reading |
+|---|---|---|
+| Cells avgNet > 0 | 23/72 (32%) | dispersion is extreme |
+| Pooled mean per-trade net | **+0.170%** (t ≈ 1.58, n=72 cells) | directionally positive, NOT significant |
+| AUC > 0.5 | 165/216 cells (76%) | signal real but thin |
+| 1D vs 4H | +0.309% vs **−0.090%** mean | edge is regional to 1D |
+| SPOT vs FUTURES | +0.171% vs +0.048% mean | symmetric shorts add no value |
+| Best cell | 1D_DOGE_SPOT +2.152%/trade (AUC 0.5909) | concentration/tail artifact until replicated |
+| Worst cell | 1D_AVAX_SPOT −1.276%/trade | adjacent to best — right-tail dependence confirmed |
+| Champion | **NONE** (0/241 promoted) | PROMOTION_CRITERIA_V1 blockers as designed |
+
+## Honest conclusions
+
+1. The Phase 21 direction-label discovery **replicated at strategy level on 1D only**
+   (1D SPOT Σ +495.3% net across 9 cells; 8/9 positive) — the first cost-surviving
+   strategy-level region in the project history.
+2. It **failed on 4H** (Σ −282.5% in 4H FUTURES) and did not survive variant rescue
+   (E1–E4 exits/entries, X1–X3 sizing all within noise of PRIMARY).
+3. Right-tail concentration (mean ≫ median, drawdowns beyond −100% in exit variants)
+   is confirmed as the dominant robustness threat — portfolio-level treatment is the
+   top Phase 23 requirement.
+4. Continuous-learning infrastructure is live and honest: dataset versions, drift
+   flags (PSI ≤ 0.010 everywhere; 0–5 feature-drift events/scope), lineage chains,
+   and a retrain policy that fires only on pre-registered triggers.
+
+## Verification (exact)
+
+`tsc -b --noEmit` 0 errors · `eslint .` 0 errors (10 pre-existing warnings) ·
+`bun test` **539/539** (5,762 expects, 23 files) · registry append-only: 492 EXP-22
+records · raw archive untouched · **Stop condition: met — Phase 23 requires explicit
+authorization.**

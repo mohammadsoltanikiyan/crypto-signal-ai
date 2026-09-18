@@ -3261,3 +3261,5 @@
 {"exchange":"okx","marketType":"SPOT","symbol":"BTC/USDT","timeframe":"1D","timestamp":1507737600000,"open":4901,"high":4999,"low":4790,"close":4989,"volume":0.58009599,"quoteVolume":2894.09889411,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"BTC/USDT","timeframe":"1D","timestamp":1507651200000,"open":1,"high":4901,"low":1,"close":4901,"volume":19.26,"quoteVolume":94393.26,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"BTC/USDT","timeframe":"1D","timestamp":1789488000000,"open":76505.8,"high":77348.9,"low":74955.5,"close":75789.4,"volume":6954.97230251,"quoteVolume":528064030.04195744,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"BTC/USDT","timeframe":"1D","timestamp":1789660800000,"open":76780,"high":81155,"low":76258.2,"close":80728.7,"volume":7853.34867039,"quoteVolume":617128289.3528885,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"BTC/USDT","timeframe":"1D","timestamp":1789574400000,"open":75790.5,"high":77167.3,"low":75055,"close":76780.1,"volume":6913.3989935,"quoteVolume":527095402.2790481,"confirm":1}

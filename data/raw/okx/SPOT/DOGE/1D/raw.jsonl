@@ -2618,3 +2618,6 @@
 {"exchange":"okx","marketType":"SPOT","symbol":"DOGE/USDT","timeframe":"1D","timestamp":1563292800000,"open":0.00285,"high":0.00285,"low":0.00285,"close":0.00285,"volume":0,"quoteVolume":0,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"DOGE/USDT","timeframe":"1D","timestamp":1563206400000,"open":0.00285,"high":0.00285,"low":0.00285,"close":0.00285,"volume":0,"quoteVolume":0,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"DOGE/USDT","timeframe":"1D","timestamp":1563120000000,"open":0.00285,"high":0.00285,"low":0.00285,"close":0.00285,"volume":0,"quoteVolume":0,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"DOGE/USDT","timeframe":"1D","timestamp":1789660800000,"open":0.082,"high":0.08821,"low":0.08119,"close":0.0875,"volume":659373832.905789,"quoteVolume":56048984.043970615,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"DOGE/USDT","timeframe":"1D","timestamp":1789574400000,"open":0.07905,"high":0.08277,"low":0.07831,"close":0.082,"volume":457157808.346847,"quoteVolume":36859862.52687985,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"DOGE/USDT","timeframe":"1D","timestamp":1789488000000,"open":0.08169,"high":0.08253,"low":0.0785,"close":0.07904,"volume":512907856.289689,"quoteVolume":41088266.808340445,"confirm":1}

@@ -2482,3 +2482,6 @@
 {"exchange":"okx","marketType":"FUTURES","symbol":"BTC/USDT","timeframe":"1D","timestamp":1575043200000,"open":7700,"high":7886.1,"low":7568.6,"close":7820,"volume":21432,"quoteVolume":1659624.426,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"BTC/USDT","timeframe":"1D","timestamp":1574956800000,"open":7350,"high":7800,"low":7350,"close":7800,"volume":2149,"quoteVolume":162786.75,"confirm":1}
 {"exchange":"okx","marketType":"FUTURES","symbol":"BTC/USDT","timeframe":"1D","timestamp":1574870400000,"open":7500,"high":7652.7,"low":7315.5,"close":7350,"volume":3110,"quoteVolume":231836.505,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"BTC/USDT","timeframe":"1D","timestamp":1789660800000,"open":76750,"high":81167.4,"low":76217.7,"close":80701.9,"volume":10344043.75,"quoteVolume":8140525345.32255,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"BTC/USDT","timeframe":"1D","timestamp":1789574400000,"open":75750.2,"high":77137,"low":75000,"close":76750,"volume":9076412.87,"quoteVolume":6915633979.08355,"confirm":1}
+{"exchange":"okx","marketType":"FUTURES","symbol":"BTC/USDT","timeframe":"1D","timestamp":1789488000000,"open":76474.1,"high":77324.9,"low":74896.6,"close":75750.2,"volume":8505799.71,"quoteVolume":6457732471.16099,"confirm":1}

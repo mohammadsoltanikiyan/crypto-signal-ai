@@ -3260,3 +3260,6 @@
 {"exchange":"okx","marketType":"SPOT","symbol":"ETH/USDT","timeframe":"1D","timestamp":1507824000000,"open":285,"high":304.8,"low":285,"close":304.8,"volume":2.393266,"quoteVolume":729.467477,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"ETH/USDT","timeframe":"1D","timestamp":1507737600000,"open":300,"high":300,"low":285,"close":285,"volume":0.333266,"quoteVolume":94.98081,"confirm":1}
 {"exchange":"okx","marketType":"SPOT","symbol":"ETH/USDT","timeframe":"1D","timestamp":1507651200000,"open":1,"high":310,"low":1,"close":300,"volume":260.826,"quoteVolume":78247.8,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"ETH/USDT","timeframe":"1D","timestamp":1789660800000,"open":2470.29,"high":2597.97,"low":2436.91,"close":2584.26,"volume":217493.650808,"quoteVolume":547299507.691882,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"ETH/USDT","timeframe":"1D","timestamp":1789574400000,"open":2392.79,"high":2483.83,"low":2368.72,"close":2470.29,"volume":216329.689049,"quoteVolume":524746915.0863201,"confirm":1}
+{"exchange":"okx","marketType":"SPOT","symbol":"ETH/USDT","timeframe":"1D","timestamp":1789488000000,"open":2424.51,"high":2448.98,"low":2358.1,"close":2392.71,"volume":234834.245985,"quoteVolume":563923994.5540332,"confirm":1}
