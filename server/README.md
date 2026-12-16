@@ -60,6 +60,8 @@ implemented and verified.
 
 ## Signal scans
 
+The authenticated endpoint `POST /api/v1/signals/scan-all` processes the current user's watchlist sequentially, reserves one `scan_all` quota slot, and reuses a single adaptive-weight snapshot per exchange/market group for the duration of the run. It returns per-pair success/failure results without aborting the entire batch after one unavailable market.
+
 The authenticated endpoint `POST /api/v1/signals/scan/:watchlistId` runs the existing pure SPOT/FUTURES scoring engines in the Node API. It resolves the watchlist item under the current user, reserves the existing per-user `scan_one` quota in PostgreSQL, validates closed-candle data quality, loads scoped adaptive weights and the latest matching ML artifact, applies the live ML gate when an artifact is available, and stores the result in that user's PostgreSQL signal history. The history remains bounded to 40 rows per full market scope.
 
 The scan route is additive during migration: Convex scan actions remain available until the frontend is explicitly switched and parity has been verified. A failed quota store or signal persistence operation fails closed; the endpoint does not return a fabricated or partially stored signal.
