@@ -48,19 +48,19 @@ describe("PostgreSQL action rate-limit client", () => {
   });
 
   test("returns false when the database denies a reservation", async () => {
-    globalThis.fetch = (async () => Response.json(false)) as typeof fetch;
+    globalThis.fetch = (async (_input, _init) => Response.json(false)) as typeof fetch;
     await expect(reserveUserAction(session, "train_model", 1_800_000_000_000)).resolves.toBe(false);
   });
 
   test("fails closed when the rate-limit store is unavailable", async () => {
-    globalThis.fetch = (async () => new Response("secret database detail", { status: 500 })) as typeof fetch;
+    globalThis.fetch = (async (_input, _init) => new Response("secret database detail", { status: 500 })) as typeof fetch;
     await expect(reserveUserAction(session, "scan_all", 1_800_000_000_000))
       .rejects.toThrow("ACTION_RATE_LIMIT_UNAVAILABLE");
   });
 
   test("rejects malformed timestamps before making a network request", async () => {
     let called = false;
-    globalThis.fetch = (async () => {
+    globalThis.fetch = (async (_input, _init) => {
       called = true;
       return Response.json(true);
     }) as typeof fetch;
