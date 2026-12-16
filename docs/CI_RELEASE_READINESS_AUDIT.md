@@ -255,3 +255,32 @@ This section defines an initial observability contract. It is a design recommend
 **Alert thresholds:** Establish numerical thresholds from staging load tests and observed normal traffic. Do not copy arbitrary thresholds into production without a baseline. Each alert must have an owner, severity, runbook, and tested notification route.
 
 **A6 status:** Monitoring requirements and operational runbook inventory documented. Instrumentation, dashboards, alert delivery, and on-call response are not yet verified.
+
+
+## Independent application review (Agent A8 — review-only observations)
+
+This review reads Agent B's current visible implementation without modifying it.
+
+### R1 — Paper-trading relational integrity needs stronger database guarantees before execution endpoints
+
+The inspected schema gives `paper_positions.user_id` and `paper_positions.account_id` separate foreign keys, and similarly gives `paper_fills.user_id`, `position_id`, and `account_id` separate foreign keys. Those constraints prove that each referenced row exists, but do not by themselves prove that the position's user owns its account, or that a fill's account is the same account that owns its position.
+
+**Required before B6/B7 is complete:** consider composite unique keys and composite foreign keys that bind (user_id, account_id) and (account_id, position_id), or enforce equivalent invariants inside tightly scoped transactional RPCs with explicit row locks and adversarial PostgreSQL tests. Add negative tests attempting mismatched user/account/position combinations. This is a defense-in-depth recommendation, not a claim that an unauthenticated caller can currently write these tables; direct anon/authenticated table access is revoked and the service role is server-only.
+
+### R2 — Numeric ledger constraints should be explicit before paper execution
+
+The inspected table definitions declare several financial quantities as non-null `double precision` but do not consistently show database CHECK constraints for positive prices/quantities, nonnegative fees/margins, finite values, and coherent open/closed state fields.
+
+**Required before B6/B7 is complete:** add database-level checks (including rejection of NaN and infinities where applicable), validate market-specific leverage/margin rules in the transaction, and test that invalid rows cannot be inserted even if application validation is bypassed. Use a single agreed precision/rounding strategy for ledger calculations; do not rely on floating-point behavior without documented tolerances.
+
+### R3 — Signal scan implementation needs explicit successful-path evidence
+
+The current signal route has a successful scan implementation, including source fallback, data-quality validation, SPOT/FUTURES engine dispatch, user model application, persistence, and history pruning. The visible route tests cover access/origin/error behavior but do not exercise this complete path. The scan-all route also catches per-item failures and returns a summary; tests should verify that contract and its interaction with quotas.
+
+### R4 — Operational error detail is intentionally sanitized but needs restricted diagnostics
+
+The bulk scan loop returns a generic per-item error and does not preserve a structured failure category in the response. This is safer for clients, but operators need restricted, redacted diagnostic events to distinguish exchange outage, data-quality rejection, missing model, quota failure, and storage failure. Add correlation/request IDs and structured categories without logging user secrets, cookies, OTPs, or raw provider payloads.
+
+### A8 status
+
+Review-only observations are recorded for Agent B's next implementation stages. No Agent B files, tests, migration branches, or PRs were modified.
