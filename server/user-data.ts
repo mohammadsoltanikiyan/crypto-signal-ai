@@ -257,6 +257,65 @@ app.get("/analyses", async (c) => {
   }
 });
 
+app.post("/paper/account", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+
+  let body: { marketType?: unknown; startingEquity?: unknown; leverageCap?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid request body." }, 400);
+  }
+  const marketType = typeof body.marketType === "string" ? body.marketType.toUpperCase() : "";
+  const startingEquity = body.startingEquity;
+  const leverageCap = body.leverageCap;
+  if (marketType !== "SPOT" && marketType !== "FUTURES") {
+    return c.json({ error: "marketType must be SPOT or FUTURES." }, 400);
+  }
+  if (
+    typeof startingEquity !== "number" ||
+    !Number.isFinite(startingEquity) ||
+    startingEquity < 100 ||
+    startingEquity > 10_000_000
+  ) {
+    return c.json({ error: "Starting equity must be between 100 and 10,000,000 quote units." }, 400);
+  }
+  if (
+    leverageCap !== undefined &&
+    (typeof leverageCap !== "number" || !Number.isFinite(leverageCap))
+  ) {
+    return c.json({ error: "Invalid leverage cap." }, 400);
+  }
+
+  try {
+    const result = await databaseRpc<{
+      account?: Record<string, unknown>;
+      reset?: boolean;
+      error?: string;
+    }>(session, "signaldesk_reset_paper_account", {
+      p_user_id: session.user.id,
+      p_market_type: marketType,
+      p_starting_equity: startingEquity,
+      p_leverage_cap: leverageCap ?? 3,
+    });
+    if (result.error === "OPEN_POSITIONS") {
+      return c.json({ error: "Close all open paper positions before resetting the account." }, 409);
+    }
+    if (result.error === "INVALID_INPUT" || !result.account) {
+      return c.json({ error: "Invalid paper account settings." }, 400);
+    }
+    return c.json({ account: result.account, reset: result.reset ?? false }, result.reset ? 200 : 201);
+  } catch {
+    return c.json({ error: "Could not initialize the paper account." }, 503);
+  }
+});
+
 app.get("/paper/account", async (c) => {
   let session: AuthenticatedSession | null;
   try {
