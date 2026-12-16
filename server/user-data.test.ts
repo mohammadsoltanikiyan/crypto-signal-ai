@@ -72,6 +72,46 @@ describe("user-scoped watchlist API", () => {
     });
   });
 
+  test("lists signals with a bounded page size and user filter", async () => {
+    configureEnv();
+    let signalsUrl = "";
+    mockSessionThen((url) => {
+      signalsUrl = url;
+      return Response.json([{ id: "signal-1", symbol: "BTC/USDT" }]);
+    });
+
+    const response = await app.request("/api/v1/user/signals?limit=9999", {
+      headers: { Cookie: "signaldesk_session=valid-session" },
+    });
+    expect(response.status).toBe(200);
+    expect(signalsUrl).toContain(`user_id=eq.${userId}`);
+    expect(signalsUrl).toContain("limit=500");
+    expect(await response.json()).toMatchObject({ items: [{ symbol: "BTC/USDT" }] });
+  });
+
+  test("loads paper positions only through the authenticated user's account", async () => {
+    configureEnv();
+    let positionsUrl = "";
+    mockSessionThen((url) => {
+      if (url.includes("/paper_accounts?")) {
+        return Response.json([{ id: "8a6c7d80-3333-4333-8333-333333333333" }]);
+      }
+      if (url.includes("/paper_positions?")) {
+        positionsUrl = url;
+        return Response.json([{ id: "position-1", status: "OPEN" }]);
+      }
+      throw new Error("Unexpected database request");
+    });
+
+    const response = await app.request("/api/v1/user/paper/positions?marketType=SPOT", {
+      headers: { Cookie: "signaldesk_session=valid-session" },
+    });
+    expect(response.status).toBe(200);
+    expect(positionsUrl).toContain(`user_id=eq.${userId}`);
+    expect(positionsUrl).toContain("account_id=eq.8a6c7d80-3333-4333-8333-333333333333");
+    expect(await response.json()).toMatchObject({ open: [{ id: "position-1" }], closed: [] });
+  });
+
   test("rejects malformed symbols before any watchlist write", async () => {
     configureEnv();
     let writeAttempted = false;
