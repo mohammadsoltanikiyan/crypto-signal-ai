@@ -119,7 +119,7 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 | B6 | Paper position execution | Add authenticated open/close APIs; validate linked signal and market scope; obtain live quote/funding inputs; reuse canonical sizing, portfolio-risk, concentration, entry-guard, and settlement engines; atomically write positions/fills and update balances; prevent overspending, duplicate closes, and cross-user access. | Verified by CI on PR #12 head (run #49880699251); PR remains draft/open and unmerged. Manual open/close implemented; automatic settlement is in B7. |
 | B7 | Paper ledger and lifecycle parity | Reconcile account cash/equity/margin, fills, fees, slippage, funding, realized/unrealized PnL, closed history, and restart/retry behavior; add idempotency and concurrency tests. Port scheduled/automatic settlement only after explicit design and tests. | CI verified on PR #13 head (run #49881535958); PR remains draft/open and unmerged. User-triggered TP/SL/TIME settlement, live marks, stats/summary, and fill-history reads implemented; scheduling and broader ledger parity remain. |
 | B8 | Frontend integration | Switch auth, watchlists, scans, history, paper accounts/positions, and market data to Node APIs behind explicit configuration; handle loading/error/session-expiry states; no silent demo fallback when production configuration is missing. | CI verified on PR #14 implementation commit by run #49882576461; PR remains draft/open/unmerged. Standalone Node-backed watchlist/scan/paper workspace added; original Convex Dashboard remains unchanged when configured. |
-| B9 | Convex retirement | Inventory every remaining Convex query/mutation/action, scheduler, auth dependency, and persisted dataset; provide migration/export/import and reconciliation checks; remove Convex only after parity, user-data migration, rollback plan, and owner sign-off. | Inventory PR #15 drafted; PR #16 adds adaptive feedback/weight-write parity. No export/import or retirement performed; ML training, AI analysis generation, full observability, and data import remain. |
+| B9 | Convex retirement | Inventory every remaining Convex query/mutation/action, scheduler, auth dependency, and persisted dataset; provide migration/export/import and reconciliation checks; remove Convex only after parity, user-data migration, rollback plan, and owner sign-off. | Inventory PR #15 drafted; PR #16 feedback and PR #17 AI analysis/event slices CI-verified. No export/import or retirement performed; ML training, full observability, historical import, and cutover remain. |
 | B10 | Deployment and operational readiness | Document required environment variables, PostgreSQL provisioning, migration order, email provider, API hosting, CORS/origin policy, health checks, logs/metrics, backup/restore, rollback, and deployment verification. | Planned; no production deployment or secrets changes without owner approval. |
 
 ### Immediate next steps (B6)
@@ -177,6 +177,15 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 - PR #15's inventory document was updated to reflect the feedback and adaptation-event coverage.
 - CI run #49884065620 started for PR #16's head and was in progress at the last check. Do not mark this parity slice verified until it completes.
 - Remaining B9 gaps: ML model training/recording, AI analysis generation, full observability event parity/retention, historical Convex data export/import, auth identity reconciliation, and final cutover rehearsal.
+
+
+### B9 feature-parity update (2026-12-16, continued)
+
+- PR #16 adaptive feedback CI passed on head with run #49884595600.
+- PR #17: `feat/node-ai-analysis`, draft/open, stacked on PR #16. Adds authenticated AI analysis with per-user `ai_analysis` quota, Groq call or explicit rule-based fallback, per-scope PostgreSQL upsert, and bounded best-effort success/failure event recording.
+- PR #17 CI passed on head with run #49885248269, including unit tests, simulation, frontend TypeScript/build, Node API bundle, PostgreSQL 16 migrations + AI-analysis/event smoke tests, concurrent rate-limit checks, and HTTP/API smoke tests.
+- The standalone workspace now has AI note and Win/Loss feedback controls in addition to watchlist/scans/paper trading.
+- Remaining B9 gaps: ML model training/recording and historical artifact import; general observability parity for every cost-bearing action; historical Convex user-data export/import; anonymous-account policy; full reconciliation and cutover rehearsal. Convex is not removed.
 
 ### Dependencies and merge sequence
 - PRs #5–#9 are a dependency chain as described by their actual base branches; verify live GitHub metadata before changing any base or branch.
