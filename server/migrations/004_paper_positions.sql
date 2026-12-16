@@ -50,7 +50,7 @@ begin
     select * into v_position from public.paper_positions
       where user_id = p_user_id and idempotency_key = v_key;
     if found then
-      return jsonb_build_object('position',to_jsonb(v_position),'duplicate',true);
+      return jsonb_build_object('position',to_jsonb(v_position),'account',to_jsonb(v_account),'duplicate',true);
     end if;
   end if;
 
@@ -65,7 +65,17 @@ begin
             (p_position->>'qty')::double precision * (p_position->>'entry_price')::double precision)
           > greatest(0.0000001, (p_position->>'notional')::double precision * 0.000001)
      or (p_position->>'stop_loss')::double precision <= 0
-     or (p_position->>'take_profit')::double precision <= 0 then
+     or (p_position->>'take_profit')::double precision <= 0
+     or (p_position->>'qty')::double precision in ('NaN'::double precision, 'Infinity'::double precision, '-Infinity'::double precision)
+     or (p_position->>'entry_price')::double precision in ('NaN'::double precision, 'Infinity'::double precision, '-Infinity'::double precision)
+     or (p_position->>'notional')::double precision in ('NaN'::double precision, 'Infinity'::double precision, '-Infinity'::double precision)
+     or (p_position->>'leverage')::double precision < 1
+     or (p_position->>'leverage')::double precision > 20
+     or (p_position->>'side' = 'LONG' and (p_position->>'stop_loss')::double precision >= (p_position->>'entry_price')::double precision)
+     or (p_position->>'side' = 'SHORT' and (p_position->>'stop_loss')::double precision <= (p_position->>'entry_price')::double precision)
+     or (p_position->>'side' = 'LONG' and (p_position->>'take_profit')::double precision <= (p_position->>'entry_price')::double precision)
+     or (p_position->>'side' = 'SHORT' and (p_position->>'take_profit')::double precision >= (p_position->>'entry_price')::double precision)
+     or (v_account.market_type = 'SPOT' and (p_position->>'leverage')::double precision <> 1 then
     return jsonb_build_object('error','INVALID_INPUT');
   end if;
 
