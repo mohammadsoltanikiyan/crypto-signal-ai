@@ -248,7 +248,7 @@ describe("Live ticker snapshot validation", () => {
     expect(isUsableTicker({ price: 1, changePct24h: 0, quoteVolume24h: -1 })).toBe(false);
   });
 
-  test("uses a five-second live quote cache, separate from scan cache", () => {
+  test("uses a five-second live quote cache, shorter than scan cache", () => {
     expect(LIVE_TICKER_CACHE_TTL_MS).toBe(5_000);
     expect(LIVE_TICKER_CACHE_TTL_MS).toBeLessThan(2 * 60_000);
   });
