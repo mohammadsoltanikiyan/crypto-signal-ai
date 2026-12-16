@@ -84,6 +84,31 @@ async function sendOtp(email: string, token: string) {
   }
 }
 
+export interface AuthenticatedSession {
+  user: AuthUser;
+  database: { url: string; serviceKey: string };
+}
+
+export async function resolveAuthSession(
+  cookieHeader: string | undefined,
+): Promise<AuthenticatedSession | null> {
+  const cfg = config();
+  if (!cfg) throw new Error("AUTH_NOT_CONFIGURED");
+  const token = readCookie(cookieHeader, SESSION_COOKIE);
+  if (!token) return null;
+  const sessionHash = digest(token, cfg.sessionSecret);
+  const response = await fetch(
+    `${cfg.url}/rest/v1/auth_sessions?token_hash=eq.${encodeURIComponent(sessionHash)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user:signaldesk_users(id,email,name)`,
+    { headers: { apikey: cfg.serviceKey, Authorization: `Bearer ${cfg.serviceKey}` } },
+  );
+  if (!response.ok) throw new Error("AUTH_STORAGE_UNAVAILABLE");
+  const rows = (await response.json()) as Array<{ user: AuthUser | AuthUser[] | null }>;
+  const raw = rows[0]?.user;
+  const user = Array.isArray(raw) ? raw[0] ?? null : raw ?? null;
+  if (!user?.id || !user.email) return null;
+  return { user, database: { url: cfg.url, serviceKey: cfg.serviceKey } };
+}
+
 export const authRoutes = new Hono();
 
 authRoutes.post("/request-code", async (c) => {
@@ -165,22 +190,13 @@ authRoutes.post("/verify-code", async (c) => {
 });
 
 authRoutes.get("/me", async (c) => {
-  const cfg = config();
-  if (!cfg) return c.json({ error: "Authentication service is not configured." }, 503);
-  const token = readCookie(c.req.header("cookie"), SESSION_COOKIE);
-  if (!token) return c.json({ user: null });
-  const sessionHash = digest(token, cfg.sessionSecret);
   try {
-    const response = await fetch(
-      `${cfg.url}/rest/v1/auth_sessions?token_hash=eq.${encodeURIComponent(sessionHash)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user:signaldesk_users(id,email,name)`,
-      { headers: { apikey: cfg.serviceKey, Authorization: `Bearer ${cfg.serviceKey}` } },
-    );
-    if (!response.ok) return c.json({ error: "Authentication service is temporarily unavailable." }, 503);
-    const rows = (await response.json()) as Array<{ user: AuthUser | AuthUser[] | null }>;
-    const raw = rows[0]?.user;
-    const user = Array.isArray(raw) ? raw[0] ?? null : raw ?? null;
-    return c.json({ user });
-  } catch {
+    const session = await resolveAuthSession(c.req.header("cookie"));
+    return c.json({ user: session?.user ?? null });
+  } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_NOT_CONFIGURED") {
+      return c.json({ error: "Authentication service is not configured." }, 503);
+    }
     return c.json({ error: "Authentication service is temporarily unavailable." }, 503);
   }
 });
@@ -191,7 +207,7 @@ authRoutes.post("/logout", async (c) => {
   if (cfg && token) {
     const sessionHash = digest(token, cfg.sessionSecret);
     try {
-      await fetch(
+      const response = await fetch(
         `${cfg.url}/rest/v1/auth_sessions?token_hash=eq.${encodeURIComponent(sessionHash)}`,
         {
           method: "DELETE",
@@ -201,6 +217,9 @@ authRoutes.post("/logout", async (c) => {
           },
         },
       );
+      if (!response.ok) {
+        return c.json({ error: "Could not end the session. Please retry." }, 503);
+      }
     } catch {
       return c.json({ error: "Could not end the session. Please retry." }, 503);
     }
