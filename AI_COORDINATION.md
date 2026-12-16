@@ -420,7 +420,7 @@ The repository owner explicitly assigned Agent A the capabilities intentionally 
 
 - Draft PR #23: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/23
 - Branch: `refactor/extract-exchange-adapters`; base: `main` at `e25fe5acdaa9af8e70e0772ffb564510618c74bf`.
-- Added `src/lib/exchanges.ts` as a byte-for-byte source copy of the existing `src/convex/exchanges.ts` implementation (685 lines), and changed only the two Node API imports in `server/app.ts` and `server/user-data.ts`.
+- Added `src/lib/exchanges.ts` as a byte-for-byte source copy of the existing `src/convex/exchanges.ts` implementation (685 lines), changed only the two Node API imports in `server/app.ts` and `server/user-data.ts`, and moved the 10 KB exchange regression test from `src/convex/exchangesR.test.ts` to `src/lib/exchanges.test.ts` so tests exercise the extracted module.
 - The original Convex-namespaced module and all Convex dependencies/files are intentionally retained. This is extraction only, not Convex retirement.
-- GitHub Actions run #304 (`49936388272`) was observed in progress on the exact PR head `888ded1b415ca04e2a7aa3e0314473af25010c6f`; no pass/fail conclusion yet.
+- The first GitHub Actions run #304 (`49936388272`) was still in progress on the earlier head `888ded1b415ca04e2a7a...` when the test file was relocated. Current PR head is `481210bddcfb06ba6bb0c2a3b76c4a8d72967a8d`; a fresh CI run on this exact head is required and has not yet appeared in the check-runs endpoint.
 - PR #23 remains draft/open/unmerged. Do not remove the original module or Convex packages until the complete import/runtime audit and full CI pass.
