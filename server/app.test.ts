@@ -48,7 +48,7 @@ describe("SignalDesk API", () => {
     const response = await app.request("/missing");
     expect(response.status).toBe(404);
   });
-});
+
 
   test("health endpoint returns credentialed CORS headers for the configured origin", async () => {
     const response = await app.request("/health", {
