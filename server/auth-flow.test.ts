@@ -9,7 +9,7 @@ const env = {
   FREEBUFF_EMAIL_API_KEY: "test-email-delivery-key",
 };
 const savedEnv = Object.fromEntries(
-  Object.keys(env).map((key) => [key, process.env[key]]),
+  [...Object.keys(env), "NODE_ENV"].map((key) => [key, process.env[key]]),
 );
 let fetchSpy: ReturnType<typeof spyOn> | undefined;
 
