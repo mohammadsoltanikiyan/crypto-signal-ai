@@ -45,6 +45,18 @@ describe("SignalDesk API", () => {
   });
 
 
+  test("signal scan POST rejects a cross-origin request before auth lookup", async () => {
+    const response = await app.request(
+      "/api/v1/signals/scan/123e4567-e89b-42d3-a456-426614174000",
+      {
+        method: "POST",
+        headers: { Origin: "https://attacker.example" },
+      },
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
   test("signal scan route requires an available authenticated backend", async () => {
     const response = await app.request(
       "/api/v1/signals/scan/123e4567-e89b-42d3-a456-426614174000",
