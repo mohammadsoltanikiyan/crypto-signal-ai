@@ -16,6 +16,7 @@ declare
 begin
   if p_user_id is null or p_position_id is null or jsonb_typeof(p_mark) <> 'object'
      or (p_mark->>'mark_price')::double precision <= 0
+     or (p_mark->>'mark_price')::double precision in ('NaN'::double precision,'Infinity'::double precision,'-Infinity'::double precision)
      or (p_mark->>'unrealized_pnl_quote')::double precision in ('NaN'::double precision,'Infinity'::double precision,'-Infinity'::double precision) then
     return jsonb_build_object('error','INVALID_INPUT');
   end if;
@@ -101,6 +102,10 @@ begin
      or v_pnl is null or v_pnl in ('NaN'::double precision,'Infinity'::double precision,'-Infinity'::double precision)
      or abs(v_pnl - (v_gross - v_fees - v_funding)) > greatest(0.000001, abs(v_pnl) * 0.000001)
      or abs((p_settlement->>'notional_quote')::double precision - v_exit_notional) > greatest(0.000001, v_exit_notional * 0.000001)
+     or (p_settlement->>'exit_time')::bigint <= 0
+     or (p_settlement->>'bars_held')::integer <= 0
+     or (p_settlement->>'raw_exit_price')::double precision <= 0
+     or (p_settlement->>'fees_quote')::double precision is null
      or abs((p_settlement->>'fees_quote')::double precision - v_fees) > greatest(0.000001, v_fees * 0.000001) then
     return jsonb_build_object('error','INVALID_SETTLEMENT');
   end if;
