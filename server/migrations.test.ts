@@ -49,7 +49,7 @@ describe("PostgreSQL migration safety", () => {
     expect(dataMigration).toContain("add column if not exists is_anonymous boolean");
     expect(dataMigration).toContain("role in ('admin', 'user', 'member')");
     expect(dataMigration).toContain("legacy_signal_id text");
-    expect(dataMigration.split("$function$").length - 1).toBe(4);
+    expect(dataMigration.split("$function$").length - 1).toBe(6);
     expect(dataMigration).toContain("length(p_symbol) <> length(v_base) + length(v_quote) + 1");
     expect(dataMigration).toContain("p_symbol ~ '[^A-Z0-9/]'");
   });
