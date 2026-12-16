@@ -70,3 +70,17 @@ The scan route is additive during migration: Convex scan actions remain availabl
 ## Paper account initialization
 
 `POST /api/v1/user/paper/account` creates or safely resets a per-user SPOT/FUTURES paper account. Starting equity is bounded to 100–10,000,000 quote units; SPOT leverage is always 1x and FUTURES leverage is clamped to 1–20x. The database transaction serializes concurrent account changes, refuses reset while any position is open, and preserves closed position history. This endpoint only manages simulated paper capital; it never places real exchange orders.
+
+
+## Paper position execution
+
+The Node API now exposes authenticated, simulated-only position lifecycle routes:
+
+- `POST /api/v1/user/paper/open` — opens a SPOT/FUTURES paper position using a fresh quote from the explicitly requested exchange. The client supplies exchange, symbol, timeframe, market type, side, optional stop/target/leverage, optional owned origin-signal ID, and a required UUID `idempotencyKey`. The API does not accept a client-supplied execution price.
+- `POST /api/v1/user/paper/:positionId/close` — manually closes an open position using a fresh quote from that position's exchange. The user ID is always taken from the verified session.
+
+Both routes reuse the existing pure risk, portfolio, correlation, sizing, fill, fee, slippage, and funding engines. Entries are rejected when the risk/concentration checks, available cash, five-position cap, or 80% margin-use cap fail. SPOT remains 1x; FUTURES leverage is bounded by the account and engine caps. Missing funding data is explicitly modeled as zero and disclosed rather than fabricated.
+
+Migration 004 adds service-role-only PostgreSQL RPCs. Each open transaction locks the account, rechecks cash and portfolio limits, inserts the position and ENTRY fill, and reserves margin atomically. Each close transaction locks the account and position, refuses an already-closed position, appends one EXIT fill, releases margin, and realizes net PnL atomically. Entry idempotency keys prevent retries from creating duplicate positions or debiting margin twice. These APIs do not place, cancel, or modify real exchange orders.
+
+The paper API is additive: the existing Convex paper-trading implementation and frontend remain in place until the complete migration and parity checks are approved.
