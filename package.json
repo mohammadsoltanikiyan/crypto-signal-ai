@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "test": "bun test",
     "format": "prettier --write .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "convex:export:preflight": "bun run scripts/convex-export-preflight.ts"
   },
   "dependencies": {
     "@convex-dev/auth": "^0.0.90",
