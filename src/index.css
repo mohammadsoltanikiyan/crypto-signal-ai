@@ -43,93 +43,192 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  /* Obsidian & Champagne semantic additions */
+  --color-info: var(--info);
+  --color-faint: var(--faint);
+  --color-gold-hover: var(--gold-hover);
+  --color-surface-sidebar: var(--surface-sidebar);
+  --color-surface-elevated: var(--surface-elevated);
+}
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 /* CHANGE VALUES FOR THEME */
+/* SignalDesk design system — OBSIDIAN & CHAMPAGNE.
+   Graphite surfaces carry the workspace. Champagne gold is the brand accent only.
+   Green = positive, Red = negative, Amber = warning, Blue = neutral information. */
 :root {
-  --gate-pass: oklch(0.72 0.17 163);
-  --gate-warn: oklch(0.83 0.16 85);
-  --gate-block: oklch(0.68 0.2 25);
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --radius: 0.5rem;
+  --background: #0d1114;
+  --foreground: #e9e7e1;
+  --card: #171f24;
+  --card-foreground: #e9e7e1;
+  --popover: #222d33;
+  --popover-foreground: #e9e7e1;
+  --primary: #c6a66b;
+  --primary-foreground: #0d1114;
+  --gold-hover: #d7b97f;
+  --secondary: #222d33;
+  --secondary-foreground: #e9e7e1;
+  --muted: #1c252b;
+  --muted-foreground: #a6b0b4;
+  --faint: #78858b;
+  --accent: #222d33;
+  --accent-foreground: #e9e7e1;
+  --destructive: #d66b70;
+  --border: #2a353b;
+  --input: #2a353b;
+  --ring: #c6a66b;
+  --gate-pass: #36a982;
+  --gate-warn: #d7a64a;
+  --gate-block: #d66b70;
+  --info: #78a8c4;
+  --surface-sidebar: #11171b;
+  --surface-elevated: #222d33;
+  --chart-1: #c6a66b;
+  --chart-2: #36a982;
+  --chart-3: #d7a64a;
+  --chart-4: #d66b70;
+  --chart-5: #78a8c4;
+  --sidebar: #11171b;
+  --sidebar-foreground: #e9e7e1;
+  --sidebar-primary: #c6a66b;
+  --sidebar-primary-foreground: #0d1114;
+  --sidebar-accent: #1b2328;
+  --sidebar-accent-foreground: #e9e7e1;
+  --sidebar-border: #2a353b;
+  --sidebar-ring: #c6a66b;
 }
 
+/* The app ships dark-only: keep .dark identical to the Obsidian & Champagne root. */
 .dark {
-  --background: oklch(0.13 0.014 260);
-  --foreground: oklch(0.96 0.004 260);
-  --card: oklch(0.18 0.016 260);
-  --card-foreground: oklch(0.96 0.004 260);
-  --popover: oklch(0.19 0.016 260);
-  --popover-foreground: oklch(0.96 0.004 260);
-  --primary: oklch(0.86 0.145 84);
-  --primary-foreground: oklch(0.17 0.04 84);
-  --secondary: oklch(0.24 0.02 260);
-  --secondary-foreground: oklch(0.96 0.004 260);
-  --muted: oklch(0.24 0.02 260);
-  --muted-foreground: oklch(0.67 0.014 260);
-  --accent: oklch(0.26 0.03 84);
-  --accent-foreground: oklch(0.93 0.09 90);
-  --destructive: oklch(0.68 0.2 25);
-  --border: oklch(0.96 0.01 84 / 9%);
-  --input: oklch(0.96 0.01 84 / 12%);
-  --ring: oklch(0.7 0.08 84);
-  --gate-pass: oklch(0.72 0.17 163);
-  --gate-warn: oklch(0.83 0.16 85);
-  --gate-block: oklch(0.68 0.2 25);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: #0d1114;
+  --foreground: #e9e7e1;
+  --card: #171f24;
+  --card-foreground: #e9e7e1;
+  --popover: #222d33;
+  --popover-foreground: #e9e7e1;
+  --primary: #c6a66b;
+  --primary-foreground: #0d1114;
+  --gold-hover: #d7b97f;
+  --secondary: #222d33;
+  --secondary-foreground: #e9e7e1;
+  --muted: #1c252b;
+  --muted-foreground: #a6b0b4;
+  --faint: #78858b;
+  --accent: #222d33;
+  --accent-foreground: #e9e7e1;
+  --destructive: #d66b70;
+  --border: #2a353b;
+  --input: #2a353b;
+  --ring: #c6a66b;
+  --gate-pass: #36a982;
+  --gate-warn: #d7a64a;
+  --gate-block: #d66b70;
+  --info: #78a8c4;
+  --surface-sidebar: #11171b;
+  --surface-elevated: #222d33;
+  --chart-1: #c6a66b;
+  --chart-2: #36a982;
+  --chart-3: #d7a64a;
+  --chart-4: #d66b70;
+  --chart-5: #78a8c4;
+  --sidebar: #11171b;
+  --sidebar-foreground: #e9e7e1;
+  --sidebar-primary: #c6a66b;
+  --sidebar-primary-foreground: #0d1114;
+  --sidebar-accent: #1b2328;
+  --sidebar-accent-foreground: #e9e7e1;
+  --sidebar-border: #2a353b;
+  --sidebar-ring: #c6a66b;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    color-scheme: dark;
+    background-color: var(--background);
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "cv11", "ss01", "tnum";
+    text-rendering: optimizeLegibility;
   }
   button:not([disabled]),
-  [role="button"]:not([disabled]) {
+  [role="button"]:not([disabled]),
+  summary {
     cursor: pointer;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 28%, transparent);
+    color: var(--foreground);
+  }
+  :where(a, button, [role="button"], summary, input, select, textarea):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Small uppercase label used above numbers, table headers and panel kickers. */
+  .sd-label {
+    @apply text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground;
+  }
+  /* Flat graphite panel. Tonal separation comes from surface color, not heavy borders. */
+  .sd-panel {
+    @apply rounded-lg border border-border bg-card;
+  }
+  /* Numeric readout face for prices, percentages and technical values. */
+  .sd-num {
+    @apply font-mono tabular-nums;
+  }
+  /* Subtle analytical grid used behind editorial sections. */
+  .sd-grid-bg {
+    background-image:
+      linear-gradient(to right, color-mix(in oklab, var(--foreground) 5%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklab, var(--foreground) 5%, transparent) 1px, transparent 1px);
+    background-size: 56px 56px;
+  }
+  .sd-glow-gold {
+    background: radial-gradient(
+      ellipse 55% 55% at 50% 0%,
+      color-mix(in oklab, var(--primary) 16%, transparent),
+      transparent 70%
+    );
+  }
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--foreground) 14%, transparent);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--foreground) 26%, transparent);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

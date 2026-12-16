@@ -3,14 +3,18 @@ import { motion } from "framer-motion";
 import {
   Activity,
   ArrowRight,
+  BarChart3,
   BrainCircuit,
-  Gauge,
+  Check,
   ShieldAlert,
-  TerminalSquare,
-  TrendingUp,
+  SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Brand } from "@/components/Brand";
+
+// Without a Convex deployment the app runs the browser-side demo terminal.
+const launchHref = import.meta.env.VITE_CONVEX_URL ? "/auth" : "/dashboard";
 
 const fadeUp = {
   initial: { opacity: 0, y: 24 },
@@ -19,43 +23,77 @@ const fadeUp = {
   transition: { duration: 0.5 },
 };
 
+function Logo() {
+  return (
+    <a href="/" aria-label="SignalDesk home">
+      <Brand />
+    </a>
+  );
+}
+
 function TerminalMockup() {
   return (
-    <div className="relative overflow-hidden rounded-xl border border-primary/25 bg-card/80 shadow-[0_0_60px_-15px] shadow-primary/20">
-      <div className="flex items-center gap-2 border-b border-border/70 bg-secondary/40 px-4 py-2.5">
-        <span className="size-2.5 rounded-full bg-gate-block/80" />
-        <span className="size-2.5 rounded-full bg-gate-warn/80" />
-        <span className="size-2.5 rounded-full bg-gate-pass/80" />
-        <span className="ml-2 font-mono text-xs text-muted-foreground">signaldesk — scan.log</span>
-      </div>
-      <div className="space-y-1.5 p-5 font-mono text-[13px] leading-relaxed">
-        <p className="text-muted-foreground">$ scan --all --exchange binance</p>
-        <p>
-          <span className="text-muted-foreground">BTC/USDT 1h</span>{" "}
-          <span className="text-gate-pass font-semibold">LONG</span>{" "}
-          <span className="text-gate-pass">GATE:PASS</span>{" "}
-          <span>score +61.2 · P(win) 68%</span>
-        </p>
-        <p className="text-muted-foreground/80">├ EMA stack bullish (9&gt;21&gt;50)</p>
-        <p className="text-muted-foreground/80">├ RSI 61 bullish momentum · MACD hist +14.2</p>
-        <p className="text-muted-foreground/80">└ Volume 1.8x average · ATR 1.9% healthy</p>
-        <p className="pt-1">
-          <span className="text-muted-foreground">SOL/USDT 15m</span>{" "}
-          <span className="text-gate-warn font-semibold">LONG</span>{" "}
-          <span className="text-gate-warn">GATE:WARN</span>{" "}
-          <span>score +33.7 · P(win) 44%</span>
-        </p>
-        <p className="text-muted-foreground/80">└ ML gate warning — below 50% confidence</p>
-        <p className="pt-1">
-          <span className="text-muted-foreground">PEPE/USDT 1h</span>{" "}
-          <span className="text-gate-block font-semibold">SHORT</span>{" "}
-          <span className="text-gate-block">GATE:BLOCK</span>{" "}
-          <span>score −48.9 · P(win) 29%</span>
-        </p>
-        <p className="text-muted-foreground/80">└ ML gate BLOCK — signal suppressed</p>
-        <p className="pt-2 text-foreground">
-          $ <span className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 animate-pulse bg-primary" />
-        </p>
+    <div className="relative">
+      <div
+        aria-hidden
+        className="absolute -inset-6 rounded-[2rem] bg-[radial-gradient(ellipse_60%_60%_at_50%_0%,rgba(198,166,107,0.14),transparent_70%)] blur-2xl"
+      />
+      <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-card/90 shadow-2xl shadow-black/50">
+        <div className="flex items-center justify-between border-b border-border/70 bg-secondary/40 px-4 py-3">
+          <div className="flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-gate-block/70" />
+            <span className="size-2.5 rounded-full bg-gate-warn/70" />
+            <span className="size-2.5 rounded-full bg-gate-pass/70" />
+          </div>
+          <span className="font-mono text-[11px] text-muted-foreground">signaldesk · scan.log</span>
+          <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+            sample output
+          </span>
+        </div>
+        <div className="space-y-3 p-5 font-mono text-xs leading-relaxed">
+          <p className="text-muted-foreground">
+            <span className="text-primary">$</span> scan --all --exchange binance
+          </p>
+
+          <div className="space-y-2 rounded-lg border border-border/60 bg-background/50 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-sans text-[13px] font-semibold tracking-tight text-foreground">BTC/USDT</span>
+              <span className="text-muted-foreground">1h</span>
+              <span className="rounded bg-gate-pass/15 px-1.5 py-0.5 text-[10px] font-semibold text-gate-pass">LONG</span>
+              <span className="rounded border border-gate-pass/25 px-1.5 py-0.5 text-[10px] text-gate-pass">GATE PASS</span>
+              <span className="ml-auto font-semibold text-foreground">+61.2</span>
+            </div>
+            <p className="text-[11px] text-muted-foreground">├ EMA stack bullish (9 › 21 › 50) · RSI 61 · MACD +14.2</p>
+            <p className="text-[11px] text-muted-foreground">└ Volume 1.8× average · ATR 1.9% healthy · P(win) 68%</p>
+          </div>
+
+          <div className="space-y-2 rounded-lg border border-border/60 bg-background/50 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-sans text-[13px] font-semibold tracking-tight text-foreground">SOL/USDT</span>
+              <span className="text-muted-foreground">15m</span>
+              <span className="rounded bg-gate-warn/15 px-1.5 py-0.5 text-[10px] font-semibold text-gate-warn">LONG</span>
+              <span className="rounded border border-gate-warn/25 px-1.5 py-0.5 text-[10px] text-gate-warn">GATE WARN</span>
+              <span className="ml-auto font-semibold text-foreground">+33.7</span>
+            </div>
+            <p className="text-[11px] text-muted-foreground">└ ML gate warning — below 50% confidence · P(win) 44%</p>
+          </div>
+
+          <div className="space-y-2 rounded-lg border border-border/60 bg-background/50 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-sans text-[13px] font-semibold tracking-tight text-foreground">PEPE/USDT</span>
+              <span className="text-muted-foreground">1h</span>
+              <span className="rounded bg-gate-block/15 px-1.5 py-0.5 text-[10px] font-semibold text-gate-block">SHORT</span>
+              <span className="rounded border border-gate-block/25 px-1.5 py-0.5 text-[10px] text-gate-block">GATE BLOCK</span>
+              <span className="ml-auto font-semibold text-foreground">−48.9</span>
+            </div>
+            <p className="text-[11px] text-muted-foreground">└ ML gate BLOCK — signal suppressed · P(win) 29%</p>
+          </div>
+
+          <p className="pt-1 text-foreground">
+            <span className="text-primary">$</span>{" "}
+            <span className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 animate-pulse rounded-[1px] bg-primary" />
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -63,7 +101,7 @@ function TerminalMockup() {
 
 const features = [
   {
-    icon: Gauge,
+    icon: BarChart3,
     title: "Weighted multi-factor scoring",
     body: "Trend, momentum, volatility and volume are scored independently from live klines, then blended into one normalized score from −100 to +100.",
   },
@@ -78,7 +116,7 @@ const features = [
     body: "Mark outcomes as win or loss and the engine re-weights the categories that actually predicted your results — per symbol and exchange.",
   },
   {
-    icon: TerminalSquare,
+    icon: Sparkles,
     title: "AI trading-desk notes",
     body: "One click turns a scan into a concise narrative brief: verdict, drivers, risk, and what the gate thinks — saved next to the signal.",
   },
@@ -102,28 +140,33 @@ const steps = [
   },
 ];
 
+const trustPoints = ["5 exchanges", "4 timeframes", "2-minute cache", "Win/loss feedback loop"];
+
 export default function Landing() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* Nav */}
-      <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-border/60 bg-background/75 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <span className="flex size-8 items-center justify-center rounded-md bg-primary font-mono text-sm font-bold text-primary-foreground">
-              &gt;_
-            </span>
-            <span className="font-mono text-sm font-bold tracking-[0.2em]">SIGNALDESK</span>
-          </div>
-          <nav className="flex items-center gap-2">
-            <Button variant="ghost" asChild className="font-mono text-sm">
-              <a href="/auth">Sign in</a>
+          <Logo />
+          <nav className="hidden items-center gap-1 md:flex">
+            <Button variant="ghost" asChild className="text-sm text-muted-foreground hover:text-foreground">
+              <a href="#platform">Platform</a>
             </Button>
-            <Button asChild className="font-mono text-sm">
-              <a href="/auth">
+            <Button variant="ghost" asChild className="text-sm text-muted-foreground hover:text-foreground">
+              <a href="#how">How it works</a>
+            </Button>
+          </nav>
+          <div className="flex items-center gap-1.5">
+            <Button variant="ghost" asChild className="hidden text-sm text-muted-foreground hover:text-foreground sm:inline-flex">
+              <a href={launchHref}>Sign in</a>
+            </Button>
+            <Button asChild className="text-sm shadow-lg shadow-primary/20">
+              <a href={launchHref}>
                 Launch terminal <ArrowRight className="size-4" />
               </a>
             </Button>
-          </nav>
+          </div>
         </div>
       </header>
 
@@ -131,35 +174,42 @@ export default function Landing() {
       <section className="relative overflow-hidden">
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-[0.13]"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[680px] bg-[radial-gradient(ellipse_55%_50%_at_50%_0%,rgba(198,166,107,0.15),transparent_70%)]"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-[0.07]"
           style={{
             backgroundImage:
-              "linear-gradient(to right, var(--border) 1px, transparent 1px), linear-gradient(to bottom, var(--border) 1px, transparent 1px)",
-            backgroundSize: "44px 44px",
-            maskImage: "radial-gradient(ellipse 90% 70% at 50% 0%, black 40%, transparent 100%)",
-            WebkitMaskImage: "radial-gradient(ellipse 90% 70% at 50% 0%, black 40%, transparent 100%)",
+              "linear-gradient(to right, var(--foreground) 1px, transparent 1px), linear-gradient(to bottom, var(--foreground) 1px, transparent 1px)",
+            backgroundSize: "52px 52px",
+            maskImage: "radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 100%)",
+            WebkitMaskImage: "radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 100%)",
           }}
         />
-        <div className="relative mx-auto grid max-w-6xl gap-12 px-4 pb-20 pt-16 sm:px-6 lg:grid-cols-2 lg:items-center lg:gap-10 lg:pt-24">
+        <div className="relative mx-auto grid max-w-6xl gap-14 px-4 pb-24 pt-16 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-12 lg:pt-24">
           <div>
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5 }}
             >
-              <Badge variant="outline" className="mb-5 gap-2 border-primary/40 font-mono text-xs text-primary">
+              <span className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-primary">
                 <Activity className="size-3.5" />
-                QUANTITATIVE SIGNAL ENGINE
-              </Badge>
+                Quantitative signal engine
+              </span>
             </motion.div>
             <motion.h1
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.08 }}
-              className="text-balance text-4xl font-bold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl"
+              className="mt-5 text-balance text-4xl font-semibold leading-[1.06] tracking-tight sm:text-5xl lg:text-[3.4rem]"
             >
               Trading signals with a{" "}
-              <span className="text-primary">hard ML gate</span>.
+              <span className="bg-gradient-to-r from-[#E2C894] via-[#C6A66B] to-[#A48853] bg-clip-text text-transparent">
+                hard probability gate
+              </span>
+              .
             </motion.h1>
             <motion.p
               initial={{ opacity: 0, y: 16 }}
@@ -178,23 +228,28 @@ export default function Landing() {
               transition={{ duration: 0.5, delay: 0.24 }}
               className="mt-8 flex flex-wrap items-center gap-3"
             >
-              <Button size="lg" asChild className="gap-2 font-mono">
-                <a href="/auth">
+              <Button size="lg" asChild className="gap-2 shadow-lg shadow-primary/20">
+                <a href={launchHref}>
                   Open the terminal <ArrowRight className="size-4" />
                 </a>
               </Button>
-              <Button size="lg" variant="outline" asChild className="font-mono">
+              <Button size="lg" variant="outline" asChild className="border-border/80 bg-card/50">
                 <a href="#how">How the gate works</a>
               </Button>
             </motion.div>
-            <motion.p
+            <motion.ul
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.5, delay: 0.4 }}
-              className="mt-6 font-mono text-xs text-muted-foreground"
+              className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground"
             >
-              5 EXCHANGES · 4 TIMEFRAMES · 2-MIN CACHE · WIN/LOSS FEEDBACK LOOP
-            </motion.p>
+              {trustPoints.map((p) => (
+                <li key={p} className="flex items-center gap-1.5">
+                  <Check className="size-3.5 text-gate-pass" />
+                  {p}
+                </li>
+              ))}
+            </motion.ul>
           </div>
           <motion.div
             initial={{ opacity: 0, y: 24, scale: 0.98 }}
@@ -207,29 +262,33 @@ export default function Landing() {
       </section>
 
       {/* Features */}
-      <section className="border-y border-border/60 bg-card/40">
+      <section id="platform" className="scroll-mt-16 border-y border-border/60 bg-card/30">
         <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
           <motion.div {...fadeUp} className="max-w-2xl">
-            <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-primary">Platform</p>
+            <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
               An engine that refuses bad trades
             </h2>
-            <p className="mt-3 text-muted-foreground">
+            <p className="mt-3 leading-7 text-muted-foreground">
               Most signal tools show you everything. SignalDesk is built around
               suppression — the ML gate exists to keep low-conviction setups off your screen.
             </p>
           </motion.div>
-          <div className="mt-12 grid gap-5 sm:grid-cols-2">
+          <div className="mt-12 grid gap-4 sm:grid-cols-2">
             {features.map((f, i) => (
               <motion.div
                 key={f.title}
                 {...fadeUp}
                 transition={{ duration: 0.5, delay: i * 0.06 }}
-                className="group rounded-xl border border-border/70 bg-card p-6 transition-colors hover:border-primary/40"
+                className="group relative rounded-2xl border border-border/70 bg-card/70 p-6 transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:bg-card"
               >
-                <div className="mb-4 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <span className="absolute right-6 top-6 font-mono text-[11px] text-muted-foreground/50">
+                  0{i + 1}
+                </span>
+                <div className="mb-4 flex size-10 items-center justify-center rounded-lg border border-primary/15 bg-primary/10 text-primary">
                   <f.icon className="size-5" />
                 </div>
-                <h3 className="font-semibold">{f.title}</h3>
+                <h3 className="text-[15px] font-semibold tracking-tight">{f.title}</h3>
                 <p className="mt-2 text-sm leading-6 text-muted-foreground">{f.body}</p>
               </motion.div>
             ))}
@@ -241,22 +300,23 @@ export default function Landing() {
       <section id="how" className="scroll-mt-16">
         <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
           <motion.div {...fadeUp} className="max-w-2xl">
-            <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">How it works</h2>
-            <p className="mt-3 text-muted-foreground">
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-primary">Workflow</p>
+            <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">How it works</h2>
+            <p className="mt-3 leading-7 text-muted-foreground">
               A tight loop: scan, trade, grade, adapt.
             </p>
           </motion.div>
-          <div className="mt-12 grid gap-8 md:grid-cols-3">
+          <div className="mt-12 grid gap-4 md:grid-cols-3">
             {steps.map((s, i) => (
               <motion.div
                 key={s.n}
                 {...fadeUp}
                 transition={{ duration: 0.5, delay: i * 0.08 }}
-                className="relative border-l-2 border-primary/30 pl-6"
+                className="relative overflow-hidden rounded-2xl border border-border/70 bg-card/60 p-6"
               >
-                <span className="font-mono text-sm font-bold text-primary">{s.n}</span>
-                <h3 className="mt-2 flex items-center gap-2 font-semibold">
-                  {s.n === "02" && <TrendingUp className="size-4 text-primary" />}
+                <span className="font-mono text-xs font-semibold text-primary">{s.n}</span>
+                <h3 className="mt-3 flex items-center gap-2 text-[15px] font-semibold tracking-tight">
+                  {s.n === "02" && <SlidersHorizontal className="size-4 text-primary" />}
                   {s.title}
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-muted-foreground">{s.body}</p>
@@ -267,14 +327,24 @@ export default function Landing() {
       </section>
 
       {/* CTA */}
-      <section className="border-t border-border/60 bg-primary/5">
-        <div className="mx-auto flex max-w-6xl flex-col items-center gap-6 px-4 py-20 text-center sm:px-6">
-          <motion.h2 {...fadeUp} className="max-w-2xl text-3xl font-bold tracking-tight sm:text-4xl">
+      <section className="px-4 pb-20 sm:px-6">
+        <div className="relative mx-auto max-w-6xl overflow-hidden rounded-3xl border border-primary/20 bg-gradient-to-b from-primary/15 via-card/40 to-transparent px-6 py-16 text-center">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-[radial-gradient(ellipse_50%_100%_at_50%_0%,rgba(198,166,107,0.2),transparent_70%)]"
+          />
+          <motion.h2
+            {...fadeUp}
+            className="relative mx-auto max-w-2xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl"
+          >
             Stop taking trades the gate would block.
           </motion.h2>
-          <motion.div {...fadeUp}>
-            <Button size="lg" asChild className="gap-2 font-mono">
-              <a href="/auth">
+          <motion.p {...fadeUp} className="relative mx-auto mt-3 max-w-lg text-sm leading-6 text-muted-foreground">
+            Open the terminal and see every metric that drives each signal.
+          </motion.p>
+          <motion.div {...fadeUp} className="relative mt-7">
+            <Button size="lg" asChild className="gap-2 shadow-lg shadow-primary/25">
+              <a href={launchHref}>
                 Launch SignalDesk <ArrowRight className="size-4" />
               </a>
             </Button>
@@ -284,17 +354,12 @@ export default function Landing() {
 
       {/* Footer */}
       <footer className="border-t border-border/60">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-8 font-mono text-xs text-muted-foreground sm:flex-row sm:px-6">
-          <span className="flex items-center gap-2">
-            <span className="flex size-5 items-center justify-center rounded bg-primary font-bold text-primary-foreground">
-              &gt;_
-            </span>
-            SIGNALDESK
-          </span>
-          <span>PUBLIC MARKET DATA ONLY — NOT FINANCIAL ADVICE</span>
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-8 text-xs text-muted-foreground sm:flex-row sm:px-6">
+          <Logo />
+          <span>Public market data only — not financial advice</span>
         </div>
-        <div className="mx-auto max-w-6xl px-4 pb-6 text-center font-mono text-xs text-muted-foreground sm:px-6">
-          <span className="text-foreground/70">PRODUCED BY MOHAMMAD MAHDI SOLTANI KIYAN</span>
+        <div className="mx-auto max-w-6xl px-4 pb-6 text-center text-[11px] text-muted-foreground/80 sm:px-6">
+          Produced by Mohammad Mahdi Soltani Kiyan
         </div>
       </footer>
     </div>
