@@ -9,6 +9,15 @@ create unique index if not exists signaldesk_users_legacy_convex_id_idx
   on public.signaldesk_users(legacy_convex_id)
   where legacy_convex_id is not null;
 
+-- Preserve all profile and authorization fields from the Convex users table.
+-- Convex timestamps are millisecond numbers, so keep the verification time as BIGINT.
+alter table public.signaldesk_users
+  add column if not exists image text,
+  add column if not exists email_verification_time bigint,
+  add column if not exists is_anonymous boolean not null default false,
+  add column if not exists role text not null default 'user'
+    check (role in ('admin', 'user', 'member'));
+
 create table if not exists public.watchlist (
   id uuid primary key default gen_random_uuid(),
   legacy_convex_id text unique,
