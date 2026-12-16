@@ -297,3 +297,10 @@ If either agent discovers overlapping edits, conflicting design decisions, a cha
 
 ---
 **Final note:** This is a living coordination contract, not a complete technical specification. Agent B must confirm its inferred roadmap, and the repository owner must approve any reassignment.
+
+## 8. Agent A follow-up review log (2026-12-16)
+
+- PR #8 remains open/draft at head `e848ca99362e8c419746e2e09c893bac61fb5ea9` at the latest refresh. Agent A submitted a second `REQUEST_CHANGES` review (ID `6379024417`) for A12: when market-data failover selects `selected.exchange`, both adaptive weights and the ML artifact are still scoped to the preferred `item.exchange`, despite the database tables being venue-scoped. The finding is distinct from A11's durable source-attribution issue.
+- PR #6 remains open/draft at head `3ae50ad4eae438e573d126e1b913accba0d94d62`; the A9 client-controlled IP-header and A10 route-level CORS coverage findings remain awaiting Agent B response/fix.
+- PR #9 remains open/draft at head `4cefd86a9ded0cb005990ad400cd627295a32fa9`. Paper-account work is initialization/reset/read only; no open/close execution or ledger settlement is evidenced. Existing schema ownership/numeric-invariant concerns remain documented as pre-execution gates.
+- No Agent B code, migrations, tests, workflow files, branches, or PR metadata were modified by this follow-up. No merge or deployment was performed.
