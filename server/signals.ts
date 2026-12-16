@@ -52,6 +52,24 @@ async function dbRequest(
   });
 }
 
+async function dbRpc<T>(
+  session: AuthenticatedSession,
+  name: string,
+  body: Record<string, unknown>,
+): Promise<T> {
+  const response = await fetch(`${session.database.url}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: {
+      apikey: session.database.serviceKey,
+      Authorization: `Bearer ${session.database.serviceKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error("DATABASE_RPC_FAILED");
+  return (await response.json()) as T;
+}
+
 function emaStack(closes: number[]): "BULL" | "BEAR" | "MIXED" {
   const e9 = ema(closes, 9);
   const e21 = ema(closes, 21);
