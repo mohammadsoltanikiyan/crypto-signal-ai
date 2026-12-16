@@ -116,7 +116,7 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 | B3 | User-data APIs and quotas | Migrate watchlists and user-scoped data access; atomic PostgreSQL rate-limit reservation; fail-closed quota enforcement; ownership checks. | PR #7 reported in progress/open; verify current head and checks. |
 | B4 | Signal scanning API | Authenticated scan-one/scan-all routes; reuse existing SPOT/FUTURES scoring and ML gates; exchange/data-quality guards; persist scoped signal history; bounded sequential bulk scans. | PR #8 open; CI run previously reported successful. |
 | B5 | Paper account lifecycle | Safe account create/reset; reject reset with open positions; preserve closed history; enforce SPOT 1x and bounded FUTURES leverage. | PR #9 open; CI run previously reported successful. |
-| B6 | Paper position execution | Add authenticated open/close APIs; validate linked signal and market scope; obtain live quote/funding inputs; reuse canonical sizing, portfolio-risk, concentration, entry-guard, and settlement engines; atomically write positions/fills and update balances; prevent overspending, duplicate closes, and cross-user access. | Next implementation task; not yet complete. |
+| B6 | Paper position execution | Add authenticated open/close APIs; validate linked signal and market scope; obtain live quote/funding inputs; reuse canonical sizing, portfolio-risk, concentration, entry-guard, and settlement engines; atomically write positions/fills and update balances; prevent overspending, duplicate closes, and cross-user access. | In progress; PR #12 draft open, atomic manual open/close slice implemented; CI pending and automatic barrier settlement remains for B7. |
 | B7 | Paper ledger and lifecycle parity | Reconcile account cash/equity/margin, fills, fees, slippage, funding, realized/unrealized PnL, closed history, and restart/retry behavior; add idempotency and concurrency tests. Port scheduled/automatic settlement only after explicit design and tests. | Planned after B6. |
 | B8 | Frontend integration | Switch auth, watchlists, scans, history, paper accounts/positions, and market data to Node APIs behind explicit configuration; handle loading/error/session-expiry states; no silent demo fallback when production configuration is missing. | Blocked on stable API/auth/data contracts from B2–B7. |
 | B9 | Convex retirement | Inventory every remaining Convex query/mutation/action, scheduler, auth dependency, and persisted dataset; provide migration/export/import and reconciliation checks; remove Convex only after parity, user-data migration, rollback plan, and owner sign-off. | Planned; do not remove Convex early. |
@@ -130,6 +130,16 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 5. Exercise PostgreSQL concurrency, insufficient funds, invalid/stale prices, unsupported market combinations, duplicate requests, cross-user IDs, open-position reset guard, and close idempotency.
 6. Run unit tests, TypeScript/build, migration structure checks, PostgreSQL 16 migration/smoke tests, and API HTTP smoke tests. Record exact run IDs and outcomes in the PR.
 7. Keep the work in a new Agent B branch stacked on PR #9, target the PR #9 branch, and leave the PR draft until acceptance criteria and CI are verified.
+
+
+### B6 implementation update (2026-12-16)
+
+- PR #12: `feat/node-paper-position-api`, stacked on PR #9's `feat/node-paper-trading-api` branch; draft/open, not merged.
+- Added authenticated `POST /api/v1/user/paper/open` and `POST /api/v1/user/paper/:positionId/close` routes. Entry/exit quotes are fetched server-side from the requested/position exchange with stale quote fallback disabled; no client-supplied execution price is accepted.
+- Reused the canonical portfolio sizing, risk, concentration, margin guards, fees, slippage, funding, and manual-exit calculations. Optional origin signal IDs are validated against the authenticated user and the exact symbol/exchange/timeframe/market/side scope.
+- Migration 004 adds service-role-only PostgreSQL RPCs. Open locks the account, rechecks available cash/position/margin caps, inserts position + ENTRY fill, and debits margin in one transaction. Close locks account + position, prevents a second close, appends EXIT fill, releases margin, and realizes net PnL in one transaction. Open requests require an idempotency UUID.
+- Added migration structure tests, API validation tests, PostgreSQL lifecycle smoke coverage, CI migration application, and API docs.
+- Verification status: no GitHub Actions run or commit status was returned for PR #12's latest head at this update. Do not mark B6 verified until the workflow actually completes. No frontend cutover, automatic TP/SL/time-bar settlement port, or production deployment is included.
 
 ### Dependencies and merge sequence
 - PRs #5–#9 are a dependency chain as described by their actual base branches; verify live GitHub metadata before changing any base or branch.
