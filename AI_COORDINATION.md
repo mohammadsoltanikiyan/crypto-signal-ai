@@ -24,9 +24,9 @@
 
 ## 2. Agent identities
 
-### Agent A — ChatGPT in this conversation
+### Agent A — CI, quality, and coordination workstream
 
-**Identity / mission:** Independent quality, CI, verification, release-readiness, and coordination agent. I do not have direct access to Agent B's private ChatGPT conversation or intentions; my knowledge of its work comes from GitHub-visible branches and PR descriptions.
+**Identity / mission:** Independent quality, CI, verification, release-readiness, and coordination agent. This workstream created PR #1 and the coordination document in PR #10. It does not have direct access to Agent B's private ChatGPT conversation; its knowledge of Agent B's work comes from GitHub-visible branches and PR descriptions.
 
 **Work completed by Agent A:**
 - Created branch `chore/production-readiness-phase-2-4`.
@@ -64,9 +64,9 @@
 - Paper accounts, positions, fills, ledger, and paper-execution behavior.
 - Frontend migration or application UI changes unless the owner explicitly reassigns that area.
 
-### Agent B — the other ChatGPT session
+### Agent B — application and backend migration workstream
 
-**Identity / mission:** Application feature and backend migration implementation, based on the GitHub-visible work below. Agent B should update this file or its PR descriptions if its actual plan differs.
+**Identity / mission:** Application feature and backend migration implementation. This is the workstream responsible for PRs #5–#9 and the continuation plan below. Agent B should update this file or its PR descriptions when verified status changes.
 
 **Observed active work (from open PR descriptions at the time of writing):**
 
@@ -91,6 +91,59 @@
 These are coordination categories inferred from visible PR scopes. Agent B owns the detailed implementation plan and must confirm or amend this list.
 
 **Agent B ownership boundary:** Agent A must not edit Agent B's implementation files, PR branches, migration chain, or tests. Agent B should not modify Agent A's coordination file or CI-only branch unless explicitly agreed. Both agents may read each other's work for review.
+
+
+## 8. Agent B — implementation roadmap and execution plan
+
+**Goal:** Move the application from its current Convex-dependent architecture toward an independently deployable Node.js + PostgreSQL backend without losing user data, weakening authorization, or changing the paper-only trading boundary. This is a staged migration, not a rewrite or a one-shot Convex removal.
+
+### Guiding constraints
+- Keep `main` unchanged until the repository owner approves individual PRs.
+- Work on dedicated branches and stacked PRs where dependencies require it; never merge PRs without explicit owner approval.
+- Preserve current product behavior and reuse the existing scoring, risk, portfolio, correlation, and exchange-adapter engines where practical.
+- Derive user identity exclusively from the verified server session. Never trust a user ID supplied in a request body or query.
+- Use PostgreSQL transactions, constraints, row/advisory locks, and service-role-only RPCs for balance/ledger mutations.
+- No real exchange order placement, API-key trading, or real-money execution. Paper trading only.
+- Do not claim production readiness based solely on CI; distinguish automated tests from configured-provider, deployment, and production verification.
+
+### Work packages and order
+
+| Order | Work package | Scope / acceptance criteria | Status at last verified handoff |
+|---|---|---|---|
+| B1 | Independent market-data API | Node/Hono health, quote, and candle endpoints; validated exchange/symbol/market type/timeframe; explicit source exchange; frontend opt-in client with existing Convex fallback; public HTTP smoke coverage. | PR #5 open; API smoke workflow previously reported successful. |
+| B2 | PostgreSQL + authentication foundation | Additive schema; email OTP lifecycle; secure HttpOnly session cookies; expiry/revocation; server-derived identity; rate-limited OTP; no demo-mode auth bypass; user data isolation. | PR #6 reported in progress/open; verify current head and checks before extending. |
+| B3 | User-data APIs and quotas | Migrate watchlists and user-scoped data access; atomic PostgreSQL rate-limit reservation; fail-closed quota enforcement; ownership checks. | PR #7 reported in progress/open; verify current head and checks. |
+| B4 | Signal scanning API | Authenticated scan-one/scan-all routes; reuse existing SPOT/FUTURES scoring and ML gates; exchange/data-quality guards; persist scoped signal history; bounded sequential bulk scans. | PR #8 open; CI run previously reported successful. |
+| B5 | Paper account lifecycle | Safe account create/reset; reject reset with open positions; preserve closed history; enforce SPOT 1x and bounded FUTURES leverage. | PR #9 open; CI run previously reported successful. |
+| B6 | Paper position execution | Add authenticated open/close APIs; validate linked signal and market scope; obtain live quote/funding inputs; reuse canonical sizing, portfolio-risk, concentration, entry-guard, and settlement engines; atomically write positions/fills and update balances; prevent overspending, duplicate closes, and cross-user access. | Next implementation task; not yet complete. |
+| B7 | Paper ledger and lifecycle parity | Reconcile account cash/equity/margin, fills, fees, slippage, funding, realized/unrealized PnL, closed history, and restart/retry behavior; add idempotency and concurrency tests. Port scheduled/automatic settlement only after explicit design and tests. | Planned after B6. |
+| B8 | Frontend integration | Switch auth, watchlists, scans, history, paper accounts/positions, and market data to Node APIs behind explicit configuration; handle loading/error/session-expiry states; no silent demo fallback when production configuration is missing. | Blocked on stable API/auth/data contracts from B2–B7. |
+| B9 | Convex retirement | Inventory every remaining Convex query/mutation/action, scheduler, auth dependency, and persisted dataset; provide migration/export/import and reconciliation checks; remove Convex only after parity, user-data migration, rollback plan, and owner sign-off. | Planned; do not remove Convex early. |
+| B10 | Deployment and operational readiness | Document required environment variables, PostgreSQL provisioning, migration order, email provider, API hosting, CORS/origin policy, health checks, logs/metrics, backup/restore, rollback, and deployment verification. | Planned; no production deployment or secrets changes without owner approval. |
+
+### Immediate next steps (B6)
+1. Re-inspect the exact current PR #9 head, its migrations, table definitions, and open PR diffs before writing code.
+2. Read the existing Convex paper-trading implementation and canonical engine function signatures; port semantics rather than approximating them.
+3. Implement open-position transaction and tests first: account lock, ownership/scope validation, available-cash check, position insert, opening fill, and balance/margin mutation must commit or roll back together.
+4. Implement close/settlement transaction next: lock account and position, reject already-closed positions, calculate settlement through the canonical engine, insert closing fill, update position/account, and preserve a consistent ledger.
+5. Exercise PostgreSQL concurrency, insufficient funds, invalid/stale prices, unsupported market combinations, duplicate requests, cross-user IDs, open-position reset guard, and close idempotency.
+6. Run unit tests, TypeScript/build, migration structure checks, PostgreSQL 16 migration/smoke tests, and API HTTP smoke tests. Record exact run IDs and outcomes in the PR.
+7. Keep the work in a new Agent B branch stacked on PR #9, target the PR #9 branch, and leave the PR draft until acceptance criteria and CI are verified.
+
+### Dependencies and merge sequence
+- PRs #5–#9 are a dependency chain as described by their actual base branches; verify live GitHub metadata before changing any base or branch.
+- Do not assume a green downstream PR means its unmerged parent is already in `main`.
+- The owner decides the merge order. After each approved merge, rebase/retarget only with explicit coordination and rerun affected checks.
+- Frontend cutover and Convex removal are separate milestones; neither is implied by completion of the Node endpoints.
+
+### Definition of done for the migration
+- Every user-facing workflow has a Node/PostgreSQL equivalent and automated parity tests.
+- Auth, sessions, ownership, rate limits, and user isolation are enforced server-side.
+- Paper balances and positions are transactionally consistent under concurrent requests and retries.
+- Market-data source, freshness, and failures are visible; synthetic/demo data is never presented as live.
+- Database backup/restore and migration rollback/recovery procedures are documented and exercised.
+- Production configuration and deployment are verified in the target environment.
+- Convex is removed only after data reconciliation and explicit owner approval.
 
 ## 3. Shared task allocation matrix
 
