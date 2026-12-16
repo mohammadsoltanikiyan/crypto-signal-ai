@@ -80,7 +80,7 @@ export async function inspectExport(root: string): Promise<ExportReport> {
   const errors: string[] = [];
   const warnings: string[] = [];
   const tables: TableReport[] = [];
-  let entries: string[];
+  let entries: string[];\n  let storagePresent = false;
 
   try {
     entries = await readdir(root, { withFileTypes: true }).then((items) =>
@@ -123,7 +123,7 @@ export async function inspectExport(root: string): Promise<ExportReport> {
   if (users?.anonymousUsers) {
     warnings.push(`${users.anonymousUsers} anonymous user record(s) require an explicit owner-approved identity policy.`);
   }
-  if (present.has("_storage")) {
+  if (storagePresent) {
     warnings.push("File storage export detected; storage migration is not handled by this preflight.");
   }
 
