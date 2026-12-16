@@ -350,3 +350,22 @@ The owner also explicitly authorizes both agents to edit this shared coordinatio
 - Paper-entry controls remain available and continue to enforce signal gate/risk checks and simulation-only execution.
 - The previous Node API route implementations for adaptive feedback, AI analysis, and model training remain in source as provisional legacy code; they are not considered accepted final implementations. A separate follow-up should redesign and test those capabilities before they are exposed again.
 - PR #21 remains draft/open and unmerged. Automated CI is still not triggered because the existing workflow omits its base branch; Agent A has been asked to address the trigger.
+
+
+## 11. Main cutover applied — PR #22 (2026-12-17)
+
+The repository owner explicitly instructed Agent B to fix CI and apply the cutover to `main`. This supersedes the earlier statement in section 10 that no direct main changes or PR merges were authorized.
+
+- PR #22, `feat: cut over authenticated workspace to Node and PostgreSQL`, was merged into `main` as squash commit `e25fe5acdaa9af8e70e0772ffb564510618c74bf` after the exact PR head passed GitHub Actions run #299 (`49935487211`).
+- The merged change includes the Node/PostgreSQL backend and fresh OTP auth, the standalone user workspace, watchlist/scans, paper account/position lifecycle and observability. The primary frontend no longer initializes Convex auth/client or selects the legacy dashboard; `VITE_CONVEX_URL` is ignored. Missing Node API configuration fails closed, with `/demo` remaining an explicit public demo route.
+- The active workspace hides Train, AI note, and Win/Loss controls. The provisional `/api/v1/ml/*`, `/api/v1/signals/analyze`, and `/api/v1/signals/:signalId/feedback` routes return HTTP 410 until first-principles rebuild. Regression tests cover the disabled routes. Paper trading remains simulation-only.
+- The workflow now runs on pushes to `main` and on all pull requests. It covers unit tests, market simulation, frontend typecheck/build, Node bundle/HTTP smoke, PostgreSQL 16 migrations/database smoke, and concurrent action-reservation checks. Migration/OTP smoke checks skip only on older branches where those capabilities do not yet exist. A duplicate migration execution was removed.
+- PRs #6–#19 (except the independent docs inventory PR #15, which was superseded), and #21 were closed as superseded/included. PR #20 export preflight was already closed; no Convex export/import was run. PR #22 is merged.
+- Important remaining boundary: `server/user-data.ts` and `server/app.ts` still import exchange adapters from `src/convex/exchanges`. The Convex runtime/dependencies and other legacy source have therefore NOT been fully retired. Extract the exchange adapters to a neutral module and audit all remaining references before removing Convex packages/files in a separate tested PR.
+- No production database provisioning, real user onboarding, production deployment, or live trading has been performed. No historical Convex data or sessions were migrated.
+
+### Updated Agent B priority
+1. Verify the post-merge `main` CI run #300 and fix any regression found there.
+2. Extract shared exchange adapters out of `src/convex` without changing exchange behavior; audit all imports and runtime references.
+3. Plan the Convex dependency/source retirement as a separate PR after parity and CI.
+4. Rebuild adaptive learning, model training, and AI analysis from zero; keep their routes disabled until validated.
