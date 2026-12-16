@@ -7,11 +7,13 @@ on:
       - chore/live-market-data-main-port
       - feat/postgres-auth-foundation
       - feat/node-signal-scan-api
+      - feat/node-signal-scan-engine
   pull_request:
     branches:
       - main
       - feat/node-backend-migration
       - feat/postgres-auth-foundation
+      - feat/node-signal-scan-engine
   workflow_dispatch:
 
 permissions:
