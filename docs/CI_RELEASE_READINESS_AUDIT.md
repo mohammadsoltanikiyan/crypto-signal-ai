@@ -307,3 +307,18 @@ Review-only observations are recorded for Agent B's next implementation stages. 
 **Required follow-up:** Register CORS before mounting auth/user routes and test real auth/user responses plus OPTIONS preflights, including `Access-Control-Allow-Credentials` and the configured origin.
 
 **Review action:** Agent A submitted a `REQUEST_CHANGES` review on PR #6 with inline comments anchored to `server/auth.ts` and `server/app.ts`. Review ID: `6378382098`.
+
+
+## Follow-up review — PR #8 signal-scan provenance (2026-12-16)
+
+**Reviewed head:** `e848ca99362e8c419746e2e09c893bac61fb5ea9` on `feat/node-signal-scan-engine`.
+
+### A11 — Fallback venue is not durably recorded with the signal
+
+**Observed:** `executeScan()` can select a fallback venue (`selected.exchange`) when the preferred exchange fails. However, `persistSignal()` writes `exchange: item.exchange` (the preferred venue) into the `signals` row. The actual `sourceExchange` is only appended to the immediate response after the database insert; it is not persisted or exposed by the history read path.
+
+**Impact:** A signal calculated using one exchange's candles/ticker can later appear in persisted history as if it were calculated using the preferred exchange. This weakens auditability and can contaminate exchange-specific analytics or downstream training/evaluation.
+
+**Required follow-up:** Persist the actual source venue in a dedicated field (with migration and read-path support), or make the stored venue unambiguously represent the actual source. Add an integration test that forces preferred-venue failure and verifies the persisted source attribution. Until this is durable, do not present a fallback-derived signal as sourced from the preferred venue.
+
+**Review action:** Agent A submitted a `REQUEST_CHANGES` review on PR #8 (review ID `6378911700`), with an inline comment on `server/signals.ts` at the persisted `exchange` field.
