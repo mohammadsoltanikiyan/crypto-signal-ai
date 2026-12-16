@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { ArrowLeft, ArrowRight, Loader2, LogOut, Mail, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, Mail, ShieldCheck } from "lucide-react";
 import { Brand } from "@/components/Brand";
+import { StandaloneWorkspace } from "@/pages/StandaloneWorkspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -194,21 +195,4 @@ export function StandaloneAccountPage() {
   }
   if (!user) return null;
 
-  return (
-    <main className="min-h-screen bg-background px-4 py-12 text-foreground">
-      <section className="mx-auto max-w-2xl rounded-2xl border border-border bg-card p-7">
-        <div className="flex items-start justify-between gap-4">
-          <div><Brand /><h1 className="mt-6 text-xl font-semibold">Your verified account</h1><p className="mt-2 text-sm text-muted-foreground">{user.email}</p></div>
-          <Button variant="outline" size="sm" onClick={handleSignOut} disabled={busy}><LogOut className="mr-2 size-4" /> Sign out</Button>
-        </div>
-        <div className="mt-8 rounded-xl border border-border/70 bg-muted/20 p-5">
-          <p className="text-sm font-medium">Email verification successful</p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Your account and secure session are active. The independent market API and authentication are being introduced before the remaining dashboard data services. The full workspace will become available after watchlists, scans, and paper-trading data are migrated.
-          </p>
-        </div>
-        <Button variant="ghost" className="mt-5" onClick={() => navigate("/demo")}>Open public demo</Button>
-      </section>
-    </main>
-  );
-}
+  return <StandaloneWorkspace user={user} onSignOut={handleSignOut} />;}
