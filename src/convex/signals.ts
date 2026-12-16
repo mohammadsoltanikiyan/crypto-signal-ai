@@ -542,15 +542,13 @@ async function scanOne(
     if (!selected?.data) {
       throw new Error(`No valid futures data for ${item.symbol} ${timeframe}. Attempts: ${attempts.join("; ")}`);
     }
-    const effectiveItem = { ...item, exchange: selected.exchange };
     const { data, dq, features } = selected;
     const weights =
-      selected.exchange === exchange && weightsOverride
-        ? weightsOverride
-        : await ctx.runQuery(internal.signals.loadWeightsInternal, {
-            exchange: selected.exchange,
-            marketType,
-          });
+      weightsOverride ??
+      (await ctx.runQuery(internal.signals.loadWeightsInternal, {
+        exchange: item.exchange,
+        marketType,
+      }));
     const result = runFuturesScan({
       symbol: item.symbol,
       exchange: selected.exchange,
@@ -568,10 +566,14 @@ async function scanOne(
       weights,
       features,
     });
-    const gated = await applyLiveMlGate(ctx, { ...effectiveItem, marketType }, result, features);
+    const sourcedResult =
+      selected.exchange === exchange
+        ? result
+        : { ...result, reasons: [...result.reasons, `Market data failover: source=${selected.exchange}, preferred=${exchange}`] };
+    const gated = await applyLiveMlGate(ctx, { ...item, marketType }, sourcedResult, features);
     await ctx.runMutation(internal.signals.insertSignalInternal, {
       ...signalInsertFields(
-        { ...effectiveItem, marketType },
+        { ...item, marketType },
         gated,
         data.ticker.price,
         data.ticker.changePct24h,
@@ -606,15 +608,13 @@ async function scanOne(
   if (!selected?.data) {
     throw new Error(`No valid spot data for ${item.symbol} ${timeframe}. Attempts: ${attempts.join("; ")}`);
   }
-  const effectiveItem = { ...item, exchange: selected.exchange };
   const { data, dq, features } = selected;
   const weights =
-    selected.exchange === exchange && weightsOverride
-      ? weightsOverride
-      : await ctx.runQuery(internal.signals.loadWeightsInternal, {
-          exchange: selected.exchange,
-          marketType,
-        });
+    weightsOverride ??
+    (await ctx.runQuery(internal.signals.loadWeightsInternal, {
+      exchange: item.exchange,
+      marketType,
+    }));
   const result = runSpotScan({
     symbol: item.symbol,
     exchange: selected.exchange,
@@ -625,10 +625,14 @@ async function scanOne(
     weights,
     features,
   });
-  const gated = await applyLiveMlGate(ctx, { ...effectiveItem, marketType }, result, features);
+  const sourcedResult =
+    selected.exchange === exchange
+      ? result
+      : { ...result, reasons: [...result.reasons, `Market data failover: source=${selected.exchange}, preferred=${exchange}`] };
+  const gated = await applyLiveMlGate(ctx, { ...item, marketType }, sourcedResult, features);
   await ctx.runMutation(internal.signals.insertSignalInternal, {
     ...signalInsertFields(
-      { ...effectiveItem, marketType },
+      { ...item, marketType },
       gated,
       data.ticker.price,
       data.ticker.changePct24h,
