@@ -252,13 +252,16 @@ async function persistSignal(
 async function executeScan(
   session: AuthenticatedSession,
   item: WatchlistRow,
+  weightsOverride?: AdaptiveWeights,
 ) {
   const marketType = item.market_type ?? "SPOT";
   const preferred = item.exchange as ExchangeName;
   const candidates = marketType === "FUTURES" ? FUTURES_EXCHANGES : EXCHANGES;
   const ordered = [preferred, ...candidates.filter((exchange) => exchange !== preferred)]
     .filter((exchange) => candidates.includes(exchange as never)) as ExchangeName[];
-  const weights = await loadAdaptiveWeights(session, session.user.id, item.exchange, marketType);
+  const weights = weightsOverride ?? await loadAdaptiveWeights(
+    session, session.user.id, item.exchange, marketType,
+  );
   let selected: {
     exchange: ExchangeName;
     data: Awaited<ReturnType<typeof fetchSpotData>> | Awaited<ReturnType<typeof fetchFuturesData>>;
@@ -339,6 +342,92 @@ async function executeScan(
   );
   return { signal: stored, result, dataQuality: dq };
 }
+
+routes.post("/scan-all", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+
+  try {
+    const query = new URLSearchParams({
+      select: "id,symbol,exchange,timeframe,market_type",
+      user_id: `eq.${session.user.id}`,
+      order: "created_at.asc",
+      limit: "40",
+    });
+    const response = await dbRequest(session, `watchlist?${query}`);
+    if (!response.ok) return c.json({ error: "Could not load your watchlist." }, 503);
+    const items = (await response.json()) as WatchlistRow[];
+    if (items.length === 0) return c.json({ error: "Your watchlist is empty." }, 409);
+
+    const allowed = await reserveUserAction(session, "scan_all");
+    if (!allowed) return c.json({ error: "Bulk scan limit reached. Try again later." }, 429);
+
+    // Keep the Convex scanAll behavior: sequential scans protect public
+    // exchange rate limits, while each exchange/market group shares one
+    // immutable adaptive-weight snapshot for the duration of this run.
+    const weightsByGroup = new Map<string, AdaptiveWeights>();
+    const results: Array<{
+      symbol: string;
+      exchange: string;
+      timeframe: string;
+      marketType: MarketType;
+      ok: boolean;
+      signalId?: string;
+      error?: string;
+    }> = [];
+
+    for (const item of items) {
+      const marketType = item.market_type ?? "SPOT";
+      const key = `${item.exchange}|${marketType}`;
+      try {
+        let weights = weightsByGroup.get(key);
+        if (!weights) {
+          weights = await loadAdaptiveWeights(
+            session, session.user.id, item.exchange, marketType,
+          );
+          weightsByGroup.set(key, weights);
+        }
+        const output = await executeScan(session, item, weights);
+        results.push({
+          symbol: item.symbol,
+          exchange: item.exchange,
+          timeframe: item.timeframe,
+          marketType,
+          ok: true,
+          signalId: String((output.signal as { id?: string }).id ?? ""),
+        });
+      } catch {
+        results.push({
+          symbol: item.symbol,
+          exchange: item.exchange,
+          timeframe: item.timeframe,
+          marketType,
+          ok: false,
+          error: "This pair could not be scanned. Check market-data availability and try again.",
+        });
+      }
+    }
+
+    const failed = results.filter((result) => !result.ok).length;
+    return c.json({
+      total: results.length,
+      succeeded: results.length - failed,
+      failed,
+      results,
+    }, 200);
+  } catch (error) {
+    if (error instanceof Error && error.message === "ACTION_RATE_LIMIT_UNAVAILABLE") {
+      return c.json({ error: "Scan service is temporarily unavailable." }, 503);
+    }
+    console.error("[signaldesk-scan-all]", error);
+    return c.json({ error: "Bulk signal scan failed." }, 503);
+  }
+});
 
 routes.post("/scan/:watchlistId", async (c) => {
   let session: AuthenticatedSession | null;
