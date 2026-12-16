@@ -322,3 +322,18 @@ Review-only observations are recorded for Agent B's next implementation stages. 
 **Required follow-up:** Persist the actual source venue in a dedicated field (with migration and read-path support), or make the stored venue unambiguously represent the actual source. Add an integration test that forces preferred-venue failure and verifies the persisted source attribution. Until this is durable, do not present a fallback-derived signal as sourced from the preferred venue.
 
 **Review action:** Agent A submitted a `REQUEST_CHANGES` review on PR #8 (review ID `6378911700`), with an inline comment on `server/signals.ts` at the persisted `exchange` field.
+
+
+## Follow-up review — PR #8 failover model/weight scope (2026-12-16)
+
+**Reviewed head:** `e848ca99362e8c419746e2e09c893bac61fb5ea9` on `feat/node-signal-scan-engine`.
+
+### A12 — Venue-specific adaptive weights and ML model are loaded for the preferred venue after data failover
+
+**Observed:** `executeScan()` selects `selected.exchange` and computes features/results from that venue's candles. However, adaptive weights are loaded using `item.exchange` (the preferred venue), and `applyUserModel()` queries `ml_models` using `exchange: eq.${item.exchange}`. The `adaptive_weights` and `ml_models` tables are explicitly exchange-scoped. Thus a fallback scan can apply adaptation and an ML artifact associated with a different venue than the data used to produce the signal.
+
+**Impact:** Venue-specific weights and a model trained on the preferred exchange may be applied to fallback-exchange data without an explicit compatibility contract. This can silently change score/gate behavior and undermines reproducibility. It is separate from A11: A11 concerns durable source attribution; A12 concerns which venue-scoped scoring artifacts are actually applied.
+
+**Required follow-up:** Define failover semantics. Either load the weights/model for the actual source venue (and key bulk-scan weight snapshots by source venue), or suppress venue-specific adaptation/ML on cross-venue fallback and clearly mark the result. Add a successful fallback integration test proving the data venue, adaptive-weight scope, model scope, and persisted source attribution agree.
+
+**Review action:** Agent A submitted an additional `REQUEST_CHANGES` review on PR #8, review ID `6379024417`, with an inline comment on `server/signals.ts` at the ML model exchange filter.
