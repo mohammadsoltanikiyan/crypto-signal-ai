@@ -1,0 +1,156 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { app } from "./app";
+
+const userId = "8a6c7d80-1111-4111-8111-111111111111";
+const env = {
+  SUPABASE_URL: "http://127.0.0.1:54321",
+  SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key",
+  AUTH_OTP_SECRET: "test-otp-secret-32-characters-minimum-value",
+  AUTH_SESSION_SECRET: "test-session-secret-32-characters-minimum-value",
+  FREEBUFF_EMAIL_API_KEY: "test-email-delivery-key",
+};
+const savedEnv = Object.fromEntries(
+  [...Object.keys(env), "NODE_ENV"].map((key) => [key, process.env[key]]),
+);
+const originalFetch = globalThis.fetch;
+
+function configureEnv() {
+  Object.entries(env).forEach(([key, value]) => { process.env[key] = value; });
+  process.env.NODE_ENV = "test";
+}
+
+function mockSessionThen(handler: (url: string, init?: RequestInit) => Response | Promise<Response>) {
+  globalThis.fetch = (async (input, init) => {
+    const url = String(input);
+    if (url.includes("/rest/v1/auth_sessions?")) {
+      return Response.json([{
+        user: { id: userId, email: "trader@example.com", name: null },
+      }]);
+    }
+    return handler(url, init);
+  }) as typeof fetch;
+}
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+describe("user-scoped watchlist API", () => {
+  test("requires a verified session before reading private data", async () => {
+    configureEnv();
+    const response = await app.request("/api/v1/user/watchlist");
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Authentication required." });
+  });
+
+  test("returns only the authenticated user's watchlist", async () => {
+    configureEnv();
+    let watchlistUrl = "";
+    mockSessionThen((url) => {
+      watchlistUrl = url;
+      return Response.json([{
+        id: "8a6c7d80-2222-4222-8222-222222222222",
+        symbol: "BTC/USDT",
+        exchange: "mexc",
+        timeframe: "1h",
+        market_type: "SPOT",
+        created_at: 1760000000000,
+      }]);
+    });
+
+    const response = await app.request("/api/v1/user/watchlist", {
+      headers: { Cookie: "signaldesk_session=valid-session" },
+    });
+    expect(response.status).toBe(200);
+    expect(watchlistUrl).toContain(`user_id=eq.${userId}`);
+    expect(await response.json()).toMatchObject({
+      items: [{ symbol: "BTC/USDT", exchange: "mexc" }],
+    });
+  });
+
+  test("rejects malformed symbols before any watchlist write", async () => {
+    configureEnv();
+    let writeAttempted = false;
+    mockSessionThen((url, init) => {
+      if (init?.method === "POST") writeAttempted = true;
+      return Response.json([]);
+    });
+
+    const response = await app.request("/api/v1/user/watchlist", {
+      method: "POST",
+      headers: {
+        Cookie: "signaldesk_session=valid-session",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        symbol: "BTCUSDT",
+        exchange: "mexc",
+        timeframe: "1h",
+      }),
+    });
+    expect(response.status).toBe(400);
+    expect(writeAttempted).toBe(false);
+  });
+
+  test("creates a watchlist row with the authenticated user ID", async () => {
+    configureEnv();
+    let insertedBody: Record<string, unknown> | null = null;
+    mockSessionThen((url, init) => {
+      if (init?.method === "POST") {
+        insertedBody = JSON.parse(String(init.body));
+        return Response.json([{
+          id: "8a6c7d80-2222-4222-8222-222222222222",
+          symbol: "BTC/USDT",
+          exchange: "mexc",
+          timeframe: "15m",
+          market_type: "SPOT",
+        }]);
+      }
+      return Response.json([]);
+    });
+
+    const response = await app.request("/api/v1/user/watchlist", {
+      method: "POST",
+      headers: {
+        Cookie: "signaldesk_session=valid-session",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        symbol: "btc/usdt",
+        exchange: "MEXC",
+        timeframe: "15m",
+      }),
+    });
+    expect(response.status).toBe(201);
+    expect(insertedBody).toMatchObject({
+      user_id: userId,
+      symbol: "BTC/USDT",
+      exchange: "mexc",
+      market_type: "SPOT",
+    });
+  });
+
+  test("scopes deletion to the current user", async () => {
+    configureEnv();
+    let deleteUrl = "";
+    mockSessionThen((url, init) => {
+      if (init?.method === "DELETE") deleteUrl = url;
+      return Response.json([]);
+    });
+
+    const response = await app.request(
+      "/api/v1/user/watchlist/8a6c7d80-2222-4222-8222-222222222222",
+      {
+        method: "DELETE",
+        headers: { Cookie: "signaldesk_session=valid-session" },
+      },
+    );
+    expect(response.status).toBe(404);
+    expect(deleteUrl).toContain(`user_id=eq.${userId}`);
+    expect(deleteUrl).toContain("id=eq.8a6c7d80-2222-4222-8222-222222222222");
+  });
+});
