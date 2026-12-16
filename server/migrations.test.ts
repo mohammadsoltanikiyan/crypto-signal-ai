@@ -7,6 +7,7 @@ const paperMigration = readFileSync(new URL("./migrations/003_paper_account.sql"
 const positionMigration = readFileSync(new URL("./migrations/004_paper_positions.sql", import.meta.url), "utf8");
 const settlementMigration = readFileSync(new URL("./migrations/005_paper_settlement.sql", import.meta.url), "utf8");
 const feedbackMigration = readFileSync(new URL("./migrations/006_adaptive_feedback.sql", import.meta.url), "utf8");
+const aiMigration = readFileSync(new URL("./migrations/007_ai_analysis_events.sql", import.meta.url), "utf8");
 
 describe("PostgreSQL migration safety", () => {
   test("auth tables are protected by RLS and service-only RPC permissions", () => {
@@ -123,6 +124,17 @@ describe("PostgreSQL migration safety", () => {
     expect(feedbackMigration).toContain("exception when others");
     expect(feedbackMigration).toContain("from public, anon, authenticated");
     expect(feedbackMigration).toContain("to service_role");
+  });
+
+  test("AI analysis persistence and event recording are atomic and service-role only", () => {
+    expect(aiMigration).toContain("signaldesk_record_system_event");
+    expect(aiMigration).toContain("signaldesk_save_ai_analysis");
+    expect(aiMigration).toContain("pg_advisory_xact_lock");
+    expect(aiMigration).toContain("update public.ai_analyses");
+    expect(aiMigration).toContain("insert into public.ai_analyses");
+    expect(aiMigration).toContain("offset 500");
+    expect(aiMigration).toContain("from public, anon, authenticated");
+    expect(aiMigration).toContain("to service_role");
   });
 
   test("all application data tables deny direct anonymous/authenticated access", () => {
