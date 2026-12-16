@@ -495,7 +495,7 @@ describe("user-scoped watchlist API", () => {
       p_signal_id: signalId,
       p_outcome: "win",
     });
-    const updates = (rpcPayload as { p_updates: Array<Record<string, unknown>> }).p_updates;
+    const updates = (rpcPayload as unknown as { p_updates: Array<Record<string, unknown>> }).p_updates;
     expect(updates).toHaveLength(2);
     expect(updates).toEqual(expect.arrayContaining([
       expect.objectContaining({ category: "TREND", wins: 1, losses: 0, expected_exists: false }),
