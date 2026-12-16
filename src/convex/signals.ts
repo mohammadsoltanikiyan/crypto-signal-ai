@@ -23,6 +23,7 @@ import {
   fetchFuturesData,
   fetchKlinesHistory,
   fetchTicker,
+  isUsableTicker,
   LIVE_TICKER_CACHE_TTL_MS,
   supportsFutures,
   timeUnitFor,
@@ -856,8 +857,7 @@ export const getLiveQuotesAction = action({
         LIVE_TICKER_CACHE_TTL_MS,
         false,
       );
-      if (!ticker || !Number.isFinite(ticker.price) || ticker.price <= 0 ||
-          !Number.isFinite(ticker.changePct24h) || !Number.isFinite(ticker.quoteVolume24h)) {
+      if (!isUsableTicker(ticker)) {
         return { key, symbol: item.symbol, exchange: item.exchange, marketType: item.marketType, available: false as const };
       }
       return {
