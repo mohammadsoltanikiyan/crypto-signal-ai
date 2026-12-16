@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/input-otp";
 import { Brand, BrandTile } from "@/components/Brand";
 import { useAuth } from "@/hooks/use-auth";
-import { ArrowLeft, ArrowRight, Loader2, Mail, ShieldCheck, UserX } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, Mail, ShieldCheck } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
@@ -80,21 +80,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
-  const handleGuestLogin = async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      await signIn("anonymous");
-      navigate(redirect);
-    } catch (e) {
-      console.error("Guest login error:", e);
-      setError(
-        `Failed to sign in as guest: ${e instanceof Error ? e.message : "Unknown error"}`,
-      );
-      setIsLoading(false);
-    }
-  };
-
   return (
     <main className="relative flex min-h-screen flex-col overflow-hidden bg-background text-foreground">
       <div
@@ -140,8 +125,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 Your watchlist, scans and paper ledger — synced to your account.
               </h2>
               <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                Sign in with a one-time email code, or start a guest session and try the live
-                terminal right away.
+                Verify your email with a one-time code. An account is created only after successful verification.
               </p>
             </div>
             <ul className="space-y-3 text-xs text-muted-foreground">
@@ -206,27 +190,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     )}
                   </Button>
 
-                  <div className="my-5 flex items-center gap-3">
-                    <span className="h-px flex-1 bg-border/70" />
-                    <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-                      Or
-                    </span>
-                    <span className="h-px flex-1 bg-border/70" />
-                  </div>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-10 w-full gap-2 rounded-lg border-border/70 bg-background/40 text-sm"
-                    onClick={handleGuestLogin}
-                    disabled={isLoading}
-                  >
-                    <UserX className="size-4" />
-                    Continue as guest
-                  </Button>
-                  <p className="mt-2 text-center text-[11px] leading-5 text-muted-foreground">
-                    Guest sessions are anonymous and tied to this browser until you sign out.
-                  </p>
                 </form>
               </>
             ) : (
