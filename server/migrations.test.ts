@@ -44,6 +44,10 @@ describe("PostgreSQL migration safety", () => {
       expect(dataMigration).toContain(`alter table public.${table} enable row level security`);
     }
     expect(dataMigration).toContain("legacy_convex_id text unique");
+    expect(dataMigration).toContain("add column if not exists image text");
+    expect(dataMigration).toContain("add column if not exists email_verification_time bigint");
+    expect(dataMigration).toContain("add column if not exists is_anonymous boolean");
+    expect(dataMigration).toContain("role in ('admin', 'user', 'member')");
     expect(dataMigration).toContain("legacy_signal_id text");
     expect(dataMigration.split("$function$").length - 1).toBe(4);
     expect(dataMigration).toContain("length(p_symbol) <> length(v_base) + length(v_quote) + 1");
