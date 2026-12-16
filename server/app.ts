@@ -120,8 +120,10 @@ app.use("/api/v1/*", async (c, next) => {
 
 // These provisional endpoints are intentionally disabled until the learning,
 // model-training, and AI-analysis systems are rebuilt and validated from zero.
-const rebuildPending = (capability: string) => (c: Context) =>
-  c.json({ error: `${capability} is being rebuilt and is not available yet.` }, 410);
+const rebuildPending = (capability: string) => async (
+  c: Context,
+  _next: () => Promise<void>,
+) => c.json({ error: `${capability} is being rebuilt and is not available yet.` }, 410);
 app.use("/api/v1/ml/*", rebuildPending("ML training and model registry"));
 app.use("/api/v1/signals/analyze", rebuildPending("AI signal analysis"));
 app.use("/api/v1/signals/:signalId/feedback", rebuildPending("Adaptive signal feedback"));
