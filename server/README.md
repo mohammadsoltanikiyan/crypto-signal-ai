@@ -44,7 +44,7 @@ The API exposes `POST /api/v1/auth/request-code`, `POST /api/v1/auth/verify-code
 
 Email delivery currently reuses the existing Freebuff OTP provider via `FREEBUFF_EMAIL_API_KEY`. The key must be configured on the API server. Missing configuration fails closed with HTTP 503; there is no demo or hard-coded verification code.
 
-This auth API is a backend foundation, not yet the active frontend auth provider. The dashboard still relies on Convex queries/mutations, so do not remove Convex auth or route guards until the data-service migration and frontend session bridge are complete.
+When `VITE_CONVEX_URL` is absent and `VITE_SIGNALDESK_API_URL` is configured, the frontend uses these endpoints for real email sign-in and displays the verified account state. The full dashboard still relies on Convex queries/mutations, so do not remove Convex auth or route guards until the data-service migration is complete.
 
 ## Scope and migration safety
 
