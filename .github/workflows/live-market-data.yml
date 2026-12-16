@@ -36,11 +36,16 @@ jobs:
           API_PORT=8787 node dist-api/index.js > /tmp/signaldesk-api.log 2>&1 &
           api_pid=$!
           trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          ready=0
           for attempt in $(seq 1 20); do
             if curl --fail --silent http://127.0.0.1:8787/health; then
-              exit 0
+              ready=1
+              break
             fi
             sleep 1
           done
-          cat /tmp/signaldesk-api.log
-          exit 1
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/signaldesk-api.log
+            exit 1
+          fi
+          bun run scripts/api-market-smoke.ts
