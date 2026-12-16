@@ -290,6 +290,11 @@ function SignalCard({
             <CardTitle className="font-mono text-base tracking-tight">
               {item.symbol}
             </CardTitle>
+            {liveQuote && (
+              <Badge variant="outline" className="font-mono text-[10px] text-gate-pass">
+                LIVE · ${fmtPrice(liveQuote.price)}
+              </Badge>
+            )}
             <Badge variant="secondary" className="font-mono text-xs">
               {item.exchange}
             </Badge>
