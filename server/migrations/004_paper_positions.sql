@@ -75,7 +75,7 @@ begin
      or (p_position->>'side' = 'SHORT' and (p_position->>'stop_loss')::double precision <= (p_position->>'entry_price')::double precision)
      or (p_position->>'side' = 'LONG' and (p_position->>'take_profit')::double precision <= (p_position->>'entry_price')::double precision)
      or (p_position->>'side' = 'SHORT' and (p_position->>'take_profit')::double precision >= (p_position->>'entry_price')::double precision)
-     or (v_account.market_type = 'SPOT' and (p_position->>'leverage')::double precision <> 1 then
+     or (v_account.market_type = 'SPOT' and (p_position->>'leverage')::double precision <> 1) then
     return jsonb_build_object('error','INVALID_INPUT');
   end if;
 
