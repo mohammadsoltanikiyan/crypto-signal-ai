@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { EXCHANGES, TIMEFRAMES, supportsFutures } from "@/convex/exchanges";
+import { EXCHANGES, TIMEFRAMES, supportsFutures, type ExchangeName } from "@/convex/exchanges";
 import {
   adaptiveMultiplierInfo,
   shrunkWinRate,
@@ -2169,7 +2169,7 @@ export default function Dashboard() {
   const quoteSubscriptions = useMemo(
     () => items.map((item) => ({
       symbol: item.symbol,
-      exchange: item.exchange,
+      exchange: item.exchange as ExchangeName,
       marketType: (item.marketType ?? "SPOT") as "SPOT" | "FUTURES",
     })),
     [items],
