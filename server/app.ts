@@ -22,6 +22,7 @@ const allowedOrigin = process.env.WEB_ORIGIN ?? "http://localhost:5173";
 // Register CORS before route handlers so auth cookies and preflight requests
 // receive the required headers on every API path.
 app.use("/api/v1/auth/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
   if (c.req.method === "POST") {
     const origin = c.req.header("origin");
     if (origin && origin !== allowedOrigin) {
@@ -32,6 +33,7 @@ app.use("/api/v1/auth/*", async (c, next) => {
 });
 
 app.use("/api/v1/user/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
   if (c.req.method === "POST" || c.req.method === "DELETE") {
     const origin = c.req.header("origin");
     if (origin && origin !== allowedOrigin) {
