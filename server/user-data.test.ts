@@ -210,7 +210,12 @@ describe("user-scoped watchlist API", () => {
   test("creates a watchlist row with the authenticated user ID", async () => {
     configureEnv();
     let insertedBody: Record<string, unknown> | null = null;
+    let recordedEvent: Record<string, unknown> | null = null;
     mockSessionThen((url, init) => {
+      if (url.includes("/rpc/signaldesk_record_system_event")) {
+        recordedEvent = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Response.json({ id: "8a6c7d80-4444-4444-8444-444444444444" });
+      }
       if (url.includes("/rpc/signaldesk_add_watchlist")) {
         insertedBody = JSON.parse(String(init?.body));
         return Response.json({
@@ -240,6 +245,7 @@ describe("user-scoped watchlist API", () => {
       }),
     });
     expect(response.status).toBe(201);
+    expect(recordedEvent).toMatchObject({ p_user_id: userId, p_kind: "watchlist_write", p_ok: true });
     expect(insertedBody).toMatchObject({
       p_user_id: userId,
       p_symbol: "BTC/USDT",
