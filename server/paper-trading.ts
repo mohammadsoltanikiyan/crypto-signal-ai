@@ -120,6 +120,9 @@ app.post("/open", async (c) => {
     return c.json({ error: "Invalid stop, target, or leverage." }, 400);
   }
   const signalId = typeof body.signalId === "string" ? body.signalId : undefined;
+  if (signalId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(signalId)) {
+    return c.json({ error: "Invalid origin signal ID." }, 400);
+  }
   let signalMlModelVersion: string | null = null;
 
   try {
@@ -345,7 +348,9 @@ app.post("/:positionId/close", async (c) => {
           price: rawPrice, exit_price: fill, notional_quote: exitNotional,
           exit_fee_quote: exitFeeQuote, fees_quote: feesQuote,
           exit_slippage_pct: slippagePct,
-          volume_ref_pct: pos.entry_volume_ref_pct ?? null,
+          volume_ref_pct: pos.entry_volume_ref_pct != null && notional > 0
+            ? exitNotional / (notional / Number(pos.entry_volume_ref_pct))
+            : null,
           funding_paid: fundingPaid, pnl_quote: pnlQuote,
           gross_return_pct: grossReturnPct,
           net_return_pct: netReturnPctOf({
