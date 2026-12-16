@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { authRoutes } from "./auth";
 import { cors } from "hono/cors";
 import {
   EXCHANGES,
@@ -16,12 +17,25 @@ import {
 const app = new Hono();
 
 const allowedOrigin = process.env.WEB_ORIGIN ?? "http://localhost:5173";
+
+app.use("/api/v1/auth/*", async (c, next) => {
+  if (c.req.method === "POST") {
+    const origin = c.req.header("origin");
+    if (origin && origin !== allowedOrigin) {
+      return c.json({ error: "Origin is not allowed." }, 403);
+    }
+  }
+  await next();
+});
+
+app.route("/api/v1/auth", authRoutes);
 app.use(
   "*",
   cors({
     origin: allowedOrigin,
-    allowMethods: ["GET", "OPTIONS"],
+    allowMethods: ["GET", "POST", "OPTIONS"],
     allowHeaders: ["Content-Type"],
+    credentials: true,
     maxAge: 600,
   }),
 );
