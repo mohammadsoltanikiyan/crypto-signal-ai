@@ -94,3 +94,8 @@ Migration 005 adds service-role-only, account/position-locked RPCs for live mark
 
 
 The paper read API also exposes authenticated `GET /api/v1/user/paper/stats?marketType=SPOT`, `GET /api/v1/user/paper/summary?marketType=SPOT`, and `GET /api/v1/user/paper/:positionId/fills`. Stats and summary reuse the stored position/fill ledger and correlation engine; fill lookup first verifies that the position belongs to the current session user. These are read-only endpoints and never accept a caller-supplied user ID.
+
+
+## Adaptive signal feedback
+
+`POST /api/v1/signals/:signalId/feedback` accepts `{ "outcome": "win" | "loss" }` for a directional signal owned by the authenticated user. It reuses the canonical `planAdaptation` engine to plan category-specific win/loss post-states. Migration 006 applies the feedback marker, adaptive-weight post-states, and best-effort adaptation events in one service-role-only transaction. Row/advisory locks and expected-state checks prevent concurrent feedback from double-counting or overwriting a newer adaptive snapshot. A stale snapshot returns HTTP 409 so the client can retry after re-reading state. Duplicate feedback is idempotent.
