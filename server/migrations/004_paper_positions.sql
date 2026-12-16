@@ -39,7 +39,8 @@ begin
     return jsonb_build_object('error','INVALID_INPUT');
   end if;
 
-  -- One lock serializes all account mutations, including concurrent opens/closes.
+  -- Advisory + row locks serialize every mutation for this account.
+  perform pg_advisory_xact_lock(hashtextextended(p_account_id::text, 7));
   select * into v_account from public.paper_accounts
     where id = p_account_id and user_id = p_user_id
     for update;
