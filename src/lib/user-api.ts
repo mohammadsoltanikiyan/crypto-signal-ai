@@ -28,6 +28,11 @@ export interface SignalRecord {
   created_at: number;
 }
 
+export interface EventKindSummary {
+  kind: string; count: number; errorCount: number; errorRate: number;
+  avgMs: number | null; p95Ms: number | null; lastAt: number | null; lastOk: boolean | null;
+}
+
 export interface MLModelRecord {
   id: string;
   symbol: string;
@@ -217,4 +222,8 @@ export async function analyzeSignal(input: {
   return request<{ summary: string; model: string }>("signals/analyze", {
     method: "POST", body: JSON.stringify(input),
   });
+}
+
+export async function getEventSummary() {
+  return request<{ version: string; windowMs: number; summaries: EventKindSummary[] }>("user/events/summary");
 }
