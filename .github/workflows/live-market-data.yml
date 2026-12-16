@@ -9,6 +9,7 @@ on:
       - feat/node-signal-scan-api
       - feat/node-signal-scan-engine
       - feat/node-paper-trading-api
+      - feat/node-paper-position-api
   pull_request:
     branches:
       - main
@@ -16,6 +17,7 @@ on:
       - feat/postgres-auth-foundation
       - feat/node-signal-scan-engine
       - feat/node-paper-trading-api
+      - feat/node-paper-position-api
   workflow_dispatch:
 
 permissions:
@@ -64,6 +66,7 @@ jobs:
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/001_auth.sql
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/002_user_data.sql
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/003_paper_account.sql
+          docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/004_paper_positions.sql
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations.smoke.sql
       - name: Verify concurrent PostgreSQL action reservations
         run: |
