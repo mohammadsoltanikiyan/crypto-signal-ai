@@ -28,7 +28,10 @@ const server = createServer(async (incoming, outgoing) => {
       headers,
     });
     const response = await app.fetch(request);
-    const responseHeaders = Object.fromEntries(response.headers.entries());
+    const responseHeaders: Record<string, string> = {};
+    response.headers.forEach((value, key) => {
+      responseHeaders[key] = value;
+    });
 
     outgoing.writeHead(response.status, responseHeaders);
     outgoing.end(Buffer.from(await response.arrayBuffer()));
