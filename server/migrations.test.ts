@@ -54,6 +54,16 @@ describe("PostgreSQL migration safety", () => {
     expect(dataMigration).toContain("p_symbol ~ '[^A-Z0-9/]'");
   });
 
+  test("cost-bearing action limits are atomic and match the Convex policy", () => {
+    expect(dataMigration).toContain("signaldesk_reserve_action");
+    expect(dataMigration).toContain("when 'scan_one' then v_cap := 60; v_window_ms := 600000");
+    expect(dataMigration).toContain("when 'scan_all' then v_cap := 6; v_window_ms := 600000");
+    expect(dataMigration).toContain("when 'live_quotes' then v_cap := 45; v_window_ms := 600000");
+    expect(dataMigration).toContain("when 'ai_analysis' then v_cap := 10; v_window_ms := 3600000");
+    expect(dataMigration).toContain("when 'train_model' then v_cap := 5; v_window_ms := 3600000");
+    expect(dataMigration).toContain("pg_advisory_xact_lock");
+  });
+
   test("watchlist mutations are transactional and preserve legacy cleanup rules", () => {
     expect(dataMigration).toContain("signaldesk_add_watchlist");
     expect(dataMigration).toContain("pg_advisory_xact_lock");
