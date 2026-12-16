@@ -8,6 +8,8 @@ const env = {
   AUTH_OTP_SECRET: "test-otp-secret-32-characters-minimum-value",
   AUTH_SESSION_SECRET: "test-session-secret-32-characters-minimum-value",
   FREEBUFF_EMAIL_API_KEY: "test-email-delivery-key",
+  GROQ_API_KEY: "",
+  GROQ_MODEL: "",
 };
 const savedEnv = Object.fromEntries(
   [...Object.keys(env), "NODE_ENV"].map((key) => [key, process.env[key]]),
@@ -518,6 +520,95 @@ describe("user-scoped watchlist API", () => {
       },
     );
     expect(response.status).toBe(404);
+  });
+
+  test("AI analysis requires an authenticated user", async () => {
+    configureEnv();
+    const response = await app.request("/api/v1/signals/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol: "BTC/USDT", exchange: "binance", timeframe: "1h", marketType: "SPOT" }),
+    });
+    expect(response.status).toBe(401);
+  });
+
+  test("AI analysis validates scope before reserving quota", async () => {
+    configureEnv();
+    let databaseAccessed = false;
+    mockSessionThen((url) => {
+      databaseAccessed = true;
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request("/api/v1/signals/analyze", {
+      method: "POST",
+      headers: { Cookie: "signaldesk_session=valid-session", "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol: "BTCUSDT", exchange: "binance", timeframe: "1h", marketType: "SPOT" }),
+    });
+    expect(response.status).toBe(400);
+    expect(databaseAccessed).toBe(false);
+  });
+
+  test("AI analysis uses a deterministic fallback and saves it when Groq is not configured", async () => {
+    configureEnv();
+    let savedPayload: Record<string, unknown> | null = null;
+    mockSessionThen((url, init) => {
+      if (url.includes("/rpc/signaldesk_reserve_action")) return Response.json(true);
+      if (url.includes("/rest/v1/signals?")) {
+        expect(url).toContain(`user_id=eq.${userId}`);
+        return Response.json([{
+          id: "8a6c7d80-2222-4222-8222-222222222222",
+          symbol: "BTC/USDT", exchange: "binance", timeframe: "1h", market_type: "SPOT",
+          side: "LONG", score: 35, gate: "PASS", probability: 64,
+          price: 60000, price_change_pct_24h: 1.2, rsi: 58, macd_hist: 0.4,
+          atr_pct: 1.5, ema_stack: "BULL",
+          category_scores: [{ category: "TREND", score: 40 }, { category: "MOMENTUM", score: 25 }],
+          unavailable: [], reasons: ["Trend confirmation"],
+        }]);
+      }
+      if (url.includes("/rpc/signaldesk_save_ai_analysis")) {
+        savedPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Response.json({ analysis: { id: "8a6c7d80-3333-4333-8333-333333333333" } });
+      }
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request("/api/v1/signals/analyze", {
+      method: "POST",
+      headers: { Cookie: "signaldesk_session=valid-session", "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol: "BTC/USDT", exchange: "binance", timeframe: "1h", marketType: "SPOT" }),
+    });
+    expect(response.status).toBe(200);
+    const result = await response.json() as { model: string; summary: string };
+    expect(result.model).toBe("rule-based");
+    expect(result.summary).toContain("LONG bias on BTC/USDT");
+    expect(result.summary).toContain("Trend: EMA stack BULL");
+    expect(savedPayload).toMatchObject({
+      p_user_id: userId,
+      p_symbol: "BTC/USDT",
+      p_exchange: "binance",
+      p_market_type: "SPOT",
+      p_model: "rule-based",
+    });
+  });
+
+  test("AI analysis requires a prior scoped signal and records the failed event", async () => {
+    configureEnv();
+    let failureEvent: Record<string, unknown> | null = null;
+    mockSessionThen((url, init) => {
+      if (url.includes("/rpc/signaldesk_reserve_action")) return Response.json(true);
+      if (url.includes("/rest/v1/signals?")) return Response.json([]);
+      if (url.includes("/rpc/signaldesk_record_system_event")) {
+        failureEvent = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Response.json({ id: "8a6c7d80-3333-4333-8333-333333333333" });
+      }
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request("/api/v1/signals/analyze", {
+      method: "POST",
+      headers: { Cookie: "signaldesk_session=valid-session", "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol: "BTC/USDT", exchange: "binance", timeframe: "1h", marketType: "SPOT" }),
+    });
+    expect(response.status).toBe(409);
+    expect(failureEvent).toMatchObject({ p_user_id: userId, p_kind: "ai_analysis", p_ok: false });
   });
 
   test("scopes deletion to the current user", async () => {
