@@ -17,7 +17,8 @@ The migration is being developed as stacked, unmerged PRs. At this snapshot:
 | #12 | Paper open/manual-close API | Draft/open, CI passed | #9 |
 | #13 | Paper settlement, marks, stats/summary/fills | Draft/open, CI passed | #12 |
 | #14 | Standalone Node-backed workspace | Draft/open, CI passed on implementation commit | #13 |
-| #16 | Adaptive feedback and weight updates | Draft/open, CI pending | #14 |
+| #16 | Adaptive feedback and weight updates | Draft/open, CI passed | #14 |
+| #17 | Node AI analysis and event recording | Draft/open, CI passed | #16 |
 
 PR #10 is the shared coordination document; PR #11 is the independent CI/release-readiness audit. No PR in this chain is merged. A green check validates only the commit and checks that actually ran.
 
@@ -36,8 +37,8 @@ The application schema currently defines these user-owned tables:
 | `paperPositions` | `paper_positions` | Read, open, manual close, TP/SL/TIME settlement, mark update | Historical import, scheduler cadence, exhaustive parity for every legacy field |
 | `paperFills` | `paper_fills` | Entry/exit write and per-position read | Historical import and full ledger reconciliation |
 | `actionLog` | `action_log` | Atomic Node rate-limit reservations | Historical audit-log import and retention parity |
-| `systemEvents` | `system_events` | Destination schema exists; PR #16 adds best-effort adaptation events | General event writer, retention, latency/error aggregation parity |
-| `aiAnalyses` | `ai_analyses` | Read-only history endpoint | AI analysis generation, persistence and usage/cost event parity |
+| `systemEvents` | `system_events` | PR #16 adds best-effort adaptation events; PR #17 adds bounded AI-analysis success/failure event recording | General event writer for all cost-bearing actions, latency/error aggregation parity |
+| `aiAnalyses` | `ai_analyses` | Read history plus Groq/rule-based analysis generation and per-scope upsert (PR #17) | Historical import and long-term parity validation |
 
 The PostgreSQL destinations are additive. Migration 002 creates empty user-data tables; it does not export or import existing Convex records.
 
