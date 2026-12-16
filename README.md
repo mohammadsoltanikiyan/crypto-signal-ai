@@ -13,8 +13,13 @@ Telegram bot architecture to a full web experience on Vite + React + Convex.
 ### Signal engine
 - **Watchlist**: pairs across Binance, MEXC, Bybit, KuCoin, OKX — SPOT and FUTURES —
   with 15m / 1h / 4h / 1d timeframes
-- **Scan engine**: public klines + tickers (no exchange API keys), 2-minute cache with
-  stale fallback, per-exchange promise-gate rate limiting (FIFO semaphore, no busy-wait)
+- **Scan engine**: public klines + tickers (no exchange API keys), short-lived market-data
+  caching, per-exchange promise-gate rate limiting (FIFO semaphore, no busy-wait)
+- **Exchange failover**: SPOT scans try the preferred venue followed by supported
+  alternatives; FUTURES scans stay within futures-capable venues. Invalid or low-quality
+  snapshots trigger the next venue instead of silently producing a signal
+- **Live quotes**: dashboard refreshes live prices independently of scan snapshots;
+  quote polling uses the same venue fallback and never treats stale cache as a live quote
 - **Indicators**: EMA 9/21/50 stack, RSI(14), MACD histogram, ATR(14), Bollinger
   position, volume z-score — all z-normalized against rolling windows
 - **Data-quality gate**: every scan is graded GOOD / DEGRADED / BAD from persisted
@@ -85,7 +90,19 @@ tests)
 bun install
 bun convex dev --once   # push Convex functions + generate types
 bun run dev             # start the Vite dev server
+bun test                # run unit tests
+bun run build           # type-check and create the production build
 ```
+
+## Live market data validation
+
+The `Live market data validation` GitHub Actions workflow runs on pushes to
+`feature/live-market-data`, pull requests targeting `main`, and manual dispatch. It
+installs from the frozen Bun lockfile, runs the unit suite, executes a public BTC/USDT
+15m market-data-to-signal simulation, and performs a TypeScript + production build.
+The simulation only reads public market data; it does not place orders or create paper
+trades. Exchange availability can vary by CI region, so the simulation tries supported
+SPOT venues until it finds a valid, quality-checked snapshot.
 
 ## Environment Variables
 
@@ -123,9 +140,11 @@ src/
 │   ├── Landing.tsx       # terminal-themed marketing page
 │   ├── Dashboard.tsx     # signal terminal (protected): SPOT / FUTURES / ADAPTIVE /
 │   │                     # PAPER / SYSTEM tabs
-│   └── Auth.tsx          # email OTP + guest sign-in
-├── components/           # shadcn/ui primitives + RequireAuth
-└── hooks/use-auth.ts     # auth state hook
+│   ├── Auth.tsx          # email OTP + guest sign-in
+│   └── NotFound.tsx
+├── components/           # shadcn/ui primitives + app components
+├── hooks/                # auth, responsive layout, and time hooks
+└── assets/               # bundled frontend assets
 
 scripts/
 ├── train-model.ts        # reproducible training artifact (same pipeline as the action)
