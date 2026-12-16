@@ -162,4 +162,171 @@ app.delete("/watchlist/:id", async (c) => {
   }
 });
 
+app.get("/signals", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  const requested = Number(c.req.query("limit") ?? 50);
+  const limit = Number.isFinite(requested) ? Math.max(1, Math.min(500, Math.floor(requested))) : 50;
+  try {
+    const query = new URLSearchParams({
+      user_id: `eq.${session.user.id}`,
+      select: "*",
+      order: "created_at.desc",
+      limit: String(limit),
+    });
+    const response = await databaseRequest(session, `signals?${query.toString()}`);
+    if (!response.ok) return c.json({ error: "Could not load signal history." }, 503);
+    return c.json({ items: await response.json() });
+  } catch {
+    return c.json({ error: "Could not load signal history." }, 503);
+  }
+});
+
+app.get("/signal-history", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  const requested = Number(c.req.query("limit") ?? 400);
+  const limit = Number.isFinite(requested) ? Math.max(1, Math.min(500, Math.floor(requested))) : 400;
+  try {
+    const query = new URLSearchParams({
+      user_id: `eq.${session.user.id}`,
+      select: "symbol,exchange,timeframe,market_type,created_at,score,probability",
+      order: "created_at.desc",
+      limit: String(limit),
+    });
+    const response = await databaseRequest(session, `signals?${query.toString()}`);
+    if (!response.ok) return c.json({ error: "Could not load signal history." }, 503);
+    return c.json({ items: await response.json() });
+  } catch {
+    return c.json({ error: "Could not load signal history." }, 503);
+  }
+});
+
+app.get("/adaptive-weights", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  try {
+    const query = new URLSearchParams({
+      user_id: `eq.${session.user.id}`,
+      select: "symbol,exchange,market_type,category,wins,losses,last_updated_at",
+      order: "symbol.asc",
+    });
+    const response = await databaseRequest(session, `adaptive_weights?${query.toString()}`);
+    if (!response.ok) return c.json({ error: "Could not load adaptive weights." }, 503);
+    return c.json({ items: await response.json() });
+  } catch {
+    return c.json({ error: "Could not load adaptive weights." }, 503);
+  }
+});
+
+app.get("/analyses", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  try {
+    const query = new URLSearchParams({
+      user_id: `eq.${session.user.id}`,
+      select: "symbol,exchange,timeframe,market_type,summary,model,created_at",
+      order: "created_at.desc",
+      limit: "100",
+    });
+    const response = await databaseRequest(session, `ai_analyses?${query.toString()}`);
+    if (!response.ok) return c.json({ error: "Could not load AI analyses." }, 503);
+    return c.json({ items: await response.json() });
+  } catch {
+    return c.json({ error: "Could not load AI analyses." }, 503);
+  }
+});
+
+app.get("/paper/account", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  const marketType = (c.req.query("marketType") ?? "SPOT").toUpperCase();
+  if (marketType !== "SPOT" && marketType !== "FUTURES") {
+    return c.json({ error: "marketType must be SPOT or FUTURES." }, 400);
+  }
+  try {
+    const query = new URLSearchParams({
+      user_id: `eq.${session.user.id}`,
+      market_type: `eq.${marketType}`,
+      select: "*",
+      limit: "1",
+    });
+    const response = await databaseRequest(session, `paper_accounts?${query.toString()}`);
+    if (!response.ok) return c.json({ error: "Could not load the paper account." }, 503);
+    const rows = (await response.json()) as unknown[];
+    return c.json({ account: rows[0] ?? null });
+  } catch {
+    return c.json({ error: "Could not load the paper account." }, 503);
+  }
+});
+
+app.get("/paper/positions", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  const marketType = (c.req.query("marketType") ?? "SPOT").toUpperCase();
+  if (marketType !== "SPOT" && marketType !== "FUTURES") {
+    return c.json({ error: "marketType must be SPOT or FUTURES." }, 400);
+  }
+  try {
+    const accountQuery = new URLSearchParams({
+      user_id: `eq.${session.user.id}`,
+      market_type: `eq.${marketType}`,
+      select: "id",
+      limit: "1",
+    });
+    const accountResponse = await databaseRequest(session, `paper_accounts?${accountQuery.toString()}`);
+    if (!accountResponse.ok) return c.json({ error: "Could not load paper positions." }, 503);
+    const accounts = (await accountResponse.json()) as Array<{ id: string }>;
+    if (!accounts[0]) return c.json({ open: [], closed: [] });
+
+    const positionsQuery = new URLSearchParams({
+      account_id: `eq.${accounts[0].id}`,
+      user_id: `eq.${session.user.id}`,
+      select: "*",
+      order: "entry_time.desc",
+    });
+    const positionsResponse = await databaseRequest(session, `paper_positions?${positionsQuery.toString()}`);
+    if (!positionsResponse.ok) return c.json({ error: "Could not load paper positions." }, 503);
+    const rows = (await positionsResponse.json()) as Array<Record<string, unknown>>;
+    const open = rows.filter((row) => row.status === "OPEN");
+    const closed = rows
+      .filter((row) => row.status === "CLOSED")
+      .sort((a, b) => Number(b.closed_at ?? 0) - Number(a.closed_at ?? 0))
+      .slice(0, 50);
+    return c.json({ open, closed });
+  } catch {
+    return c.json({ error: "Could not load paper positions." }, 503);
+  }
+});
+
 export const userDataRoutes = app;
