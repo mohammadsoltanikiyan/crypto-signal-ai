@@ -7,6 +7,8 @@ declare
   v_item jsonb;
   v_duplicate jsonb;
   v_item_id uuid;
+  v_account_result jsonb;
+  v_account_id uuid;
   v_removed boolean;
   v_count integer;
   v_i integer;
@@ -135,6 +137,46 @@ begin
   if v_item->>'error' <> 'WATCHLIST_LIMIT' then
     raise exception '41st watchlist item should be rejected';
   end if;
+
+  -- Paper account create/reset is atomic, clamps spot leverage, and refuses
+  -- to reset while open positions exist without changing the account balance.
+  v_account_result := public.signaldesk_reset_paper_account(
+    v_user_id, 'SPOT', 1000, 9
+  );
+  if v_account_result->>'reset' <> 'false' then
+    raise exception 'first paper account call should create, not reset';
+  end if;
+  v_account_id := (v_account_result->'account'->>'id')::uuid;
+  if (v_account_result->'account'->>'leverage_cap')::double precision <> 1 then
+    raise exception 'spot paper account leverage cap must be 1';
+  end if;
+
+  v_account_result := public.signaldesk_reset_paper_account(
+    v_user_id, 'SPOT', 2500, 9
+  );
+  if v_account_result->>'reset' <> 'true'
+     or (v_account_result->'account'->>'cash_quote')::double precision <> 2500 then
+    raise exception 'paper account reset should update starting equity';
+  end if;
+
+  insert into public.paper_positions(
+    user_id, account_id, symbol, exchange, timeframe, market_type,
+    side, status, entry_price, qty, notional, margin_req, leverage,
+    stop_loss, take_profit, max_holding_bars, bar_ms, entry_time,
+    fees_pct, slippage_pct, version
+  ) values (
+    v_user_id, v_account_id, 'BTC/USDT', 'binance', '1h', 'SPOT',
+    'LONG', 'OPEN', 100, 1, 100, 100, 1,
+    98, 104, 96, 3600000, v_now_ms, 0.001, 0.0005, 'paper-smoke'
+  );
+
+  v_account_result := public.signaldesk_reset_paper_account(
+    v_user_id, 'SPOT', 5000, 1
+  );
+  if v_account_result->>'error' <> 'OPEN_POSITIONS' then
+    raise exception 'paper account reset must be blocked while a position is open';
+  end if;
+
 end;
 $smoke$;
 
