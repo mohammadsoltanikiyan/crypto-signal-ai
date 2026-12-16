@@ -1,26 +1,25 @@
 import '@vly-ai/integrations';
 import { Toaster } from "@/components/ui/sonner";
-import { RequireAuth } from "@/components/RequireAuth";
 import { StandaloneAccountPage, StandaloneAuthPage } from "@/pages/StandaloneAuth";
 import { getMarketApiBaseUrl } from "@/lib/market-api";
 import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { InstrumentationProvider } from "@/instrumentation.tsx";
-import { ConvexAuthProvider } from "@convex-dev/auth/react";
-import { ConvexReactClient } from "convex/react";
 import { StrictMode, useEffect, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import "./index.css";
 import "./types/global.d.ts";
 
-// Lazy load route components for better code splitting
+// The Node.js + PostgreSQL API is the only authenticated application backend.
+// Convex is intentionally not selected even if VITE_CONVEX_URL is still present
+// in an old deployment environment; this prevents the old dashboard/auth path
+// from silently taking precedence over the clean-start backend.
+const apiBaseUrl = getMarketApiBaseUrl();
+
 const Landing = lazy(() => import("./pages/Landing.tsx"));
-const AuthPage = lazy(() => import("./pages/Auth.tsx"));
-const Dashboard = lazy(() => import("./pages/Dashboard.tsx"));
 const DemoTerminal = lazy(() => import("./pages/DemoTerminal.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 
-// Simple loading fallback for route transitions
 function RouteLoading() {
   return (
     <div className="min-h-screen flex items-center justify-center">
@@ -29,11 +28,23 @@ function RouteLoading() {
   );
 }
 
-// Convex continues to power the full workspace during migration. Without it,
-// the independent API can provide real auth while the public demo stays explicit.
-const convexUrl = import.meta.env.VITE_CONVEX_URL as string | undefined;
-const convex = convexUrl ? new ConvexReactClient(convexUrl) : null;
-const standaloneApiUrl = getMarketApiBaseUrl();
+function BackendUnavailable() {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-background px-6 text-foreground">
+      <section className="max-w-lg rounded-2xl border border-border bg-card p-7">
+        <h1 className="text-xl font-semibold">SignalDesk API is not configured</h1>
+        <p className="mt-3 text-sm leading-6 text-muted-foreground">
+          Sign-in and the authenticated workspace require VITE_SIGNALDESK_API_URL,
+          a PostgreSQL database, and server-side email credentials. No Convex or
+          demo account is used as a fallback. The public demo remains available separately.
+        </p>
+        <a href="/demo" className="mt-5 inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline">
+          Open public demo
+        </a>
+      </section>
+    </main>
+  );
+}
 
 function RouteSyncer() {
   const location = useLocation();
@@ -58,24 +69,6 @@ function RouteSyncer() {
   return null;
 }
 
-function BackendUnavailable() {
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-6 text-foreground">
-      <section className="max-w-lg rounded-2xl border border-border bg-card p-7">
-        <h1 className="text-xl font-semibold">Authentication service is not configured</h1>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          This route no longer substitutes a demo session for a real account. Configure
-          VITE_SIGNALDESK_API_URL and the server-side PostgreSQL/email credentials to enable
-          sign-in. The public demo remains available separately.
-        </p>
-        <a href="/demo" className="mt-5 inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline">
-          Open public demo
-        </a>
-      </section>
-    </main>
-  );
-}
-
 function RoutesTree() {
   return (
     <Suspense fallback={<RouteLoading />}>
@@ -83,30 +76,12 @@ function RoutesTree() {
         <Route path="/" element={<Landing />} />
         <Route
           path="/auth"
-          element={
-            convex ? (
-              <AuthPage redirectAfterAuth="/dashboard" />
-            ) : standaloneApiUrl ? (
-              <StandaloneAuthPage />
-            ) : (
-              <BackendUnavailable />
-            )
-          }
+          element={apiBaseUrl ? <StandaloneAuthPage /> : <BackendUnavailable />}
         />
         <Route path="/demo" element={<DemoTerminal />} />
         <Route
           path="/dashboard"
-          element={
-            convex ? (
-              <RequireAuth>
-                <Dashboard />
-              </RequireAuth>
-            ) : standaloneApiUrl ? (
-              <StandaloneAccountPage />
-            ) : (
-              <Navigate to="/auth" replace />
-            )
-          }
+          element={apiBaseUrl ? <StandaloneAccountPage /> : <BackendUnavailable />}
         />
         <Route path="*" element={<NotFound />} />
       </Routes>
@@ -118,21 +93,11 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <VlyToolbar />
     <InstrumentationProvider>
-      {convex ? (
-        <ConvexAuthProvider client={convex}>
-          <BrowserRouter>
-            <RouteSyncer />
-            <RoutesTree />
-          </BrowserRouter>
-          <Toaster />
-        </ConvexAuthProvider>
-      ) : (
-        <BrowserRouter>
-          <RouteSyncer />
-          <RoutesTree />
-          <Toaster />
-        </BrowserRouter>
-      )}
+      <BrowserRouter>
+        <RouteSyncer />
+        <RoutesTree />
+      </BrowserRouter>
+      <Toaster />
     </InstrumentationProvider>
   </StrictMode>,
 );
