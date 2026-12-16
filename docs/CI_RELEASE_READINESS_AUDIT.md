@@ -195,3 +195,63 @@ Before staging/production, provision and verify:
 ### A4/A5 status
 
 Source-level review is complete for the inspected files. Deployment readiness remains **not verified** until the trusted-proxy IP contract, timeout handling, production cookie/CORS behavior, migration recovery, and staging provider/database checks are demonstrated. Agent A records these release gates; implementation changes to Agent B's auth/server/migration files remain Agent B-owned.
+
+
+## Monitoring and operations design (Agent A6)
+
+This section defines an initial observability contract. It is a design recommendation, not evidence that metrics, dashboards, or alerts are already deployed.
+
+### Service health
+
+| Signal | What to record | Alert intent |
+|---|---|---|
+| API availability | `/health` success rate and process restarts | Alert on sustained health-check failure or restart loops. |
+| Request latency | Per-route p50/p95/p99 latency, excluding sensitive query/body data | Alert on sustained p95/p99 regression against a baseline agreed in staging. |
+| HTTP errors | Counts/rates for 4xx and 5xx by route and sanitized error code | Alert on sustained 5xx spikes; track expected 401/400 separately to avoid noisy alerts. |
+| Dependency latency | PostgreSQL/PostgREST, email provider, and exchange adapter duration | Alert on dependency timeouts and sustained latency increases. |
+| Dependency failures | Sanitized status/error categories; never log auth headers or provider response secrets | Alert on repeated database/email/upstream failures. |
+
+### Market-data quality
+
+- Quote freshness age by exchange, symbol class, and SPOT/FUTURES.
+- Candle fetch success, empty response, malformed OHLCV, duplicate/gap count, and quality rejection reason.
+- Preferred exchange vs actual source exchange; failover frequency and no-source failures.
+- Exchange rate-limit responses, timeout counts, and retry counts.
+- Never label fallback/synthetic/stale data as live; preserve source and observation timestamps in logs/metrics.
+
+### Signal and quota operations
+
+- Scan-one and scan-all request counts, duration, success/partial-failure/failure counts.
+- Quota accepted/denied counts by action kind, without exposing user identifiers in metric labels.
+- Data-quality rejections, missing adaptive weights/model artifacts, ML validation status, and storage failures.
+- Persisted signal counts and history-pruning failures.
+- Alert on repeated quota-store/database failures or sudden scan error-rate increases.
+
+### Authentication and security operations
+
+- OTP requests accepted/denied, email delivery failures, OTP verification failures/attempt exhaustion, session lookup failures, logout failures.
+- Track suspicious request bursts using trusted edge-derived client metadata; do not trust arbitrary forwarded headers.
+- Never log OTP codes, raw session tokens, cookies, service-role keys, HMAC secrets, email API keys, or full authorization headers.
+- Keep user-level identifiers out of high-cardinality metric labels; use restricted audit logs only where justified and with retention controls.
+
+### PostgreSQL and paper-account integrity
+
+- Database availability/latency, connection saturation, slow queries, migration version, and failed RPC counts.
+- Counts of open positions, failed paper mutations, duplicate/idempotency rejections, and ledger reconciliation differences.
+- Periodically reconcile account cash/equity/margin against fills and positions once execution endpoints exist.
+- Alert on any invariant mismatch; do not auto-correct balances without an auditable reconciliation procedure.
+
+### Operational runbooks required before production
+
+1. API unavailable / restart loop.
+2. Database unavailable or migration failure.
+3. Email OTP delivery outage and recovery.
+4. Exchange outage, stale market data, or repeated failover.
+5. Signal scan degradation and quota-store outage.
+6. Suspected credential exposure or session compromise.
+7. Paper-ledger inconsistency and safe trading freeze (paper only).
+8. Backup restore and forward-fix migration recovery.
+
+**Alert thresholds:** Establish numerical thresholds from staging load tests and observed normal traffic. Do not copy arbitrary thresholds into production without a baseline. Each alert must have an owner, severity, runbook, and tested notification route.
+
+**A6 status:** Monitoring requirements and operational runbook inventory documented. Instrumentation, dashboards, alert delivery, and on-call response are not yet verified.
