@@ -203,7 +203,7 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 - PR #19: `feat/node-observability-parity`, draft/open, stacked on PR #18. Adds a shared fail-safe event writer, successful-event instrumentation for watchlist writes/scans/paper account and position actions/settlement, and the shared 24-hour event-summary engine through an authenticated Node API.
 - AI analysis, adaptive feedback, and model training retain their explicit success/failure event recording; generic middleware skips them to avoid duplicate events.
 - The standalone workspace displays per-user 24-hour event counts, error rates, average latency, and p95 latency.
-- CI run #49887664246 started for PR #19 and was in progress at the last check. Do not mark B9 observability parity verified until it completes.
+- Initial CI run #49887664246 caught an ES2020-incompatible `replaceAll` call in the frontend event labels; changed it to a regex replacement. The latest PR #19 head is being revalidated by CI run #49888031481. Do not mark B9 observability parity verified until this run completes.
 - Remaining B9 work is now chiefly historical Convex export/import, identity and anonymous-account policy, reconciliation, production backup/rollback rehearsal, and explicit owner-approved cutover. Convex remains in place.
 
 ### Dependencies and merge sequence
