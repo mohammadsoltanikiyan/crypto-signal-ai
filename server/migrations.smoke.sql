@@ -1,4 +1,4 @@
--- Executable PostgreSQL integration checks for migrations 001, 002, and 003.
+-- Executable PostgreSQL integration checks for migrations 001 through 004.
 do $smoke$
 declare
   v_accepted boolean;
@@ -253,4 +253,4 @@ begin
 end;
 $smoke$;
 
-select 'postgres migrations and auth/watchlist smoke checks passed' as status;
+select 'postgres migrations, auth/watchlist, and paper-position lifecycle smoke checks passed' as status;
