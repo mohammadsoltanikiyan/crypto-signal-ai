@@ -5,9 +5,8 @@ on:
     branches:
       - feature/live-market-data
       - chore/live-market-data-main-port
-  pull_request:
-    branches:
       - main
+  pull_request:
   workflow_dispatch:
 
 permissions:
