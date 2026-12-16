@@ -84,3 +84,10 @@ Both routes reuse the existing pure risk, portfolio, correlation, sizing, fill, 
 Migration 004 adds service-role-only PostgreSQL RPCs. Each open transaction locks the account, rechecks cash and portfolio limits, inserts the position and ENTRY fill, and reserves margin atomically. Each close transaction locks the account and position, refuses an already-closed position, appends one EXIT fill, releases margin, and realizes net PnL atomically. Entry idempotency keys prevent retries from creating duplicate positions or debiting margin twice. These APIs do not place, cancel, or modify real exchange orders.
 
 The paper API is additive: the existing Convex paper-trading implementation and frontend remain in place until the complete migration and parity checks are approved.
+
+
+## Paper position settlement
+
+`POST /api/v1/user/paper/settle` accepts `{ "marketType": "SPOT" | "FUTURES" }` and processes the authenticated user's open positions sequentially. It fetches each position's candle history from its recorded exchange and reuses the existing `settlePaperPosition` engine for pessimistic TP/SL barrier ordering, max-holding TIME exits, adverse exit slippage, fees, funding, MFE/MAE, and unrealized marks. Positions with unavailable candles are returned as `NO_DATA`; they are not force-closed.
+
+Migration 005 adds service-role-only, account/position-locked RPCs for live mark updates and automatic TP/SL/TIME settlement. A settlement transaction verifies the PnL identity against the stored position and fee schedule, appends one EXIT fill, closes the position, releases margin, and realizes PnL atomically. Repeated settlement attempts cannot credit the account twice. This is a user-triggered endpoint, not a background scheduler; automatic scheduling and operational cadence remain separate work.
