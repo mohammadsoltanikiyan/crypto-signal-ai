@@ -337,3 +337,12 @@ Review-only observations are recorded for Agent B's next implementation stages. 
 **Required follow-up:** Define failover semantics. Either load the weights/model for the actual source venue (and key bulk-scan weight snapshots by source venue), or suppress venue-specific adaptation/ML on cross-venue fallback and clearly mark the result. Add a successful fallback integration test proving the data venue, adaptive-weight scope, model scope, and persisted source attribution agree.
 
 **Review action:** Agent A submitted an additional `REQUEST_CHANGES` review on PR #8, review ID `6379024417`, with an inline comment on `server/signals.ts` at the ML model exchange filter.
+
+
+### A10 verification update — integrated signal-engine branch
+
+A fresh inspection of `server/app.ts` on `feat/node-signal-scan-engine` (the current integrated branch used by PR #8) confirms that auth, user-data, and signal routes are mounted before the wildcard CORS middleware. The pre-route middleware sets cache/origin policy but does not add CORS response headers. The current `server/app.test.ts` still checks CORS on `/health` (registered after CORS) and an auth `OPTIONS` preflight, but does not assert CORS headers on an actual auth or user-data response. This preserves A10 as an unresolved route-response coverage concern; no claim is made that every browser flow is broken without a route-level test.
+
+### PostgreSQL evidence clarification — PR #9
+
+The PR #9 workflow does execute PostgreSQL 16 migrations `001_auth.sql`, `002_user_data.sql`, `003_paper_account.sql`, and `server/migrations.smoke.sql` against a fresh CI database, followed by concurrent action-reservation checks. This is stronger than static SQL contract tests alone. However, the paper-account smoke currently exercises create/reset and refusal to reset with an open position; it does not exercise paper fills, position ownership mismatch attempts, ledger settlement, or concurrent account/position mutations. The report's broader execution/ledger gaps remain valid.
