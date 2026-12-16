@@ -30,13 +30,13 @@ const server = createServer(async (incoming, outgoing) => {
     }
 
     const method = incoming.method ?? "GET";
-    let body: Buffer | undefined;
+    let body: string | undefined;
     if (method !== "GET" && method !== "HEAD") {
       const chunks: Buffer[] = [];
       for await (const chunk of incoming) {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       }
-      body = Buffer.concat(chunks);
+      body = Buffer.concat(chunks).toString("utf8");
     }
 
     const request = new Request(requestUrl, {
