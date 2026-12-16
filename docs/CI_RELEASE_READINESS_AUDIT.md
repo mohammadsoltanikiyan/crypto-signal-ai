@@ -89,3 +89,58 @@ These results apply only to the exact commits and workflow versions that ran. Th
 - No production environment, Supabase project, email provider, deployment host, secrets, or live user data were accessed.
 - No application files or Agent B branches were modified.
 - No merge, deployment, secret change, or live trading action was performed.
+
+
+## Test coverage audit (Agent A3)
+
+**Scope:** Read-only review of the test files and implementation added/changed in the Agent B PR chain as visible on `feat/node-paper-trading-api`. This is a source review, not a new local test execution.
+
+### Inventory observed
+
+| Test area | Observed coverage | Assessment |
+|---|---|---|
+| API routing / market validation | Health, invalid exchange/symbol, unsupported futures venue/timeframe, JSON 404, CORS/preflight/cache behavior, cross-origin scan rejection, unauthenticated scan paths. | Good negative-path baseline; does not prove a successful authenticated scan. |
+| Authentication | Missing configuration, origin rejection, email/OTP validation, issue/verify/session cookie, current-user lookup, logout/revocation. | Useful lifecycle coverage; provider delivery and real database behavior still require staging verification. |
+| User data | Session requirement, user filters, bounded pagination, watchlist validation/create/duplicate/delete, paper-account creation/reset guard, paper-position reads. | Meaningful API-level isolation checks using mocked fetch; not a substitute for PostgreSQL integration and cross-user adversarial tests. |
+| Rate limiting | Correct RPC payload, denial, fail-closed behavior, network sanitization, malformed response/timestamp. | Good client contract coverage; concurrent atomic behavior is separately exercised by CI SQL smoke test. |
+| Migrations | Static assertions for RLS, service-only grants, OTP limits, table presence, quota policies, watchlist RPC, paper reset guard. | Useful schema contract checks; static string assertions do not prove all SQL semantics or upgrade behavior. |
+| Signal scanning | Route auth/origin/error behavior; implementation reuses SPOT/FUTURES engines, data-quality checks, ML gate, adaptive weights, persistence. | Largest visible test gap: no dedicated tests in the PR #8 server signal implementation for a successful scan, failover, data-quality rejection, model selection/gating, persistence, or scan-all partial failures. |
+| Paper trading | Account initialization and reset guard plus read/list tests. | The observed scope is account lifecycle/read paths; it does not demonstrate open/close execution, fills, settlement, ledger consistency, or idempotent concurrent execution. |
+
+### Specific coverage gaps to close
+
+**A3-1 — Signal scan success-path integration (high priority)**  
+Add deterministic tests with mocked exchange adapters and database calls that verify:
+- a valid authenticated SPOT scan and a valid FUTURES scan;
+- user watchlist ownership is enforced before scanning;
+- preferred-exchange failure and documented fallback selection, including the actual `source_exchange` recorded;
+- invalid/stale ticker and candle-quality rejection stop persistence;
+- ML artifact missing/invalid/not-validated behavior follows the intended advisory/hard-block policy;
+- adaptive weights and model queries are scoped to the authenticated user and exact market scope;
+- signal persistence failure returns a safe error and does not report a successful persisted scan;
+- signal history pruning is scoped to the same user/symbol/exchange/timeframe/market type.
+
+**A3-2 — Bulk scan behavior (high priority)**  
+Test empty watchlists, maximum watchlist size, quota denial, quota-store outage (fail closed), per-item failure handling, sequential/bounded execution, response summary correctness, and whether partial success is intentionally persisted/reported.
+
+**A3-3 — Paper execution lifecycle (critical before enabling any paper execution UI)**  
+The current PR #9 evidence covers safe account initialization, not trade execution. Before open/close endpoints are considered complete, require PostgreSQL-backed tests for atomic position + fill + balance changes, insufficient funds/margin, duplicate request/idempotency, concurrent opens/closes, close-twice rejection, fee/slippage/funding calculations, SPOT/FUTURES constraints, account/position cross-user isolation, and rollback on any failed ledger write. Keep this paper-only; no real exchange order execution.
+
+**A3-4 — Database integration and migration upgrade safety (high priority)**  
+Static migration assertions should be supplemented with:
+- applying migrations to an empty PostgreSQL database;
+- upgrading from the previous supported schema snapshot with representative legacy rows;
+- checking foreign keys, unique constraints, indexes, RLS behavior, grants, and RPC execute permissions through actual database queries;
+- negative tests proving anon/authenticated roles cannot read or mutate service-only tables/RPCs;
+- repeatability/recovery behavior when a migration fails midway (document whether migrations are transactional and how to recover).
+
+**A3-5 — Authentication security edge cases (medium/high priority)**  
+Add coverage for expired/replayed OTPs, attempt exhaustion, OTP replacement, session expiry/revocation, malformed/duplicate cookies, token hashing (raw token never persisted), cookie Secure/SameSite behavior under production configuration, and concurrent OTP/session operations. Validate actual email-provider request behavior only in a controlled staging environment.
+
+**A3-6 — API resilience and contract coverage (medium priority)**  
+Test malformed JSON and oversized bodies, database 4xx/5xx/timeouts, upstream exchange timeout/rate limit/malformed payload, unexpected response shapes, request cancellation/timeouts, and safe JSON errors without leaking credentials, SQL details, or provider responses.
+
+### A3 conclusion
+
+The PR chain has a solid growing set of unit and smoke checks, and the latest inspected PR #9 workflow passed its configured CI steps. The most important missing evidence is not another generic build job: it is deterministic successful-path and failure-path integration coverage for the signal engine/API, followed by full paper position execution/ledger tests before that functionality is treated as complete. The test recommendations above are assigned to Agent B's feature ownership; Agent A records and tracks them but does not edit Agent B's tests or implementation.
+
