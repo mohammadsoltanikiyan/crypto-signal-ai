@@ -100,15 +100,18 @@ describe("user-scoped watchlist API", () => {
     configureEnv();
     let insertedBody: Record<string, unknown> | null = null;
     mockSessionThen((url, init) => {
-      if (init?.method === "POST") {
-        insertedBody = JSON.parse(String(init.body));
-        return Response.json([{
-          id: "8a6c7d80-2222-4222-8222-222222222222",
-          symbol: "BTC/USDT",
-          exchange: "mexc",
-          timeframe: "15m",
-          market_type: "SPOT",
-        }]);
+      if (url.includes("/rpc/signaldesk_add_watchlist")) {
+        insertedBody = JSON.parse(String(init?.body));
+        return Response.json({
+          item: {
+            id: "8a6c7d80-2222-4222-8222-222222222222",
+            symbol: "BTC/USDT",
+            exchange: "mexc",
+            timeframe: "15m",
+            market_type: "SPOT",
+          },
+          duplicate: false,
+        });
       }
       return Response.json([]);
     });
@@ -127,19 +130,23 @@ describe("user-scoped watchlist API", () => {
     });
     expect(response.status).toBe(201);
     expect(insertedBody).toMatchObject({
-      user_id: userId,
-      symbol: "BTC/USDT",
-      exchange: "mexc",
-      market_type: "SPOT",
+      p_user_id: userId,
+      p_symbol: "BTC/USDT",
+      p_exchange: "mexc",
+      p_market_type: "SPOT",
     });
   });
 
   test("scopes deletion to the current user", async () => {
     configureEnv();
     let deleteUrl = "";
+    let deletePayload: Record<string, unknown> | null = null;
     mockSessionThen((url, init) => {
-      if (init?.method === "DELETE") deleteUrl = url;
-      return Response.json([]);
+      if (url.includes("/rpc/signaldesk_remove_watchlist")) {
+        deleteUrl = url;
+        deletePayload = JSON.parse(String(init?.body));
+      }
+      return Response.json(false);
     });
 
     const response = await app.request(
@@ -150,7 +157,10 @@ describe("user-scoped watchlist API", () => {
       },
     );
     expect(response.status).toBe(404);
-    expect(deleteUrl).toContain(`user_id=eq.${userId}`);
-    expect(deleteUrl).toContain("id=eq.8a6c7d80-2222-4222-8222-222222222222");
+    expect(deleteUrl).toContain("/rpc/signaldesk_remove_watchlist");
+    expect(deletePayload).toMatchObject({
+      p_user_id: userId,
+      p_item_id: "8a6c7d80-2222-4222-8222-222222222222",
+    });
   });
 });
