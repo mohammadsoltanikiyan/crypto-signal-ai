@@ -1,6 +1,6 @@
 # SignalDesk API
 
-Independent Node.js HTTP API service using Node's native HTTP server and Hono routing. Bun is used only to bundle the TypeScript entrypoint for Node. This is the primary authenticated backend for market data, email-OTP authentication, user data, signal scans, adaptive feedback, AI analysis, ML training, observability, and paper trading. New accounts and application state start empty; no historical Convex records are imported.
+Independent Node.js HTTP API service using Node's native HTTP server and Hono routing. Bun is used only to bundle the TypeScript entrypoint for Node. This is the primary authenticated backend for market data, email-OTP authentication, user data, signal scans, observability, and paper trading. New accounts and application state start empty; no historical Convex records are imported. Earlier adaptive-feedback, AI-analysis, and ML-training ports are provisional legacy implementations and are not exposed in the active workspace while those capabilities are redesigned.
 
 ## Run locally
 
@@ -48,7 +48,7 @@ The SQL migration also adds `signaldesk_reserve_action`, an atomic per-user rate
 
 The session cookie uses `HttpOnly; SameSite=Lax`. Host the frontend and API on the same site (for example, expose the API through a same-site `/api` reverse proxy) and set `WEB_ORIGIN` to the exact browser origin. A frontend and API on unrelated registrable domains will not share this Lax cookie; do not switch to `SameSite=None` without also designing and testing a CSRF protection policy. The API derives its rate-limit IP from the TCP peer and deliberately ignores client-supplied forwarding headers; when deploying behind a proxy, configure a trusted-proxy strategy before relying on per-client IP limits.
 
-The authenticated frontend now uses the independent Node/PostgreSQL workspace whenever `VITE_SIGNALDESK_API_URL` is configured. The `VITE_CONVEX_URL` variable is ignored by the application entry point and cannot activate the legacy Convex dashboard or auth flow. The workspace supports watchlists, scans/history, adaptive feedback, AI analysis, ML model training, observability, and paper trading. PostgreSQL migrations create fresh empty application tables; users sign up again through email OTP and all adaptive weights, trained models, analyses, signals, paper accounts, positions, fills, and activity history are created anew. No historical Convex export/import, identity mapping, or session migration is planned.
+The authenticated frontend now uses the independent Node/PostgreSQL workspace whenever `VITE_SIGNALDESK_API_URL` is configured. The `VITE_CONVEX_URL` variable is ignored by the application entry point and cannot activate the legacy Convex dashboard or auth flow. The active workspace supports watchlists, scans/history, observability, and paper trading. Adaptive learning, ML training, and AI analysis controls are intentionally withheld while those systems are redesigned from first principles; the earlier API ports are not accepted as final implementations. PostgreSQL migrations create fresh empty application tables; users sign up again through email OTP and signals, paper accounts, positions, fills, and activity history are created anew. No historical Convex export/import, identity mapping, or session migration is planned.
 
 ## Scope and migration safety
 
