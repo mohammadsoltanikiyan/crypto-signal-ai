@@ -94,9 +94,10 @@ begin
   end if;
 
   begin
-    insert into public.system_events(user_id,kind,ok,duration_ms,scope,detail,created_at)
-    values (p_user_id,'ai_analysis',true,p_duration_ms,v_scope,
-      left('Analysis generated using ' || p_model,300),p_created_at);
+    perform public.signaldesk_record_system_event(
+      p_user_id,'ai_analysis',true,p_duration_ms,v_scope,
+      'Analysis generated using ' || p_model,p_created_at
+    );
   exception when others then
     null;
   end;
