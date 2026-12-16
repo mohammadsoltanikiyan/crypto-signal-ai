@@ -329,4 +329,54 @@ app.get("/paper/positions", async (c) => {
   }
 });
 
+app.get("/ml-models", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  const requested = Number(c.req.query("limit") ?? 20);
+  const limit = Number.isFinite(requested) ? Math.max(1, Math.min(100, Math.floor(requested))) : 20;
+  try {
+    const query = new URLSearchParams({
+      user_id: `eq.${session.user.id}`,
+      select: "*",
+      order: "trained_at.desc",
+      limit: String(limit),
+    });
+    const response = await databaseRequest(session, `ml_models?${query.toString()}`);
+    if (!response.ok) return c.json({ error: "Could not load ML model history." }, 503);
+    return c.json({ items: await response.json() });
+  } catch {
+    return c.json({ error: "Could not load ML model history." }, 503);
+  }
+});
+
+app.get("/events", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  const requested = Number(c.req.query("limit") ?? 100);
+  const limit = Number.isFinite(requested) ? Math.max(1, Math.min(500, Math.floor(requested))) : 100;
+  try {
+    const query = new URLSearchParams({
+      user_id: `eq.${session.user.id}`,
+      select: "*",
+      order: "created_at.desc",
+      limit: String(limit),
+    });
+    const response = await databaseRequest(session, `system_events?${query.toString()}`);
+    if (!response.ok) return c.json({ error: "Could not load system events." }, 503);
+    return c.json({ items: await response.json() });
+  } catch {
+    return c.json({ error: "Could not load system events." }, 503);
+  }
+});
+
 export const userDataRoutes = app;
