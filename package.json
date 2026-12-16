@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "bun --watch server/index.ts",
-    "start:api": "bun server/index.ts",
+    "build:api": "bun build server/index.ts --target=node --outdir=dist-api --packages=external",
+    "start:api": "node dist-api/index.js",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "bun test",
