@@ -22,6 +22,8 @@ import {
   fetchSpotData,
   fetchFuturesData,
   fetchKlinesHistory,
+  fetchTicker,
+  LIVE_TICKER_CACHE_TTL_MS,
   supportsFutures,
   timeUnitFor,
   type ExchangeName,
@@ -815,6 +817,63 @@ export const listSignalHistory = query({
 // =========================
 // FEEDBACK — record win/loss, update adaptive weights
 // =========================
+
+
+/**
+ * Near-live public market snapshots for the terminal.
+ * Polling is deliberately separate from signal scans: it updates displayed
+ * prices only and never creates signals or places orders. Stale cache fallback
+ * is disabled so an outage is shown as missing live data, not mislabeled fresh.
+ */
+export const getLiveQuotesAction = action({
+  args: {
+    items: v.array(v.object({
+      symbol: v.string(),
+      exchange: exchangeArg,
+      marketType: marketTypeArg,
+    })),
+  },
+  handler: async (ctx, { items }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Not authenticated");
+    if (items.length > 40) throw new Error("At most 40 live quote subscriptions are allowed");
+    await enforceRateLimit(ctx, userId, "live_quotes");
+
+    const unique = new Map<string, { symbol: string; exchange: ExchangeName; marketType: "SPOT" | "FUTURES" }>();
+    for (const item of items) {
+      const symbol = item.symbol.trim().toUpperCase();
+      if (!/^[A-Z0-9]{2,20}\/[A-Z0-9]{2,10}$/.test(symbol)) continue;
+      if (item.marketType === "FUTURES" && !supportsFutures(item.exchange)) continue;
+      const key = `${symbol}|${item.exchange}|${item.marketType}`;
+      unique.set(key, { ...item, symbol });
+    }
+
+    return await Promise.all([...unique.entries()].map(async ([key, item]) => {
+      const ticker = await fetchTicker(
+        item.exchange,
+        item.symbol,
+        item.marketType,
+        LIVE_TICKER_CACHE_TTL_MS,
+        false,
+      );
+      if (!ticker || !Number.isFinite(ticker.price) || ticker.price <= 0 ||
+          !Number.isFinite(ticker.changePct24h) || !Number.isFinite(ticker.quoteVolume24h)) {
+        return { key, symbol: item.symbol, exchange: item.exchange, marketType: item.marketType, available: false as const };
+      }
+      return {
+        key,
+        symbol: item.symbol,
+        exchange: item.exchange,
+        marketType: item.marketType,
+        available: true as const,
+        price: ticker.price,
+        changePct24h: ticker.changePct24h,
+        quoteVolume24h: ticker.quoteVolume24h,
+        observedAt: Date.now(),
+      };
+    }));
+  },
+});
 
 /**
  * Master Phase 17: recent candles for the terminal chart. Auth-scoped,
