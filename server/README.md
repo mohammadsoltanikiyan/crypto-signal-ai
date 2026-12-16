@@ -104,3 +104,8 @@ The paper read API also exposes authenticated `GET /api/v1/user/paper/stats?mark
 ## AI signal analysis
 
 `POST /api/v1/signals/analyze` accepts a market scope and requires a recent signal for that exact user/symbol/exchange/timeframe/market. It reserves the existing per-user `ai_analysis` quota before generating the note. With `GROQ_API_KEY` configured it calls the configured Groq model (default `llama-3.3-70b-versatile)); without a key it produces the same deterministic rule-based desk note fallback as the Convex implementation. The note is upserted by user and market scope through migration 007. Success and failure events are recorded best-effort in the bounded `system_events` ledger.
+
+
+## ML model training
+
+`POST /api/v1/ml/train` accepts an authenticated market scope and uses the existing per-user `train_model` quota. It fetches up to 1,000 public candles (300 for OKX), requires at least 200, normalizes second-based timestamps, and runs the shared `runTrainingPipeline` with the same labeling, purged/embargo split, 3-fold walk-forward validation, threshold selection, calibration, and feature artifact used by Convex. Migration 008 appends the complete scoring artifact to `ml_models`; it never overwrites a previous model. The latest exact-scope artifact is then available to the existing Node signal scan gate and through `GET /api/v1/user/ml-models`. Success and failure are recorded through the bounded system-event writer.
