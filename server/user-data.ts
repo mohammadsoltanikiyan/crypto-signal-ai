@@ -26,6 +26,24 @@ async function databaseRequest(
   });
 }
 
+async function databaseRpc<T>(
+  session: AuthenticatedSession,
+  name: string,
+  body: Record<string, unknown>,
+): Promise<T> {
+  const response = await fetch(`${session.database.url}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: {
+      apikey: session.database.serviceKey,
+      Authorization: `Bearer ${session.database.serviceKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error("USER_DATA_STORAGE_UNAVAILABLE");
+  return (await response.json()) as T;
+}
+
 function validSymbol(symbol: string) {
   return /^[A-Z0-9]{2,20}\/[A-Z0-9]{2,10}$/.test(symbol);
 }
@@ -91,36 +109,28 @@ app.post("/watchlist", async (c) => {
   }
 
   try {
-    const query = new URLSearchParams({
-      user_id: `eq.${session.user.id}`,
-      symbol: `eq.${symbol}`,
-      exchange: `eq.${exchange}`,
-      timeframe: `eq.${timeframe}`,
-      market_type: `eq.${marketType}`,
-      select: "id",
-      limit: "1",
+    const result = await databaseRpc<{
+      item?: unknown;
+      duplicate?: boolean;
+      error?: string;
+    }>(session, "signaldesk_add_watchlist", {
+      p_user_id: session.user.id,
+      p_symbol: symbol,
+      p_exchange: exchange,
+      p_timeframe: timeframe,
+      p_market_type: marketType,
+      p_created_at: Date.now(),
     });
-    const existing = await databaseRequest(session, `watchlist?${query.toString()}`);
-    if (!existing.ok) return c.json({ error: "Could not validate the watchlist item." }, 503);
-    if (((await existing.json()) as unknown[]).length > 0) {
-      return c.json({ error: "This market is already on your watchlist." }, 409);
+    if (result.error === "WATCHLIST_LIMIT") {
+      return c.json({ error: "Watchlist is full (40 pairs maximum)." }, 409);
     }
-
-    const inserted = await databaseRequest(session, "watchlist", {
-      method: "POST",
-      headers: { Prefer: "return=representation" },
-      body: JSON.stringify({
-        user_id: session.user.id,
-        symbol,
-        exchange,
-        timeframe,
-        market_type: marketType,
-        created_at: Date.now(),
-      }),
-    });
-    if (!inserted.ok) return c.json({ error: "Could not add this market to your watchlist." }, 503);
-    const rows = (await inserted.json()) as unknown[];
-    return c.json({ item: rows[0] ?? null }, 201);
+    if (result.error === "INVALID_INPUT" || !result.item) {
+      return c.json({ error: "Invalid watchlist item." }, 400);
+    }
+    return c.json(
+      { item: result.item, duplicate: result.duplicate ?? false },
+      result.duplicate ? 200 : 201,
+    );
   } catch {
     return c.json({ error: "Could not update your watchlist." }, 503);
   }
@@ -141,18 +151,11 @@ app.delete("/watchlist/:id", async (c) => {
   }
 
   try {
-    const query = new URLSearchParams({
-      id: `eq.${id}`,
-      user_id: `eq.${session.user.id}`,
-      select: "id",
+    const removed = await databaseRpc<boolean>(session, "signaldesk_remove_watchlist", {
+      p_user_id: session.user.id,
+      p_item_id: id,
     });
-    const response = await databaseRequest(session, `watchlist?${query.toString()}`, {
-      method: "DELETE",
-      headers: { Prefer: "return=representation" },
-    });
-    if (!response.ok) return c.json({ error: "Could not remove the watchlist item." }, 503);
-    const rows = (await response.json()) as unknown[];
-    if (rows.length === 0) return c.json({ error: "Watchlist item not found." }, 404);
+    if (!removed) return c.json({ error: "Watchlist item not found." }, 404);
     return c.json({ ok: true });
   } catch {
     return c.json({ error: "Could not remove the watchlist item." }, 503);
