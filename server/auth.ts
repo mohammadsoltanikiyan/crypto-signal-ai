@@ -60,22 +60,28 @@ async function rpc<T>(name: string, body: Record<string, unknown>): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error("AUTH_STORAGE_UNAVAILABLE");
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
 async function sendOtp(email: string, token: string) {
   const cfg = config();
   if (!cfg) throw new Error("AUTH_NOT_CONFIGURED");
-  const response = await fetch("https://auth.freebuff.app/send_otp", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-api-key": cfg.emailKey },
-    body: JSON.stringify({
-      to: email,
-      otp: token,
-      appName: process.env.VLY_APP_NAME || "SignalDesk",
-    }),
-  });
-  if (!response.ok) throw new Error("EMAIL_DELIVERY_FAILED");
+  try {
+    const response = await fetch("https://auth.freebuff.app/send_otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": cfg.emailKey },
+      body: JSON.stringify({
+        to: email,
+        otp: token,
+        appName: process.env.VLY_APP_NAME || "SignalDesk",
+      }),
+    });
+    if (!response.ok) throw new Error("EMAIL_DELIVERY_FAILED");
+  } catch {
+    // Normalize provider/network failures and never leak request headers or secrets.
+    throw new Error("EMAIL_DELIVERY_FAILED");
+  }
 }
 
 export const authRoutes = new Hono();
