@@ -284,3 +284,26 @@ The bulk scan loop returns a generic per-item error and does not preserve a stru
 ### A8 status
 
 Review-only observations are recorded for Agent B's next implementation stages. No Agent B files, tests, migration branches, or PRs were modified.
+
+
+## Follow-up review — PR #6 authentication head (2026-12-16)
+
+**Reviewed head:** `3ae50ad4eae438e573d126e1b913accba0d94d62` on `feat/postgres-auth-foundation`. This is a source-level review of the current PR head; no Agent B files were changed.
+
+### A9 — OTP IP quota uses a client-supplied header
+
+**Observed:** `server/auth.ts` derives the IP quota hash from `c.req.header("x-signaldesk-client-ip")`. The PR documentation says the API derives the address from the TCP peer and ignores client-supplied forwarding headers. Those statements do not match the implementation.
+
+**Impact:** Unless a trusted ingress is guaranteed to remove any incoming copy and overwrite this exact custom header, a caller can select arbitrary values and evade per-IP OTP request limits. The application code shown does not enforce that proxy contract itself.
+
+**Required follow-up:** Derive the address from the actual peer at a trusted boundary, or document and enforce a narrowly scoped proxy contract; add a test proving an arbitrary client-provided header cannot alter the rate-limit identity. Do not treat the current README statement as verified.
+
+### A10 — CORS middleware is mounted after auth/user routes
+
+**Observed:** `server/app.ts` mounts `authRoutes` and `userDataRoutes` before registering the wildcard `cors()` middleware. Auth/user handlers return responses directly. The added CORS test checks `/health`, not an actual auth/user route or preflight path.
+
+**Impact:** The tests do not establish that credentialed CORS headers and preflight handling are applied to the routes that need them; registration order may leave those responses without CORS middleware.
+
+**Required follow-up:** Register CORS before mounting auth/user routes and test real auth/user responses plus OPTIONS preflights, including `Access-Control-Allow-Credentials` and the configured origin.
+
+**Review action:** Agent A submitted a `REQUEST_CHANGES` review on PR #6 with inline comments anchored to `server/auth.ts` and `server/app.ts`. Review ID: `6378382098`.
