@@ -45,6 +45,17 @@ app.use("/api/v1/signals/*", async (c, next) => {
   await next();
 });
 
+app.use("/api/v1/ml/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  if (c.req.method === "POST") {
+    const origin = c.req.header("origin");
+    if (origin && origin !== allowedOrigin) {
+      return c.json({ error: "Origin is not allowed." }, 403);
+    }
+  }
+  await next();
+});
+
 app.use("/api/v1/user/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   if (c.req.method === "POST" || c.req.method === "DELETE") {
@@ -59,6 +70,7 @@ app.use("/api/v1/user/*", async (c, next) => {
 app.route("/api/v1/auth", authRoutes);
 app.route("/api/v1/user", userDataRoutes);
 app.route("/api/v1/signals", signalRoutes);
+app.route("/api/v1/ml", mlRoutes);
 app.use(
   "*",
   cors({
