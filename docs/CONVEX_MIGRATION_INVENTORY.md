@@ -17,6 +17,7 @@ The migration is being developed as stacked, unmerged PRs. At this snapshot:
 | #12 | Paper open/manual-close API | Draft/open, CI passed | #9 |
 | #13 | Paper settlement, marks, stats/summary/fills | Draft/open, CI passed | #12 |
 | #14 | Standalone Node-backed workspace | Draft/open, CI passed on implementation commit | #13 |
+| #16 | Adaptive feedback and weight updates | Draft/open, CI pending | #14 |
 
 PR #10 is the shared coordination document; PR #11 is the independent CI/release-readiness audit. No PR in this chain is merged. A green check validates only the commit and checks that actually ran.
 
@@ -28,14 +29,14 @@ The application schema currently defines these user-owned tables:
 |---|---|---|---|
 | `users` plus Convex Auth tables | `signaldesk_users`, `signaldesk_email_codes`, `signaldesk_sessions` | Email OTP login, session lookup/logout, standalone frontend auth | Existing account import, email verification/profile mapping, anonymous-account policy, forced re-authentication |
 | `watchlist` | `watchlist` | List/add/remove; standalone UI | Historical ID mapping and import |
-| `signals` | `signals` | Scan-one/scan-all, signal history/read, paper-origin validation | Feedback write parity and historical ID mapping |
-| `adaptiveWeights` | `adaptive_weights` | Read for scans and standalone APIs | Feedback-driven updates/retraining parity |
+| `signals` | `signals` | Scan-one/scan-all, signal history/read, user-scoped win/loss feedback with canonical adaptive planning (PR #16) | Historical ID mapping and any remaining feedback/UI parity checks |
+| `adaptiveWeights` | `adaptive_weights` | Read for scans; PR #16 adds atomic feedback-driven category updates using `planAdaptation` | Historical ID mapping, long-run parity, and model/retraining workflows |
 | `mlModels` | `ml_models` | Read latest model for signal gate; list models | Model training/recording pipeline and artifact import |
 | `paperAccounts` | `paper_accounts` | Create/reset and read | Full account/equity reconciliation and imported account history |
 | `paperPositions` | `paper_positions` | Read, open, manual close, TP/SL/TIME settlement, mark update | Historical import, scheduler cadence, exhaustive parity for every legacy field |
 | `paperFills` | `paper_fills` | Entry/exit write and per-position read | Historical import and full ledger reconciliation |
 | `actionLog` | `action_log` | Atomic Node rate-limit reservations | Historical audit-log import and retention parity |
-| `systemEvents` | `system_events` | Destination schema exists; Node write-path parity is incomplete | Event writer, retention, latency/error aggregation parity |
+| `systemEvents` | `system_events` | Destination schema exists; PR #16 adds best-effort adaptation events | General event writer, retention, latency/error aggregation parity |
 | `aiAnalyses` | `ai_analyses` | Read-only history endpoint | AI analysis generation, persistence and usage/cost event parity |
 
 The PostgreSQL destinations are additive. Migration 002 creates empty user-data tables; it does not export or import existing Convex records.
