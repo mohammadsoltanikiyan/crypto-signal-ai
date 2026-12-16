@@ -514,6 +514,174 @@ routes.post("/scan/:watchlistId", async (c) => {
 });
 
 
+
+routes.post("/analyze", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+
+  let body: Record<string, unknown>;
+  try { body = await c.req.json(); }
+  catch { return c.json({ error: "Invalid request body." }, 400); }
+  const exchange = typeof body.exchange === "string" ? body.exchange.trim().toLowerCase() : "";
+  const symbol = typeof body.symbol === "string" ? body.symbol.trim().toUpperCase() : "";
+  const timeframe = typeof body.timeframe === "string" ? body.timeframe : "";
+  const marketType = typeof body.marketType === "string" ? body.marketType.toUpperCase() : "";
+  if (!EXCHANGES.includes(exchange as ExchangeName)) return c.json({ error: "Unsupported exchange." }, 400);
+  if (!/^[A-Z0-9]{2,20}\/[A-Z0-9]{2,10}$/.test(symbol)) return c.json({ error: "Invalid symbol." }, 400);
+  if (!TIMEFRAMES.includes(timeframe as Timeframe)) return c.json({ error: "Unsupported timeframe." }, 400);
+  if (marketType !== "SPOT" && marketType !== "FUTURES") return c.json({ error: "marketType must be SPOT or FUTURES." }, 400);
+  if (marketType === "FUTURES" && !FUTURES_EXCHANGES.includes(exchange as (typeof FUTURES_EXCHANGES)[number])) {
+    return c.json({ error: "Futures are not supported by this exchange." }, 400);
+  }
+
+  const startedAt = Date.now();
+  const scope = `${exchange} ${symbol} ${timeframe} ${marketType}`;
+  const recordFailure = async (detail: string) => {
+    try {
+      await dbRpc(session!, "signaldesk_record_system_event", {
+        p_user_id: session!.user.id,
+        p_kind: "ai_analysis",
+        p_ok: false,
+        p_duration_ms: Math.max(0, Date.now() - startedAt),
+        p_scope: scope,
+        p_detail: detail.slice(0, 300),
+        p_created_at: Date.now(),
+      });
+    } catch { /* observability must never mask the original failure */ }
+  };
+
+  try {
+    const allowed = await reserveUserAction(session, "ai_analysis");
+    if (!allowed) {
+      await recordFailure("AI analysis rate limit reached");
+      return c.json({ error: "AI analysis rate limit reached." }, 429);
+    }
+    const signalQuery = new URLSearchParams({
+      user_id: `eq.${session.user.id}`,
+      symbol: `eq.${symbol}`,
+      exchange: `eq.${exchange}`,
+      timeframe: `eq.${timeframe}`,
+      market_type: `eq.${marketType}`,
+      select: "id,symbol,exchange,timeframe,market_type,side,score,gate,probability,price,price_change_pct_24h,rsi,macd_hist,atr_pct,ema_stack,category_scores,unavailable,reasons",
+      order: "created_at.desc",
+      limit: "1",
+    });
+    const signalResponse = await dbRequest(session, `signals?${signalQuery}`);
+    if (!signalResponse.ok) throw new Error("Could not load latest signal.");
+    const rows = await signalResponse.json() as Array<{
+      id: string; symbol: string; exchange: string; timeframe: string; market_type: MarketType;
+      side: string; score: number; gate: string; probability: number; price: number;
+      price_change_pct_24h: number; rsi: number; macd_hist: number; atr_pct: number;
+      ema_stack: string; category_scores: Array<{ category: string; score: number }>;
+      unavailable?: string[] | null; reasons: string[];
+    }>;
+    const signal = rows[0];
+    if (!signal) {
+      await recordFailure("Scan this market scope before requesting AI analysis.");
+      return c.json({ error: `Scan ${symbol} first, then run the AI analysis.` }, 409);
+    }
+
+    const context = [
+      `Symbol: ${symbol} (${exchange}, ${marketType}, ${timeframe})`,
+      `Side: ${signal.side} | Score: ${signal.score} | Gate: ${signal.gate} | Win probability: ${signal.probability}%`,
+      `Price: ${signal.price} | 24h change: ${signal.price_change_pct_24h}%`,
+      `RSI: ${signal.rsi} | MACD hist: ${signal.macd_hist} | ATR: ${signal.atr_pct}% | EMA stack: ${signal.ema_stack}`,
+      `Category scores: ${(signal.category_scores ?? []).map(item => `${item.category} ${item.score}`).join(", ")}`,
+      ...(marketType === "FUTURES" && signal.unavailable?.length
+        ? [`Derivatives data excluded: ${signal.unavailable.join("; ")}`]
+        : []),
+      `Reasons: ${(signal.reasons ?? []).join("; ")}`,
+    ].join("\n");
+
+    const apiKey = process.env.GROQ_API_KEY;
+    const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+    let summary: string;
+    let usedModel: string;
+    if (apiKey) {
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model,
+          temperature: 0.4,
+          max_tokens: 600,
+          messages: [
+            {
+              role: "system",
+              content: "You are a crypto trading signal analyst. Given a quantitative scan of a market, write a concise trading-desk note (max 180 words). Structure: verdict line, then 3-5 bullet points covering trend, momentum, volatility/volume risk, the ML gate, and (for futures) derivatives positioning. Use plain text with dashes for bullets. Be direct and quantitative; no disclaimers.",
+            },
+            { role: "user", content: context },
+          ],
+        }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) {
+        const detail = `Groq API error ${response.status}: ${(await response.text()).slice(0, 180)}`;
+        await recordFailure(detail);
+        return c.json({ error: detail }, 502);
+      }
+      const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
+      const content = data.choices?.[0]?.message?.content?.trim();
+      if (!content) {
+        await recordFailure("Groq returned an empty response.");
+        return c.json({ error: "Groq returned an empty response." }, 502);
+      }
+      summary = content;
+      usedModel = model;
+    } else {
+      const lines: string[] = [];
+      lines.push(`${signal.side} bias on ${symbol} ${marketType} ${timeframe} — score ${signal.score}, gate ${signal.gate} at ${signal.probability}% win probability.`);
+      const trend = signal.category_scores?.find(item => item.category === "TREND");
+      if (trend) lines.push(`- Trend: EMA stack ${signal.ema_stack} (score ${trend.score}).`);
+      const momentum = signal.category_scores?.find(item => item.category === "MOMENTUM");
+      if (momentum) lines.push(`- Momentum: RSI ${signal.rsi}, MACD hist ${signal.macd_hist} (score ${momentum.score}).`);
+      lines.push(`- Volatility: ATR ${signal.atr_pct}% of price; 24h move ${signal.price_change_pct_24h}%.`);
+      if (marketType === "FUTURES") {
+        const funding = signal.category_scores?.find(item => item.category === "FUNDING");
+        const oi = signal.category_scores?.find(item => item.category === "OPEN_INTEREST");
+        if (funding) lines.push(`- Funding: score ${funding.score}.`);
+        if (oi) lines.push(`- Open interest: score ${oi.score}.`);
+        if (signal.unavailable?.length) lines.push(`- Data excluded: ${signal.unavailable.join("; ")}.`);
+      }
+      lines.push(
+        signal.gate === "PASS"
+          ? `- Gate passed — setup meets the ${ML_WARN_PROB}% confidence threshold.`
+          : signal.gate === "WARN"
+            ? `- Gate warning — confidence below ${ML_WARN_PROB}%; reduce size or wait.`
+            : `- Gate blocked — confidence under ${ML_HARD_BLOCK_PROB}%; stand aside.`,
+      );
+      summary = lines.join("\n");
+      usedModel = "rule-based";
+    }
+
+    const saved = await dbRpc<{ error?: string; analysis?: Record<string, unknown> }>(
+      session, "signaldesk_save_ai_analysis",
+      {
+        p_user_id: session.user.id,
+        p_symbol: symbol,
+        p_exchange: exchange,
+        p_timeframe: timeframe,
+        p_market_type: marketType,
+        p_summary: summary,
+        p_model: usedModel,
+        p_created_at: Date.now(),
+        p_duration_ms: Math.max(0, Date.now() - startedAt),
+      },
+    );
+    if (saved.error) throw new Error(saved.error);
+    return c.json({ summary, model: usedModel, analysis: saved.analysis });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "AI analysis failed.";
+    await recordFailure(message);
+    return c.json({ error: "AI analysis failed. Please try again." }, 502);
+  }
+});
+
 routes.post("/:signalId/feedback", async (c) => {
   let session: AuthenticatedSession | null;
   try {
