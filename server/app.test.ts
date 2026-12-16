@@ -44,6 +44,26 @@ describe("SignalDesk API", () => {
     expect(response.status).toBe(400);
   });
 
+
+  test("signal scan route requires an available authenticated backend", async () => {
+    const response = await app.request(
+      "/api/v1/signals/scan/123e4567-e89b-42d3-a456-426614174000",
+      { method: "POST" },
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: "Authentication service is unavailable.",
+    });
+  });
+
+  test("signal scan route never exposes an internal implementation route", async () => {
+    const response = await app.request("/api/v1/signals/scan/not-a-uuid", {
+      method: "POST",
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
   test("unknown routes return JSON 404", async () => {
     const response = await app.request("/missing");
     expect(response.status).toBe(404);
