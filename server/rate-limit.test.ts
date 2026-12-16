@@ -58,6 +58,24 @@ describe("PostgreSQL action rate-limit client", () => {
       .rejects.toThrow("ACTION_RATE_LIMIT_UNAVAILABLE");
   });
 
+  test("sanitizes network failures", async () => {
+    globalThis.fetch = (async (_input, _init) => {
+      throw new Error("private network configuration");
+    }) as typeof fetch;
+    await expect(reserveUserAction(session, "scan_all", 1_800_000_000_000))
+      .rejects.toThrow("ACTION_RATE_LIMIT_UNAVAILABLE");
+  });
+
+  test("rejects malformed or non-boolean RPC responses", async () => {
+    globalThis.fetch = (async (_input, _init) => new Response("not-json", { status: 200 })) as typeof fetch;
+    await expect(reserveUserAction(session, "scan_all", 1_800_000_000_000))
+      .rejects.toThrow("ACTION_RATE_LIMIT_INVALID_RESPONSE");
+
+    globalThis.fetch = (async (_input, _init) => Response.json({ reserved: true })) as typeof fetch;
+    await expect(reserveUserAction(session, "scan_all", 1_800_000_000_000))
+      .rejects.toThrow("ACTION_RATE_LIMIT_INVALID_RESPONSE");
+  });
+
   test("rejects malformed timestamps before making a network request", async () => {
     let called = false;
     globalThis.fetch = (async (_input, _init) => {
