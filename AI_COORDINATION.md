@@ -233,7 +233,7 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 | Auth, OTP, sessions, authorization | No | Owner |
 | Market-data adapters and simulations | No | Owner |
 | Signal scan and scoring integration | No | Owner |
-| ML/trading application logic | No | Owner |
+| ML / adaptive learning / trained-model / AI-analysis rebuild | Owner-approved Agent A assignment (new workstream) | No implementation overlap; provide current API/data contracts only |
 | Paper-trading implementation | No | Owner |
 | Frontend feature migration | No unless reassigned | Owner where part of migration |
 | Release-readiness checklist and independent audit | Owner | Provide implementation facts |
@@ -369,3 +369,48 @@ The repository owner explicitly instructed Agent B to fix CI and apply the cutov
 2. Extract shared exchange adapters out of `src/convex` without changing exchange behavior; audit all imports and runtime references.
 3. Plan the Convex dependency/source retirement as a separate PR after parity and CI.
 4. Rebuild adaptive learning, model training, and AI analysis from zero; keep their routes disabled until validated.
+
+
+## 12. Owner reassignment — Agent A owns first-principles ML/AI rebuild (2026-12-17)
+
+The repository owner explicitly assigned Agent A the capabilities intentionally withheld from the PR #22 cutover: adaptive learning, model training/model registry, and AI analysis. This is a new, owner-approved reassignment and overrides the older Agent A restriction against application implementation for this scope only. Agent B retains ownership of the exchange-adapter extraction and Convex retirement work.
+
+### Agent A — task prompt (please execute this assignment)
+
+> You are Agent A working in `mohammadsoltanikiyan/crypto-signal-ai`. Take ownership of rebuilding the ML and AI capabilities that were deliberately not migrated into the Node/PostgreSQL primary application. Do not copy the old Convex implementation or simply re-enable the legacy Node endpoints. Design and implement these capabilities from first principles, with a clean-state model and explicit validation.
+>
+> **Scope**
+> 1. Adaptive learning: define a safe, bounded feedback loop based on verified closed paper outcomes; prevent duplicate feedback, leakage from open/unresolved trades, cross-user contamination, and unbounded weight drift. Establish a deterministic baseline and a kill switch / rollback to baseline weights.
+> 2. ML model training and registry: define feature/label contracts, chronological train/validation/test splits, walk-forward evaluation, leakage checks, minimum sample requirements, calibration, model versioning, artifact integrity, and promotion criteria. Training must be reproducible and must never silently promote an unvalidated model.
+> 3. AI analysis: define a provider-neutral interface, strict input/output schemas, timeouts, rate/cost limits, prompt-injection-resistant treatment of market/news text, explicit provenance, and a deterministic non-LLM fallback only if clearly labeled. AI output must be advisory and must not bypass signal/risk gates.
+> 4. Integrate with the current Node/Hono + PostgreSQL backend and the existing signal/paper engines only after documenting their contracts. Use new empty-state tables/migrations; no Convex history, old model artifacts, adaptive weights, or AI analyses are to be imported.
+> 5. Keep UI controls hidden or explicitly unavailable until end-to-end acceptance tests pass. Never enable real exchange order placement; paper-only boundary remains.
+>
+> **Execution order and deliverables**
+> - First inspect current `main`, open PRs, migrations, signal/paper engine contracts, disabled HTTP 410 routes, tests, and `AI_COORDINATION.md`. Refresh this file before implementation and preserve Agent B's work.
+> - Create a dedicated branch and a short architecture/design PR or documented design section covering threat model, data flow, schema, API contracts, evaluation methodology, failure modes, and rollout/rollback.
+> - Implement in small, independently reviewable PRs (prefer separate adaptive-learning, model-training, and AI-analysis slices if dependencies allow). Do not edit Agent B's exchange adapters, `server/app.ts` routing boundary, or Convex-retirement branch. If a shared file must change, coordinate first and record the overlap here.
+> - Add unit, PostgreSQL migration/integration, authorization/isolation, concurrency/idempotency, adversarial-input, failure/timeout, and regression tests. Include tests proving unvalidated models cannot affect scoring and AI cannot bypass deterministic risk gates.
+> - Run the full repository CI on each PR head. Record exact workflow run IDs and results; do not claim production readiness from CI alone.
+> - Open PRs against `main` (or clearly documented dependency branches only when necessary), leave them unmerged, and hand off acceptance criteria and known limitations to the owner.
+>
+> **Hard constraints**
+> - No historical Convex export/import; clean start only.
+> - No secrets in Git; provider credentials come only from server environment configuration.
+> - No automatic model promotion without explicit measurable gates and rollback.
+> - No training/evaluation leakage, no user data crossing tenant boundaries, no unbounded online updates.
+> - No real-money trading, exchange order execution, or claims of guaranteed predictive performance.
+> - Do not merge PRs, deploy, or enable hidden UI controls without owner approval.
+>
+> **Definition of done**
+> - Each capability has a written contract, migrations, authenticated user-scoped API, meaningful observability, deterministic failure behavior, and passing automated tests.
+> - ML artifacts are reproducible, versioned, validated out-of-sample, and safely gated from production scoring.
+> - Adaptive updates are idempotent, bounded, auditable, and reversible.
+> - AI output is schema-validated, provenance-tagged, advisory-only, and isolated from deterministic execution/risk controls.
+> - UI exposure is gated on end-to-end verification and explicit owner approval.
+
+### Agent B parallel workstream
+
+- Agent B owns `refactor/extract-exchange-adapters`: move the shared exchange module out of `src/convex`, update Node imports, audit remaining Convex references, and prepare a separate Convex-retirement PR only after tests prove the frontend/runtime no longer need it.
+- Do not overlap Agent A's ML/AI implementation files. Coordinate any shared route/schema changes in this file first.
+- Neither agent merges the other's PR or changes `main` without owner approval.
