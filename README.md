@@ -26,21 +26,12 @@ Telegram bot architecture to a full web experience on Vite + React, backed by an
 - **Modular scoring pipeline**: TREND / MOMENTUM / VOLATILITY / VOLUME category scores
   (−100..+100) blended by adaptive weights, with regime context and explainability
 - **Regime detection**: bounded market-state classification feeding score context
-- **Adaptive learning (M14)**: Win/Loss feedback moves per-category weights through a time-decayed, shrunk estimator with a continuous statistical-significance gate (z vs chance) and an evidence ramp — thin evidence nudges, proven edge moves. Bounded 0.5x–1.5x, cooldown between updates, per-outcome steps verified ≤ 0.05, and every adaptation logged with what/why/expected-effect
+- **Adaptive learning (rebuild pending)**: the previous Win/Loss weighting implementation is retained only as legacy reference. The active workspace does not expose it and does not load historical Convex weights; new adaptive state will be created from zero after redesign and validation.
 - **Risk management engine (M13)**: structure/ATR-based stops (never fixed percentages), TP1/TP2/TP3 partial-exit ladder, position sizing from equity × risk% ÷ stop distance, liquidation-before-stop protection on futures, deterministic drawdown guards (consecutive losses, daily loss, rolling drawdown, open-risk cap, volatility spike, bad data), cost-aware net R:R, and an explainable 7-dimension Risk Quality Score
 - **Risk engine (operational)**: reserve-style limits on every cost-bearing action (scans, AI notes, training, paper trades) per user
 
-### Honest ML (no fabricated metrics)
-- **Triple-barrier labeling** with vertical timeout on real candle history
-- **Regularized logistic meta-label baseline** — the heuristic probability is *never*
-  labeled as ML; the UI only claims a model when a trained model actually gated the scan
-- **Purged, embargoed walk-forward validation** with per-fold metrics, pooled AUC/PR-AUC/
-  Brier, calibration bins, and class-balance checks; results without demonstrated edge
-  are printed as **EDGE NOT DEMONSTRATED** — the ML gate suppresses signals only when a
-  validated model is live, otherwise the label says so
-- **Reproducibility scripts**: `scripts/train-model.ts` and `scripts/walkforward.ts`
-  run the shared quantitative pipeline (identical inputs + versions ⇒
-  identical model)
+### ML rebuild (not currently exposed)
+The earlier triple-barrier, logistic, and walk-forward research code remains in the repository for reference. The active Node workspace does not expose model training or use legacy trained artifacts. Model registry and training behavior will be rebuilt and validated from an empty state before being re-enabled.
 
 ### Paper trading & portfolio
 - **Paper account** per user: cash balance, open positions, equity curve
@@ -67,10 +58,9 @@ Telegram bot architecture to a full web experience on Vite + React, backed by an
   their writers
 
 ### Platform
-- **Auth**: email OTP + guest sign-in, protected terminal route with returnTo preservation
+- **Auth**: fresh email OTP registration through the Node API; anonymous/guest identities and old Convex sessions are not migrated.
 - **Security**: every authenticated Node API operation is scoped to the verified session user; input validation and database-side ownership checks reject cross-user access
-- **AI notes**: Groq (Llama 3.3 70B) narrative trading-desk briefs with a rule-based
-  fallback when no key is set
+- **AI analysis**: temporarily withheld from the active workspace pending a clean redesign; no old analysis records are imported.
 
 ## Tech Stack
 
@@ -84,7 +74,6 @@ bun install
 bun run dev:api         # Node.js API (requires server environment variables and PostgreSQL)
 # In another terminal:
 bun run dev             # Vite frontend
-bun run dev             # start the Vite dev server
 bun test                # run the unit-test suite
 bun run lint            # run ESLint
 bun run build           # type-check and create the production build
@@ -99,7 +88,7 @@ Server-side environment (configure in the API host; never expose secrets through
 | `GROQ_API_KEY` | optional | Enables LLM narrative AI notes (rule-based fallback without it) |
 | `GROQ_MODEL` | optional | Defaults to `llama-3.3-70b-versatile` |
 
-Client env (`VITE_CONVEX_URL`, `CONVEX_DEPLOYMENT`) is provisioned by the platform.
+Client env: set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local` for the authenticated Node-backed workspace. `VITE_CONVEX_URL` is ignored by the application entry point.
 
 Node.js API configuration:
 
@@ -117,16 +106,21 @@ The email-auth backend uses PostgreSQL through the Supabase REST interface. Appl
 ## Project Structure
 
 ```
+server/
+├── auth.ts, user-data.ts, signals.ts, paper-trading.ts
+├── ml.ts, observability.ts, rate-limit.ts
+└── migrations/            # fresh PostgreSQL schema; no historical import
+
 src/
 ├── convex/
 │   ├── schema.ts         # retained legacy schema; not used by the active workspace
 │   ├── exchanges.ts      # shared exchange adapters used by the Node API
-│   ├── signals.ts        # watchlist CRUD, scan actions, feedback, AI notes (auth-scoped)
-│   ├── ml.ts             # model training / registry (self-scoped reads)
-│   ├── paper.ts          # paper open / settle / close (S2-limited)
-│   ├── limits.ts         # reserve-style per-user cost ledger + pruning
-│   ├── observability.ts  # event ledger writer (pruning) + SYSTEM tab queries
-│   └── auth.ts, auth.config.ts, http.ts, users.ts
+│   ├── signals.ts        # legacy Convex signal actions (not used by active frontend)
+│   ├── ml.ts             # legacy model registry (not used by active frontend)
+│   ├── paper.ts          # legacy paper-trading actions (not used by active frontend)
+│   ├── limits.ts         # legacy per-user action ledger
+│   ├── observability.ts  # legacy event ledger
+│   └── auth.ts, auth.config.ts, http.ts, users.ts  # legacy auth/runtime
 ├── engine/               # PURE, unit-tested math — no DB, no fetches
 │   ├── indicators.ts, features.ts, categories.ts, dataQuality.ts
 │   ├── spotEngine.ts, futuresEngine.ts, adaptive.ts, weightConfig.ts
