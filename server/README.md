@@ -56,3 +56,10 @@ The existing Convex-backed application remains unchanged during this stage.
 Do not remove Convex dependencies or route/auth providers until the replacement
 auth, user data, scan, ML, observability, and paper-trading services have been
 implemented and verified.
+
+
+## Signal scans
+
+The authenticated endpoint `POST /api/v1/signals/scan/:watchlistId` runs the existing pure SPOT/FUTURES scoring engines in the Node API. It resolves the watchlist item under the current user, reserves the existing per-user `scan_one` quota in PostgreSQL, validates closed-candle data quality, loads scoped adaptive weights and the latest matching ML artifact, applies the live ML gate when an artifact is available, and stores the result in that user's PostgreSQL signal history. The history remains bounded to 40 rows per full market scope.
+
+The scan route is additive during migration: Convex scan actions remain available until the frontend is explicitly switched and parity has been verified. A failed quota store or signal persistence operation fails closed; the endpoint does not return a fabricated or partially stored signal.
