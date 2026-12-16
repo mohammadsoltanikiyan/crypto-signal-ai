@@ -5,9 +5,11 @@ on:
     branches:
       - feature/live-market-data
       - chore/live-market-data-main-port
+      - feat/postgres-auth-foundation
   pull_request:
     branches:
       - main
+      - feat/node-backend-migration
   workflow_dispatch:
 
 permissions:
