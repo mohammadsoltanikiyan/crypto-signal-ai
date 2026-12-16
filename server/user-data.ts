@@ -7,6 +7,7 @@ import {
   type Timeframe,
 } from "../src/convex/exchanges";
 import { resolveAuthSession, type AuthenticatedSession } from "./auth";
+import { paperTradingRoutes } from "./paper-trading";
 
 const app = new Hono();
 
@@ -437,5 +438,7 @@ app.get("/events", async (c) => {
     return c.json({ error: "Could not load system events." }, 503);
   }
 });
+
+app.route("/paper", paperTradingRoutes);
 
 export const userDataRoutes = app;
