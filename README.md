@@ -122,17 +122,27 @@ src/
 │   ├── labeling.ts, backtest.ts, baselines.ts, observability.ts
 │   └── ml/               # logistic.ts, dataset.ts, calibration.ts, metrics.ts,
 │                         # walkforward.ts, gate.ts, pipeline.ts
-├── pages/
-│   ├── Landing.tsx       # terminal-themed marketing page
-│   ├── Dashboard.tsx     # signal terminal (protected): SPOT / FUTURES / ADAPTIVE /
-│   │                     # PAPER / SYSTEM tabs
-│   └── Auth.tsx          # email OTP + guest sign-in
-├── components/           # shadcn/ui primitives + RequireAuth
-└── hooks/use-auth.ts     # auth state hook
+├── pages/                # landing, auth, dashboard, and demo terminal
+├── components/           # dashboard, layout, market, signal, and shadcn/ui components
+├── hooks/                # auth, responsive layout, and time hooks
+├── assets/               # bundled frontend assets
+├── demo/                 # deterministic demo market data
+└── engine/               # pure quantitative logic and unit tests
+
+docs/                     # environment, research, audit, and phase reports
+data/                     # versioned raw/normalized market data and manifests
+.phase20-data/             # Phase 20 research inputs and registry
+.phase21-data/             # Phase 21 datasets, OOF predictions, and registry
+.phase221-data/            # Phase 22.1 incremental model artifacts
 
 scripts/
-├── train-model.ts        # reproducible training artifact (same pipeline as the action)
-└── walkforward.ts        # purged anchored walk-forward on real exchange history
+├── phase20/               # acquisition and experiments
+├── phase205/              # baseline and diagnostics
+├── phase21/               # training, ablation, validation, and audits
+├── phase22/               # ingestion, strategy, and training
+├── phase22_1/             # incremental model updates and storage
+├── train-model.ts         # reproducible training artifact
+└── walkforward.ts         # purged anchored walk-forward validation
 ```
 
 ## Repository housekeeping
