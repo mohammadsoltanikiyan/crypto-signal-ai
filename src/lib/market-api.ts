@@ -25,7 +25,9 @@ export interface MarketCandle {
   volume: number;
 }
 
-interface QuoteResponse extends Omit<MarketQuote, "key"> {}
+interface QuoteResponse extends Omit<MarketQuote, "key"> {
+  error?: string;
+}
 interface CandlesResponse {
   available: boolean;
   error?: string;
