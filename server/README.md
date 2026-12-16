@@ -114,3 +114,15 @@ The paper read API also exposes authenticated `GET /api/v1/user/paper/stats?mark
 ## System observability
 
 The Node API writes user-scoped events for successful watchlist mutations, scans, paper account/position actions, and settlement. AI analysis, adaptive feedback, and model training record both success and failure through their own fail-safe instrumentation. All writes use the service-role-only `signaldesk_record_system_event` RPC, truncate free-text fields, and retain at most 500 events per user. `GET /api/v1/user/events` returns recent events; `GET /api/v1/user/events/summary` reuses the shared 24-hour `summarizeEvents` engine for counts, error rates, average latency, and p95 latency. Instrumentation is best-effort and must never mask the underlying API result.
+
+
+## Convex export preflight (read-only)
+
+The repository includes a read-only validator for a Convex CLI export directory. It does not connect to Convex or PostgreSQL and does not import, update, or delete data.
+
+1. Authenticate the Convex CLI with an account/deploy key that has read access to the intended deployment.
+2. Create a consistent export/backup from the correct deployment. For the production deployment, use `bunx convex export --prod --path ./artifacts/convex-export/` (or use the Convex dashboard backup download).
+3. Run `bun run convex:export:preflight -- ./artifacts/convex-export/`.
+4. Review missing tables, invalid JSONL, duplicate IDs, and anonymous-user warnings before any transformation/import work.
+
+Treat the export as sensitive user data: keep it out of Git, do not upload it to public services, and restrict local access. The preflight currently validates document envelopes/table presence only; it is not an importer and does not prove foreign-key or paper-ledger parity. Never run production cutover based on this report alone.
