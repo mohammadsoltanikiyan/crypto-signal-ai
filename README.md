@@ -6,11 +6,11 @@ A quantitative crypto signal terminal: multi-exchange market scanning across SPO
 FUTURES, a modular multi-factor scoring pipeline with regime detection, an honest ML
 meta-label gate trained on triple-barrier labels, risk-aware position sizing, a full
 paper-trading portfolio loop, and a structured system-event ledger — ported from a
-Telegram bot architecture to a full web experience on Vite + React + Convex.
+Telegram bot architecture to a full web experience on Vite + React, backed by an independent Node.js API and PostgreSQL.
 
 ## Features
 
-### Signal engine
+### Signal engine (active Node workspace)
 - **Watchlist**: pairs across Binance, MEXC, Bybit, KuCoin, OKX — SPOT and FUTURES —
   with 15m / 1h / 4h / 1d timeframes
 - **Scan engine**: public klines + tickers (no exchange API keys), 2-minute cache with
@@ -24,25 +24,16 @@ Telegram bot architecture to a full web experience on Vite + React + Convex.
 
 ### Scoring, regime, and risk
 - **Modular scoring pipeline**: TREND / MOMENTUM / VOLATILITY / VOLUME category scores
-  (−100..+100) blended by adaptive weights, with regime context and explainability
+  (−100..+100) blended by the validated baseline configuration, with regime context and explainability; adaptive weights remain disabled pending rebuild
 - **Regime detection**: bounded market-state classification feeding score context
-- **Adaptive learning (M14)**: Win/Loss feedback moves per-category weights through a time-decayed, shrunk estimator with a continuous statistical-significance gate (z vs chance) and an evidence ramp — thin evidence nudges, proven edge moves. Bounded 0.5x–1.5x, cooldown between updates, per-outcome steps verified ≤ 0.05, and every adaptation logged with what/why/expected-effect
+- **Adaptive learning (rebuild pending)**: the previous Win/Loss weighting implementation is retained only as legacy reference. The active workspace does not expose it and does not load historical Convex weights; new adaptive state will be created from zero after redesign and validation.
 - **Risk management engine (M13)**: structure/ATR-based stops (never fixed percentages), TP1/TP2/TP3 partial-exit ladder, position sizing from equity × risk% ÷ stop distance, liquidation-before-stop protection on futures, deterministic drawdown guards (consecutive losses, daily loss, rolling drawdown, open-risk cap, volatility spike, bad data), cost-aware net R:R, and an explainable 7-dimension Risk Quality Score
-- **Risk engine (operational)**: reserve-style limits on every cost-bearing action (scans, AI notes, training, paper trades) per user
+- **Risk engine (operational)**: reserve-style limits on active cost-bearing actions (scans and paper trades) per user; AI/training quotas will be re-enabled with their rebuilt services
 
-### Honest ML (no fabricated metrics)
-- **Triple-barrier labeling** with vertical timeout on real candle history
-- **Regularized logistic meta-label baseline** — the heuristic probability is *never*
-  labeled as ML; the UI only claims a model when a trained model actually gated the scan
-- **Purged, embargoed walk-forward validation** with per-fold metrics, pooled AUC/PR-AUC/
-  Brier, calibration bins, and class-balance checks; results without demonstrated edge
-  are printed as **EDGE NOT DEMONSTRATED** — the ML gate suppresses signals only when a
-  validated model is live, otherwise the label says so
-- **Reproducibility scripts**: `scripts/train-model.ts` and `scripts/walkforward.ts`
-  run the same shared pipeline as the Convex action (identical inputs + versions ⇒
-  identical model)
+### ML rebuild (not currently exposed)
+The earlier triple-barrier, logistic, and walk-forward research code remains in the repository for reference. The active Node workspace does not expose model training or use legacy trained artifacts. Model registry and training behavior will be rebuilt and validated from an empty state before being re-enabled.
 
-### Paper trading & portfolio
+### Paper trading & portfolio (simulation only)
 - **Paper account** per user: cash balance, open positions, equity curve
 - **Open / settle / close** paper positions sized by the risk engine — paper ≠
   execution: no orders, no keys, no withdrawals
@@ -55,36 +46,34 @@ Telegram bot architecture to a full web experience on Vite + React + Convex.
 - **Reproducibility stamps**: every position records strategy version, risk
   engine version, paper engine version, and the ML model version when the
   origin signal was ML-gated
-- **Terminal UI**: dedicated SPOT and FUTURES terminals, per-signal score sparklines,
-  data-quality (DQ) and basis (BASIS) chips, and an ADAPTIVE tab for feedback weights
+- **Terminal UI**: dedicated SPOT and FUTURES workspaces, per-signal score sparklines,
+  data-quality (DQ) and basis (BASIS) chips; the legacy adaptive controls are withheld
 
 ### Observability
 - **SYSTEM tab**: per-kind action ledger (runs, error rate, avg/p95 latency, last
-  outcome) over the last 24h plus a recent-events feed — scan_one, scan_all, ai_analysis,
-  train_model, paper_open, paper_settle, paper_close are all recorded, fail-safely
+  outcome) over the last 24h plus a recent-events feed — active scan and paper actions
+  are recorded fail-safely; AI/training event kinds remain reserved for rebuilt services
   (ledger failure can never alter the action it observes)
 - **Bounded ledgers**: systemEvents and the rate-limit actionLog are both pruned by
   their writers
 
 ### Platform
-- **Auth**: email OTP + guest sign-in, protected terminal route with returnTo preservation
-- **Security**: every public Convex function is auth-scoped to the calling user; input
-  clamping on list reads; Convex schema validation is ON (typo'd fields are rejected)
-- **AI notes**: Groq (Llama 3.3 70B) narrative trading-desk briefs with a rule-based
-  fallback when no key is set
+- **Auth**: fresh email OTP registration through the Node API; anonymous/guest identities and old Convex sessions are not migrated.
+- **Security**: every authenticated Node API operation is scoped to the verified session user; input validation and database-side ownership checks reject cross-user access
+- **AI analysis**: temporarily withheld from the active workspace pending a clean redesign; no old analysis records are imported.
 
 ## Tech Stack
 
 Vite 7 · TypeScript (strict) · React 19 · Tailwind CSS v4 · shadcn/ui · Framer Motion ·
-Convex (current auth, database, and application actions) · Node.js market-data API (migration in progress) · Groq Cloud (AI narratives) · Bun (package manager, tests)
+Node.js + Hono API · PostgreSQL (Supabase) · email OTP · Groq Cloud (optional AI provider) · Bun (package manager, tests)
 
 ## Setup
 
 ```bash
 bun install
-bun convex dev --once   # current Convex services: auth, persistence, signals, paper trading
-bun run dev:api         # optional independent Node.js market-data API (second terminal)
-bun run dev             # start the Vite dev server
+bun run dev:api         # Node.js API (requires server environment variables and PostgreSQL)
+# In another terminal:
+bun run dev             # Vite frontend
 bun test                # run the unit-test suite
 bun run lint            # run ESLint
 bun run build           # type-check and create the production build
@@ -92,40 +81,46 @@ bun run build           # type-check and create the production build
 
 ## Environment Variables
 
-Convex backend (set via `bun convex env set KEY value`):
+Server-side environment (configure in the API host; never expose secrets through VITE_*):
 
 | Key | Required | Purpose |
 | --- | --- | --- |
 | `GROQ_API_KEY` | optional | Enables LLM narrative AI notes (rule-based fallback without it) |
 | `GROQ_MODEL` | optional | Defaults to `llama-3.3-70b-versatile` |
 
-Client env (`VITE_CONVEX_URL`, `CONVEX_DEPLOYMENT`) is provisioned by the platform.
+Client env: set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local` for the authenticated Node-backed workspace. `VITE_CONVEX_URL` is ignored by the application entry point.
 
-The independent market-data API is optional during migration:
+Node.js API configuration:
 
 | Key | Required | Purpose |
 | --- | --- | --- |
-| `VITE_SIGNALDESK_API_URL` | optional | Base URL for the Node.js market-data API; when set, dashboard quotes and chart candles use this service instead of Convex market-data actions |
+| `VITE_SIGNALDESK_API_URL` | required for authenticated routes | Base URL for the Node.js API |
 | `API_PORT` | optional | Node API port (default `8787`) |
 | `API_HOST` | optional | Node API bind host (default `0.0.0.0`) |
 | `WEB_ORIGIN` | optional | Allowed frontend origin for CORS (default `http://localhost:5173`) |
 
-For local development, set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local`, start `bun run dev:api` in one terminal, and `bun run dev` in another. If the variable is absent, market data continues through the existing Convex actions. Convex remains required for sign-in and the rest of the dashboard until later migration phases are complete.
+For local development, set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local`, configure the server-only variables shown in `.env.server.example`, apply the SQL migrations to a fresh PostgreSQL project, then start `bun run dev:api` and `bun run dev` in separate terminals. If the API URL or server configuration is absent, authenticated routes fail closed and the public demo remains available at `/demo`. New users register again through email OTP; no historical Convex accounts, sessions, signals, adaptive weights, trained models, analyses, paper accounts, or activity records are imported.
+
+The email-auth backend uses PostgreSQL through the Supabase REST interface. Apply migrations in `server/migrations/` in numeric order and configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_OTP_SECRET`, `AUTH_SESSION_SECRET`, and `FREEBUFF_EMAIL_API_KEY` on the server. Never add these secrets to `VITE_*` variables or commit them. The backend exposes `/api/v1/auth/request-code`, `/api/v1/auth/verify-code`, `/api/v1/auth/me`, and `/api/v1/auth/logout`; missing configuration fails closed. The authenticated frontend always uses this Node API, regardless of any stale `VITE_CONVEX_URL`. The legacy Convex source and dependencies are retained temporarily only where still referenced by shared exchange adapters; they are not the active auth or application-state backend.
 
 ## Project Structure
 
 ```
+server/
+├── auth.ts, user-data.ts, signals.ts, paper-trading.ts
+├── ml.ts, observability.ts, rate-limit.ts
+└── migrations/            # fresh PostgreSQL schema; no historical import
+
 src/
 ├── convex/
-│   ├── schema.ts         # watchlist, signals, adaptiveWeights, aiAnalyses, mlModels,
-│   │                     # paperAccounts, paperPositions, paperFills, actionLog, systemEvents
-│   ├── exchanges.ts      # market-data fetchers, cache, FIFO rate limiter, scan driver
-│   ├── signals.ts        # watchlist CRUD, scan actions, feedback, AI notes (auth-scoped)
-│   ├── ml.ts             # model training / registry (self-scoped reads)
-│   ├── paper.ts          # paper open / settle / close (S2-limited)
-│   ├── limits.ts         # reserve-style per-user cost ledger + pruning
-│   ├── observability.ts  # event ledger writer (pruning) + SYSTEM tab queries
-│   └── auth.ts, auth.config.ts, http.ts, users.ts
+│   ├── schema.ts         # retained legacy schema; not used by the active workspace
+│   ├── exchanges.ts      # shared exchange adapters used by the Node API
+│   ├── signals.ts        # legacy Convex signal actions (not used by active frontend)
+│   ├── ml.ts             # legacy model registry (not used by active frontend)
+│   ├── paper.ts          # legacy paper-trading actions (not used by active frontend)
+│   ├── limits.ts         # legacy per-user action ledger
+│   ├── observability.ts  # legacy event ledger
+│   └── auth.ts, auth.config.ts, http.ts, users.ts  # legacy auth/runtime
 ├── engine/               # PURE, unit-tested math — no DB, no fetches
 │   ├── indicators.ts, features.ts, categories.ts, dataQuality.ts
 │   ├── spotEngine.ts, futuresEngine.ts, adaptive.ts, weightConfig.ts
