@@ -19,6 +19,8 @@ const app = new Hono();
 
 const allowedOrigin = process.env.WEB_ORIGIN ?? "http://localhost:5173";
 
+// Register CORS before route handlers so auth cookies and preflight requests
+// receive the required headers on every API path.
 app.use("/api/v1/auth/*", async (c, next) => {
   if (c.req.method === "POST") {
     const origin = c.req.header("origin");
