@@ -29,3 +29,5 @@ jobs:
         run: bun run scripts/live-data-simulation.ts
       - name: TypeScript and production build
         run: bun run build
+      - name: Build Node.js API bundle
+        run: bun run build:api
