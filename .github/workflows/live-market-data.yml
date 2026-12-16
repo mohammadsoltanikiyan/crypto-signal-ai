@@ -35,12 +35,12 @@ jobs:
         run: bun run build:api
       - name: Node.js API smoke test
         run: |
-          API_PORT=8787 \\
-          SUPABASE_URL=http://127.0.0.1:54321 \\
-          SUPABASE_SERVICE_ROLE_KEY=ci-test-role \\
-          AUTH_OTP_SECRET=ci-test-otp-secret \\
-          AUTH_SESSION_SECRET=ci-test-session-secret \\
-          FREEBUFF_EMAIL_API_KEY=ci-test-email-key \\
+          API_PORT=8787 \
+          SUPABASE_URL=http://127.0.0.1:54321 \
+          SUPABASE_SERVICE_ROLE_KEY=ci-test-role \
+          AUTH_OTP_SECRET=ci-test-otp-secret \
+          AUTH_SESSION_SECRET=ci-test-session-secret \
+          FREEBUFF_EMAIL_API_KEY=ci-test-email-key \
           node dist-api/index.js > /tmp/signaldesk-api.log 2>&1 &
           api_pid=$!
           trap 'kill "$api_pid" 2>/dev/null || true' EXIT
@@ -57,13 +57,13 @@ jobs:
             exit 1
           fi
           bun run scripts/api-market-smoke.ts
-          auth_status=$(curl --silent --output /tmp/signaldesk-auth-response --write-out '%{http_code}' \\
-            -X POST http://127.0.0.1:8787/api/v1/auth/request-code \\
-            -H 'Content-Type: application/json' \\
-            --data '{\"email\":\"invalid-email\"}')
-          if [ \"$auth_status\" != \"400\" ]; then
+          auth_status=$(curl --silent --output /tmp/signaldesk-auth-response --write-out '%{http_code}' \
+            -X POST http://127.0.0.1:8787/api/v1/auth/request-code \
+            -H 'Content-Type: application/json' \
+            --data '{"email":"invalid-email"}')
+          if [ "$auth_status" != "400" ]; then
             cat /tmp/signaldesk-auth-response
-            echo \"Expected auth validation HTTP 400, received $auth_status\"
+            echo "Expected auth validation HTTP 400, received $auth_status"
             exit 1
           fi
           cat /tmp/signaldesk-auth-response
