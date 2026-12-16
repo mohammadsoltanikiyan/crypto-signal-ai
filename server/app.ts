@@ -118,6 +118,14 @@ app.use("/api/v1/*", async (c, next) => {
   });
 });
 
+// These provisional endpoints are intentionally disabled until the learning,
+// model-training, and AI-analysis systems are rebuilt and validated from zero.
+const rebuildPending = (capability: string) => (c: Parameters<Parameters<typeof app.use>[1]>[0]) =>
+  c.json({ error: `${capability} is being rebuilt and is not available yet.` }, 410);
+app.use("/api/v1/ml/*", rebuildPending("ML training and model registry"));
+app.use("/api/v1/signals/analyze", rebuildPending("AI signal analysis"));
+app.use("/api/v1/signals/:signalId/feedback", rebuildPending("Adaptive signal feedback"));
+
 app.route("/api/v1/auth", authRoutes);
 app.route("/api/v1/user", userDataRoutes);
 app.route("/api/v1/signals", signalRoutes);
