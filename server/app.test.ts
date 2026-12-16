@@ -74,4 +74,9 @@ describe("SignalDesk API", () => {
     expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
     expect(response.headers.get("access-control-allow-methods")).toContain("POST");
   });
+  test("private auth responses are not cacheable", async () => {
+    const response = await app.request("/api/v1/auth/me");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
 });
