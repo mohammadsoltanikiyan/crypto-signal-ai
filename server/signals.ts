@@ -327,18 +327,23 @@ async function executeScan(
     weights,
     features: features ?? undefined,
   };
-  let result = marketType === "FUTURES"
-    ? runFuturesScan({
-        ...common,
-        spotPrice: data.derivatives.spotPrice,
-        derivatives: {
-          fundingRatePct: data.derivatives.fundingRatePct,
-          fundingHistory: data.derivatives.fundingHistory,
-          oiChangePct: data.derivatives.oiChangePct,
-          takerImbalance: data.derivatives.takerImbalance,
-        },
-      })
-    : runSpotScan(common);
+  let result;
+  if (marketType === "FUTURES") {
+    const futuresData = data as Awaited<ReturnType<typeof fetchFuturesData>>;
+    if (!futuresData) throw new Error("Futures market data is unavailable.");
+    result = runFuturesScan({
+      ...common,
+      spotPrice: futuresData.derivatives.spotPrice,
+      derivatives: {
+        fundingRatePct: futuresData.derivatives.fundingRatePct,
+        fundingHistory: futuresData.derivatives.fundingHistory,
+        oiChangePct: futuresData.derivatives.oiChangePct,
+        takerImbalance: futuresData.derivatives.takerImbalance,
+      },
+    });
+  } else {
+    result = runSpotScan(common);
+  }
 
   if (selected.exchange !== preferred) {
     result = {
