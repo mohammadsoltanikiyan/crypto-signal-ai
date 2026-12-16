@@ -1,9 +1,6 @@
 # SignalDesk API
 
-Independent Node.js HTTP API service using Node's native HTTP server and Hono routing. Bun is used only to bundle the TypeScript entrypoint for Node. This is the first migration slice: public
-market data only. It deliberately reuses the existing exchange adapters and
-does not replace authentication, persistence, signal scans, ML, or paper
-trading yet.
+Independent Node.js HTTP API service using Node's native HTTP server and Hono routing. Bun is used only to bundle the TypeScript entrypoint for Node. The service now contains public market-data routes plus the first independent email-OTP authentication slice. User-owned application data, scans, ML, and paper trading are still on Convex during migration.
 
 ## Run locally
 
@@ -20,6 +17,11 @@ For the production-style Node.js build, run `bun run build:api` followed by `bun
 - `API_PORT`: API port (default: `8787`)
 - `API_HOST`: bind host (default: `0.0.0.0`)
 - `WEB_ORIGIN`: allowed browser origin (default: `http://localhost:5173`)
+- `SUPABASE_URL`: URL of the managed PostgreSQL project's REST endpoint
+- `SUPABASE_SERVICE_ROLE_KEY`: server-only service role key; never expose to Vite/client code
+- `AUTH_OTP_SECRET`: high-entropy secret used to HMAC email OTP values and rate-limit identifiers
+- `AUTH_SESSION_SECRET`: separate high-entropy secret used to hash session tokens
+- `FREEBUFF_EMAIL_API_KEY`: server-only key used to deliver one-time email codes
 
 No exchange API keys are required for these public market-data endpoints.
 
@@ -35,6 +37,14 @@ capability matrix.
 
 Responses identify the requested/source exchange and observation time. The
 API does not silently switch venues and does not return cached stale quotes.
+
+## Independent email authentication (migration phase 1)
+
+The API exposes `POST /api/v1/auth/request-code`, `POST /api/v1/auth/verify-code`, `GET /api/v1/auth/me`, and `POST /api/v1/auth/logout`. It uses PostgreSQL through the Supabase PostgREST interface so the Node service does not need a database driver dependency. Apply `migrations/001_auth.sql` to the PostgreSQL database before enabling these routes. The SQL functions atomically enforce email/IP request limits, expire codes, cap verification attempts, create users only after successful verification, and persist hashed session tokens. The browser receives only an HttpOnly, SameSite=Lax session cookie; raw session tokens and OTP hashes are never stored in the database.
+
+Email delivery currently reuses the existing Freebuff OTP provider via `FREEBUFF_EMAIL_API_KEY`. The key must be configured on the API server. Missing configuration fails closed with HTTP 503; there is no demo or hard-coded verification code.
+
+This auth API is a backend foundation, not yet the active frontend auth provider. The dashboard still relies on Convex queries/mutations, so do not remove Convex auth or route guards until the data-service migration and frontend session bridge are complete.
 
 ## Scope and migration safety
 
