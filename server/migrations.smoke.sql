@@ -1,4 +1,4 @@
--- Executable PostgreSQL integration checks for migrations 001 through 006.
+-- Executable PostgreSQL integration checks for migrations 001 through 007.
 do $smoke$
 declare
   v_accepted boolean;
@@ -12,6 +12,7 @@ declare
   v_removed boolean;
   v_count integer;
   v_signal_id uuid;
+  v_analysis_id uuid;
   v_i integer;
   v_now_ms bigint := (extract(epoch from now()) * 1000)::bigint;
 begin
@@ -352,7 +353,38 @@ begin
       and market_type = 'SPOT' and wins + losses = 1;
   if v_count <> 2 then raise exception 'duplicate feedback must not change adaptive weights'; end if;
 
+  -- AI analysis is upserted by user/scope and records bounded success/failure events.
+  v_account_result := public.signaldesk_save_ai_analysis(
+    v_user_id,'SOL/USDT','binance','1h','SPOT',
+    'Initial deterministic analysis note','rule-based',
+    v_now_ms + 100,12.5
+  );
+  v_analysis_id := (v_account_result->'analysis'->>'id')::uuid;
+  if v_analysis_id is null then raise exception 'AI analysis should be persisted'; end if;
+
+  v_duplicate := public.signaldesk_save_ai_analysis(
+    v_user_id,'SOL/USDT','binance','1h','SPOT',
+    'Updated deterministic analysis note','rule-based',
+    v_now_ms + 200,14.5
+  );
+  if (v_duplicate->'analysis'->>'id')::uuid <> v_analysis_id
+     or v_duplicate->'analysis'->>'summary' <> 'Updated deterministic analysis note' then
+    raise exception 'AI analysis should update the existing scope row';
+  end if;
+  select count(*) into v_count from public.ai_analyses
+    where user_id = v_user_id and symbol = 'SOL/USDT'
+      and exchange = 'binance' and timeframe = '1h' and market_type = 'SPOT';
+  if v_count <> 1 then raise exception 'AI analysis upsert should keep one row per scope'; end if;
+
+  perform public.signaldesk_record_system_event(
+    v_user_id,'ai_analysis',false,8.5,'binance SOL/USDT 1h SPOT',
+    'Groq provider unavailable in smoke test',v_now_ms + 300
+  );
+  select count(*) into v_count from public.system_events
+    where user_id = v_user_id and kind = 'ai_analysis';
+  if v_count <> 3 then raise exception 'AI analysis should record both successes and the failure event'; end if;
+
 end;
 $smoke$;
 
-select 'postgres migrations, auth/watchlist, paper-position, automatic-settlement, and adaptive-feedback smoke checks passed' as status;
+select 'postgres migrations, auth/watchlist, paper-position, automatic-settlement, adaptive-feedback, and AI-analysis/event smoke checks passed' as status;
