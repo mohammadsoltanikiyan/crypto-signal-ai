@@ -16,9 +16,21 @@ const server = createServer(async (incoming, outgoing) => {
       `http://${incoming.headers.host ?? "localhost"}`,
     );
     const headers = new Headers();
+    const hopByHopHeaders = new Set([
+      "host",
+      "connection",
+      "keep-alive",
+      "transfer-encoding",
+      "upgrade",
+      "expect",
+      "proxy-connection",
+      "content-length",
+      "te",
+      "trailer",
+    ]);
 
     for (const [key, value] of Object.entries(incoming.headers)) {
-      if (value !== undefined) {
+      if (value !== undefined && !hopByHopHeaders.has(key.toLowerCase())) {
         headers.set(key, Array.isArray(value) ? value.join(", ") : value);
       }
     }
