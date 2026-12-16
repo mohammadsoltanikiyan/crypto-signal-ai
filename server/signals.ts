@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import {
   EXCHANGES,
   FUTURES_EXCHANGES,
+  TIMEFRAMES,
   fetchSpotData,
   fetchFuturesData,
   isUsableTicker,
@@ -224,6 +225,8 @@ async function persistSignal(
     body: JSON.stringify(payload),
   });
   if (!response.ok) throw new Error("SIGNAL_STORAGE_UNAVAILABLE");
+  const inserted = (await response.json()) as Array<{ id?: string }>;
+  const insertedId = inserted[0]?.id;
 
   // Keep the same bounded 40-row history per full scope as the Convex writer.
   const query = new URLSearchParams({
@@ -246,7 +249,7 @@ async function persistSignal(
     }
   }
 
-  return { ...payload, source_exchange: sourceExchange };
+  return { ...payload, id: insertedId, source_exchange: sourceExchange };
 }
 
 async function executeScan(
@@ -255,6 +258,18 @@ async function executeScan(
   weightsOverride?: AdaptiveWeights,
 ) {
   const marketType = item.market_type ?? "SPOT";
+  if (!EXCHANGES.includes(item.exchange as ExchangeName)) {
+    throw new Error("Unsupported exchange in watchlist item.");
+  }
+  if (!TIMEFRAMES.includes(item.timeframe as Timeframe)) {
+    throw new Error("Unsupported timeframe in watchlist item.");
+  }
+  if (marketType !== "SPOT" && marketType !== "FUTURES") {
+    throw new Error("Unsupported market type in watchlist item.");
+  }
+  if (marketType === "FUTURES" && !FUTURES_EXCHANGES.includes(item.exchange as never)) {
+    throw new Error("Futures market data is not supported for this exchange.");
+  }
   const preferred = item.exchange as ExchangeName;
   const candidates = marketType === "FUTURES" ? FUTURES_EXCHANGES : EXCHANGES;
   const ordered = [preferred, ...candidates.filter((exchange) => exchange !== preferred)]
@@ -399,7 +414,7 @@ routes.post("/scan-all", async (c) => {
           timeframe: item.timeframe,
           marketType,
           ok: true,
-          signalId: String((output.signal as { id?: string }).id ?? ""),
+          signalId: typeof output.signal.id === "string" ? output.signal.id : undefined,
         });
       } catch {
         results.push({
