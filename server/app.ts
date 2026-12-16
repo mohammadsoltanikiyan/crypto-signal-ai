@@ -17,7 +17,7 @@ import {
   timeUnitFor,
   type ExchangeName,
   type Timeframe,
-} from "../src/convex/exchanges";
+} from "../src/lib/exchanges";
 
 const app = new Hono();
 
