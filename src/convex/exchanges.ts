@@ -59,15 +59,20 @@ export const STALE_TTL_MS = CACHE_TTL_MS * 3;
 // =========================
 const cacheStore = new Map<string, { ts: number; value: unknown }>();
 
-export async function cachedFetch<T>(key: string, factory: () => Promise<T>): Promise<T | null> {
+export async function cachedFetch<T>(
+  key: string,
+  factory: () => Promise<T>,
+  ttlMs: number = CACHE_TTL_MS,
+  allowStale: boolean = true,
+): Promise<T | null> {
   const now = Date.now();
   const hit = cacheStore.get(key);
-  if (hit && now - hit.ts < CACHE_TTL_MS) return hit.value as T;
+  if (hit && now - hit.ts < ttlMs) return hit.value as T;
   let value: T | null = null;
   try {
     value = await factory();
   } catch {
-    return hit ? (hit.value as T) : null; // on failure, fall back to stale cache
+    return allowStale && hit ? (hit.value as T) : null; // live quotes can opt out of stale data
   }
   if (value !== null) {
     if (cacheStore.size > 500) {
@@ -295,10 +300,22 @@ export interface Ticker {
   quoteVolume24h: number; // 0 when the venue does not expose it
 }
 
+export const LIVE_TICKER_CACHE_TTL_MS = 5_000;
+
+/** Reject malformed exchange snapshots instead of displaying NaN/Infinity/zero prices. */
+export function isUsableTicker(ticker: Ticker | null | undefined): ticker is Ticker {
+  return !!ticker &&
+    Number.isFinite(ticker.price) && ticker.price > 0 &&
+    Number.isFinite(ticker.changePct24h) &&
+    Number.isFinite(ticker.quoteVolume24h) && ticker.quoteVolume24h >= 0;
+}
+
 export async function fetchTicker(
   exchange: ExchangeName,
   symbol: string,
   marketType: MarketType,
+  cacheTtlMs: number = CACHE_TTL_MS,
+  allowStale: boolean = true,
 ): Promise<Ticker | null> {
   const base = symbol.replace("/", "").toUpperCase();
   const pair = symbol.replace("/", "-").toUpperCase();
@@ -378,7 +395,7 @@ export async function fetchTicker(
       }
     }
     return { price: Number(d.last), changePct24h: changePct, quoteVolume24h: Number(d.volCcy24h) * Number(d.last) };
-  });
+  }, cacheTtlMs, allowStale);
 }
 
 // =========================
