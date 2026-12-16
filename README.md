@@ -110,7 +110,9 @@ The independent market-data API is optional during migration:
 | `API_HOST` | optional | Node API bind host (default `0.0.0.0`) |
 | `WEB_ORIGIN` | optional | Allowed frontend origin for CORS (default `http://localhost:5173`) |
 
-For local development, set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local`, start `bun run dev:api` in one terminal, and `bun run dev` in another. If the variable is absent, market data continues through the existing Convex actions. Convex remains required for sign-in and the rest of the dashboard until later migration phases are complete.
+For local development, set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local`, start `bun run dev:api` in one terminal, and `bun run dev` in another. If the variable is absent, market data continues through the existing Convex actions. Convex remains required for the active dashboard session and user data while the independent auth API is being validated.
+
+The independent email-auth backend uses a managed PostgreSQL database through the Supabase REST interface. Apply `server/migrations/001_auth.sql` and configure these server-only variables before testing it: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_OTP_SECRET`, `AUTH_SESSION_SECRET`, and `FREEBUFF_EMAIL_API_KEY`. Never add these secrets to `VITE_*` variables or commit them. The backend exposes `/api/v1/auth/request-code`, `/api/v1/auth/verify-code`, `/api/v1/auth/me`, and `/api/v1/auth/logout`; missing configuration fails closed. The frontend auth flow will be switched only after the backend and session integration tests pass.
 
 ## Project Structure
 
