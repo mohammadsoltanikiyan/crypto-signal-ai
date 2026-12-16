@@ -35,6 +35,7 @@
 - The GitHub Actions run associated with PR #1 was inspected and reported successful.
 - No application runtime, authentication, database, market-data, or trading code was changed in that PR.
 - Created this coordination document on branch `docs/ai-coordination` and opened draft PR #10: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/10
+- Created a separate CI/test/security/deployment/operations audit on branch `docs/ci-release-readiness-audit`, draft PR #11: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/11. The report is documentation-only and does not change Agent B's implementation.
 
 **Current status / warning:**
 - At the latest recorded inspection, `main` was at `48a7095bbed2696bff777a711e09093c7bf59b72`.
@@ -46,12 +47,12 @@
 
 | Work package | Tasks | Status / boundary |
 |---|---|---|
-| A1. CI inventory | Inspect all workflows, triggers, jobs, permissions, caching, lockfile behavior, concurrency, and duplicate work. | Planned; read-only audit first. |
+| A1. CI inventory | Inspect all workflows, triggers, jobs, permissions, caching, lockfile behavior, concurrency, and duplicate work. | **Verified —** documented in PR #11, `docs/CI_RELEASE_READINESS_AUDIT.md`. |
 | A2. CI quality gates | Ensure lint, unit tests, type-check/build, market-data simulation, and existing backend checks are covered without duplicate or conflicting workflows. | CI-only changes; coordinate before touching workflows already owned/actively changed by Agent B. |
-| A3. Test evidence | Review what tests actually cover; separate unit, integration, PostgreSQL, HTTP, public exchange smoke, simulation, and deployment checks. Identify gaps without rewriting Agent B's tests. | Audit/report first; test infrastructure only in Agent A-owned files after coordination. |
-| A4. Release-readiness audit | Produce a checklist for security, configuration, migrations, data integrity, rollback, error handling, rate limits, observability, and operational readiness. | Documentation/review only unless owner assigns implementation. |
-| A5. Deployment readiness | Inspect deployment configuration and document required environment variables, build/start commands, health checks, migration order, rollback, and hosting prerequisites. | No production deployment, secret changes, or edits to Agent B's server/deployment files without approval. |
-| A6. Monitoring and operations review | Define useful health indicators, service availability, API latency/error rate, exchange-data freshness, job failures, database health, and alerting expectations. | Design/recommendations first; do not instrument Agent B's code without agreement. |
+| A3. Test evidence | Review what tests actually cover; separate unit, integration, PostgreSQL, HTTP, public exchange smoke, simulation, and deployment checks. Identify gaps without rewriting Agent B's tests. | **Verified —** inventory and prioritized gaps documented in PR #11; signal success-path and paper-ledger integration coverage remain Agent B follow-ups. |
+| A4. Release-readiness audit | Produce a checklist for security, configuration, migrations, data integrity, rollback, error handling, rate limits, observability, and operational readiness. | **Source review complete —** findings and release gates documented in PR #11; production verification remains outstanding. |
+| A5. Deployment readiness | Inspect deployment configuration and document required environment variables, build/start commands, health checks, migration order, rollback, and hosting prerequisites. | **Checklist documented —** real staging/deployment verification remains outstanding; no production deployment or secret changes. |
+| A6. Monitoring and operations review | Define useful health indicators, service availability, API latency/error rate, exchange-data freshness, job failures, database health, and alerting expectations. | **Design documented** in PR #11; dashboards, instrumentation, alert delivery, and runbooks remain unverified. |
 | A7. Documentation and handoff | Maintain this file, record decisions, test evidence, ownership boundaries, and unresolved blockers. | Owned by Agent A, with changes reflecting both agents' agreed status. |
 | A8. Independent final review | Review completed PRs for regressions, missing tests, unsafe defaults, migration hazards, and consistency with documented behavior. | Review only; do not modify the author's branch. |
 
@@ -172,6 +173,7 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 - Agent A's proposed `.github/workflows/ci.yml` exists in PR #1 only, not in main.
 - Agent B's observed PR series: #5–#9.
 - Agent A's coordination document is proposed in PR #10.
+- Agent A's CI/test/security/deployment/operations audit is proposed in PR #11; see `docs/CI_RELEASE_READINESS_AUDIT.md` on that PR branch.
 - PR/branch state can change at any time. This snapshot is historical and must be refreshed before action.
 - Do not infer that a PR is merged or deployed merely because its CI is green. CI success validates only the jobs and commit that actually ran.
 
