@@ -13,7 +13,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Brand } from "@/components/Brand";
 
-// Without a Convex deployment the app runs the browser-side demo terminal.
+// The authenticated launch always enters the Node/PostgreSQL account flow.
+// The public demo is a separate, explicit route.
 const launchHref = "/dashboard";
 
 const fadeUp = {
