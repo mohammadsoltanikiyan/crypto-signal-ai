@@ -38,8 +38,8 @@ jobs:
           API_PORT=8787 \
           SUPABASE_URL=http://127.0.0.1:54321 \
           SUPABASE_SERVICE_ROLE_KEY=ci-test-role \
-          AUTH_OTP_SECRET=ci-test-otp-secret \
-          AUTH_SESSION_SECRET=ci-test-session-secret \
+          AUTH_OTP_SECRET=ci-test-otp-secret-32-characters-minimum-value \
+          AUTH_SESSION_SECRET=ci-test-session-secret-32-characters-minimum-value \
           FREEBUFF_EMAIL_API_KEY=ci-test-email-key \
           node dist-api/index.js > /tmp/signaldesk-api.log 2>&1 &
           api_pid=$!
