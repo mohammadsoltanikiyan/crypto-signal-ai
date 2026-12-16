@@ -396,6 +396,42 @@ describe("user-scoped watchlist API", () => {
     expect(databaseAccessed).toBe(false);
   });
 
+  test("paper statistics require an authenticated user", async () => {
+    configureEnv();
+    const response = await app.request("/api/v1/user/paper/stats?marketType=SPOT");
+    expect(response.status).toBe(401);
+  });
+
+  test("paper summary validates market type before querying storage", async () => {
+    configureEnv();
+    let databaseAccessed = false;
+    mockSessionThen((url) => {
+      databaseAccessed = true;
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request("/api/v1/user/paper/summary?marketType=INVALID", {
+      headers: { Cookie: "signaldesk_session=valid-session" },
+    });
+    expect(response.status).toBe(400);
+    expect(databaseAccessed).toBe(false);
+  });
+
+  test("paper fills cannot be read through another user's position ID", async () => {
+    configureEnv();
+    let positionQuery = "";
+    mockSessionThen((url) => {
+      positionQuery = url;
+      return Response.json([]);
+    });
+    const response = await app.request(
+      "/api/v1/user/paper/8a6c7d80-2222-4222-8222-222222222222/fills",
+      { headers: { Cookie: "signaldesk_session=valid-session" } },
+    );
+    expect(response.status).toBe(404);
+    expect(positionQuery).toContain(`user_id=eq.${userId}`);
+    expect(positionQuery).toContain("id=eq.8a6c7d80-2222-4222-8222-222222222222");
+  });
+
   test("scopes deletion to the current user", async () => {
     configureEnv();
     let deleteUrl = "";
