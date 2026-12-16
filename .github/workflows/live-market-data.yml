@@ -6,10 +6,12 @@ on:
       - feature/live-market-data
       - chore/live-market-data-main-port
       - feat/postgres-auth-foundation
+      - feat/node-signal-scan-api
   pull_request:
     branches:
       - main
       - feat/node-backend-migration
+      - feat/postgres-auth-foundation
   workflow_dispatch:
 
 permissions:
