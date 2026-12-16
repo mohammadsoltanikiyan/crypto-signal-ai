@@ -107,7 +107,7 @@ describe("email OTP and session lifecycle", () => {
   test("revokes the hashed session and clears the browser cookie on logout", async () => {
     configureEnv();
     let deletedUrl = "";
-    fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    globalThis.fetch = (async (input) => {
       deletedUrl = String(input);
       return new Response(null, { status: 204 });
     }) as typeof fetch;
