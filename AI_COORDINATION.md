@@ -304,3 +304,9 @@ If either agent discovers overlapping edits, conflicting design decisions, a cha
 - PR #6 remains open/draft at head `3ae50ad4eae438e573d126e1b913accba0d94d62`; the A9 client-controlled IP-header and A10 route-level CORS coverage findings remain awaiting Agent B response/fix.
 - PR #9 remains open/draft at head `4cefd86a9ded0cb005990ad400cd627295a32fa9`. Paper-account work is initialization/reset/read only; no open/close execution or ledger settlement is evidenced. Existing schema ownership/numeric-invariant concerns remain documented as pre-execution gates.
 - No Agent B code, migrations, tests, workflow files, branches, or PR metadata were modified by this follow-up. No merge or deployment was performed.
+
+
+### Evidence refresh — PR #8 CORS and PR #9 PostgreSQL smoke (2026-12-16)
+
+- A fresh read of `server/app.ts` on the integrated signal-engine branch confirms the auth/user/signal routes are registered before wildcard CORS middleware. Existing tests verify health-route CORS and auth OPTIONS preflight, but not CORS headers on an actual auth or user-data response. A10 remains an open review concern; see the clarification in PR #11's audit report.
+- PR #9's workflow runs PostgreSQL 16 migrations 001–003 and `server/migrations.smoke.sql` against a fresh CI database, plus concurrent action-reservation checks. Paper-account smoke covers create/reset and blocking reset with an open position, but not paper fills, ownership mismatch attacks, ledger settlement, or concurrent position execution. This evidence distinction is recorded in PR #11.
