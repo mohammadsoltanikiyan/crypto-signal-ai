@@ -1,0 +1,51 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+
+const authMigration = readFileSync(new URL("./migrations/001_auth.sql", import.meta.url), "utf8");
+const dataMigration = readFileSync(new URL("./migrations/002_user_data.sql", import.meta.url), "utf8");
+
+describe("PostgreSQL migration safety", () => {
+  test("auth tables are protected by RLS and service-only RPC permissions", () => {
+    for (const table of ["signaldesk_users", "auth_email_otps", "auth_otp_requests", "auth_sessions"]) {
+      expect(authMigration).toContain(`alter table public.${table} enable row level security`);
+    }
+    expect(authMigration).toContain("revoke all on public.signaldesk_users");
+    expect(authMigration).toContain("to service_role");
+    expect(authMigration).toContain("security definer");
+    expect(authMigration).toContain("set search_path = public, pg_temp");
+  });
+
+  test("OTP database functions enforce atomic limits and bounded verification attempts", () => {
+    expect(authMigration).toContain("pg_advisory_xact_lock");
+    expect(authMigration).toContain("interval '60 seconds'");
+    expect(authMigration).toContain("v_email_count >= 5");
+    expect(authMigration).toContain("v_ip_count >= 20");
+    expect(authMigration).toContain("attempts >= 5");
+    expect(authMigration).toContain("delete from public.auth_email_otps");
+  });
+
+  test("user-data schema covers every Convex application table", () => {
+    for (const table of [
+      "watchlist",
+      "signals",
+      "adaptive_weights",
+      "ml_models",
+      "paper_accounts",
+      "paper_positions",
+      "paper_fills",
+      "action_log",
+      "system_events",
+      "ai_analyses",
+    ]) {
+      expect(dataMigration).toContain(`create table if not exists public.${table}`);
+      expect(dataMigration).toContain(`alter table public.${table} enable row level security`);
+    }
+    expect(dataMigration).toContain("legacy_convex_id text unique");
+    expect(dataMigration).toContain("legacy_signal_id text");
+  });
+
+  test("all application data tables deny direct anonymous/authenticated access", () => {
+    expect(dataMigration).toContain("from anon, authenticated");
+    expect(dataMigration).toContain("to service_role");
+  });
+});
