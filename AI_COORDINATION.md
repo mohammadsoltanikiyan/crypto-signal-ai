@@ -118,7 +118,7 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 | B5 | Paper account lifecycle | Safe account create/reset; reject reset with open positions; preserve closed history; enforce SPOT 1x and bounded FUTURES leverage. | PR #9 open; CI run previously reported successful. |
 | B6 | Paper position execution | Add authenticated open/close APIs; validate linked signal and market scope; obtain live quote/funding inputs; reuse canonical sizing, portfolio-risk, concentration, entry-guard, and settlement engines; atomically write positions/fills and update balances; prevent overspending, duplicate closes, and cross-user access. | Verified by CI on PR #12 head (run #49880699251); PR remains draft/open and unmerged. Manual open/close implemented; automatic settlement is in B7. |
 | B7 | Paper ledger and lifecycle parity | Reconcile account cash/equity/margin, fills, fees, slippage, funding, realized/unrealized PnL, closed history, and restart/retry behavior; add idempotency and concurrency tests. Port scheduled/automatic settlement only after explicit design and tests. | CI verified on PR #13 head (run #49881535958); PR remains draft/open and unmerged. User-triggered TP/SL/TIME settlement, live marks, stats/summary, and fill-history reads implemented; scheduling and broader ledger parity remain. |
-| B8 | Frontend integration | Switch auth, watchlists, scans, history, paper accounts/positions, and market data to Node APIs behind explicit configuration; handle loading/error/session-expiry states; no silent demo fallback when production configuration is missing. | Blocked on stable API/auth/data contracts from B2–B7. |
+| B8 | Frontend integration | Switch auth, watchlists, scans, history, paper accounts/positions, and market data to Node APIs behind explicit configuration; handle loading/error/session-expiry states; no silent demo fallback when production configuration is missing. | In progress; PR #14 adds a standalone Node-backed watchlist/scan/paper workspace for no-Convex mode. CI run #49882576461 is completing; original Convex Dashboard remains unchanged when configured. |
 | B9 | Convex retirement | Inventory every remaining Convex query/mutation/action, scheduler, auth dependency, and persisted dataset; provide migration/export/import and reconciliation checks; remove Convex only after parity, user-data migration, rollback plan, and owner sign-off. | Planned; do not remove Convex early. |
 | B10 | Deployment and operational readiness | Document required environment variables, PostgreSQL provisioning, migration order, email provider, API hosting, CORS/origin policy, health checks, logs/metrics, backup/restore, rollback, and deployment verification. | Planned; no production deployment or secrets changes without owner approval. |
 
@@ -150,6 +150,16 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 - Migration 005 adds account/position-locked, service-role-only RPCs for mark updates and TP/SL/TIME settlement. The settlement RPC checks the realized PnL identity, appends one EXIT fill, releases margin, and rejects repeated closes.
 - This is user-triggered settlement only; no scheduler/cron was added. Fill-history read API, comprehensive account-ledger reconciliation, concurrency tests, and operational scheduling remain outstanding.
 - Verification status: GitHub Actions PR run #49881535958 completed successfully on PR #13 head. Unit tests, simulation, TypeScript/frontend build, Node API bundle, PostgreSQL 16 migrations + automatic-settlement smoke tests, concurrent rate-limit checks, and HTTP/API smoke tests passed. PR #13 remains draft/open/unmerged. It depends on PR #12, which depends on PR #9.
+
+
+### B8 implementation update (2026-12-16)
+
+- PR #14: `feat/standalone-paper-workspace`, stacked on PR #13; draft/open, not merged.
+- Replaced the no-Convex authenticated account placeholder with a standalone workspace backed by the Node/PostgreSQL APIs.
+- Added a typed frontend API client for watchlists, signal history/scans, paper accounts, positions, fills, statistics, portfolio summary, and settlement.
+- UI supports adding/removing watchlist pairs, scanning one/all pairs, opening paper positions from non-blocked/non-rejected directional signals, manual close, user-triggered settlement, and fill inspection.
+- No real order execution is exposed. The existing Convex Dashboard remains the route when `VITE_CONVEX_URL` is configured; this is the independent mode only.
+- Validation: CI run #49882576461 has passed unit tests, simulation, TypeScript/frontend build, Node API bundle, PostgreSQL 16 migration/smoke tests, rate-limit concurrency checks, and HTTP/API smoke tests; final job cleanup was still in progress at the last poll. README was updated after the tested code commit, with documentation-only changes.
 
 ### Dependencies and merge sequence
 - PRs #5–#9 are a dependency chain as described by their actual base branches; verify live GitHub metadata before changing any base or branch.
