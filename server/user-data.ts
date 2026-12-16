@@ -5,7 +5,7 @@ import {
   TIMEFRAMES,
   type ExchangeName,
   type Timeframe,
-} from "../src/convex/exchanges";
+} from "../src/lib/exchanges";
 import { resolveAuthSession, type AuthenticatedSession } from "./auth";
 import { OBS_VERSION, summarizeEvents, type EventRec } from "../src/engine/observability";
 import { paperTradingRoutes } from "./paper-trading";
