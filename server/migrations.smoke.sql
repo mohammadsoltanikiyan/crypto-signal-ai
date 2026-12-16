@@ -177,6 +177,79 @@ begin
     raise exception 'paper account reset must be blocked while a position is open';
   end if;
 
+  -- Open through the atomic RPC: one position, one ENTRY fill, one margin debit.
+  v_account_result := public.signaldesk_open_paper_position(
+    v_user_id, v_account_id,
+    jsonb_build_object(
+      'user_id',v_user_id,'account_id',v_account_id,
+      'symbol','ETH/USDT','exchange','binance','timeframe','1h','market_type','SPOT',
+      'side','LONG','status','OPEN','entry_price',100,'qty',0.5,'notional',50,
+      'margin_req',50,'leverage',1,'stop_loss',98,'take_profit',104,
+      'max_holding_bars',24,'bar_ms',3600000,'entry_time',v_now_ms,
+      'fees_pct',0.0004,'slippage_pct',0.0005,'version','paper-test',
+      'risk_version','risk-test','idempotency_key','d0000000-0000-4000-8000-000000000001'
+    ),
+    jsonb_build_object(
+      'price',100,'fill_price',100.05,'notional_quote',50,
+      'fees_quote',0.02,'slippage_pct',0.0005,'created_at',v_now_ms
+    )
+  );
+  if v_account_result->>'duplicate' <> 'false' then raise exception 'first position open should create a new row'; end if;
+  v_item_id := (v_account_result->'position'->>'id')::uuid;
+  if (v_account_result->'account'->>'cash_quote')::double precision <> 2450 then
+    raise exception 'opening a position should reserve exactly its margin';
+  end if;
+  select count(*) into v_count from public.paper_fills where position_id = v_item_id and kind = 'ENTRY';
+  if v_count <> 1 then raise exception 'opening should append exactly one ENTRY fill'; end if;
+
+  -- Same idempotency key returns the original position without a second debit.
+  v_duplicate := public.signaldesk_open_paper_position(
+    v_user_id, v_account_id,
+    jsonb_build_object(
+      'user_id',v_user_id,'account_id',v_account_id,
+      'symbol','ETH/USDT','exchange','binance','timeframe','1h','market_type','SPOT',
+      'side','LONG','status','OPEN','entry_price',100,'qty',0.5,'notional',50,
+      'margin_req',50,'leverage',1,'stop_loss',98,'take_profit',104,
+      'max_holding_bars',24,'bar_ms',3600000,'entry_time',v_now_ms,
+      'fees_pct',0.0004,'slippage_pct',0.0005,'version','paper-test',
+      'idempotency_key','d0000000-0000-4000-8000-000000000001'
+    ),
+    jsonb_build_object('price',100,'fill_price',100.05,'notional_quote',50,'fees_quote',0.02,'slippage_pct',0.0005,'created_at',v_now_ms)
+  );
+  if v_duplicate->>'duplicate' <> 'true' then raise exception 'duplicate open should be idempotent'; end if;
+  if (v_duplicate->'account'->>'cash_quote')::double precision <> 2450 then
+    raise exception 'duplicate open must not debit cash again';
+  end if;
+
+  -- Close releases margin and realizes PnL atomically; repeat close cannot credit twice.
+  v_account_result := public.signaldesk_close_paper_position(
+    v_user_id, v_item_id,
+    jsonb_build_object(
+      'price',120,'exit_price',119.9,'notional_quote',59.95,
+      'exit_fee_quote',0.02398,'fees_quote',0.04398,
+      'exit_slippage_pct',0.0005,'volume_ref_pct',null,
+      'funding_paid',0,'pnl_quote',9.95602,
+      'gross_return_pct',0.199,'net_return_pct',0.199,
+      'exit_time',v_now_ms + 1000
+    )
+  );
+  if v_account_result->>'error' is not null then raise exception 'close should succeed'; end if;
+  if (v_account_result->'account'->>'cash_quote')::double precision < 2509.9 then
+    raise exception 'close should release margin and realize net PnL';
+  end if;
+  v_duplicate := public.signaldesk_close_paper_position(
+    v_user_id, v_item_id,
+    jsonb_build_object('price',120,'exit_price',119.9,'notional_quote',59.95,
+      'exit_fee_quote',0.02,'fees_quote',0.04,'exit_slippage_pct',0.0005,
+      'funding_paid',0,'pnl_quote',10,'gross_return_pct',0.2,
+      'net_return_pct',0.2,'exit_time',v_now_ms + 2000)
+  );
+  if v_duplicate->>'error' <> 'POSITION_ALREADY_CLOSED' then
+    raise exception 'repeat close must be rejected';
+  end if;
+  select count(*) into v_count from public.paper_fills where position_id = v_item_id and kind = 'EXIT';
+  if v_count <> 1 then raise exception 'repeat close must not append a second EXIT fill'; end if;
+
 end;
 $smoke$;
 
