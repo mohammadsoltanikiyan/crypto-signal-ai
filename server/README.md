@@ -65,3 +65,8 @@ The authenticated endpoint `POST /api/v1/signals/scan-all` processes the current
 The authenticated endpoint `POST /api/v1/signals/scan/:watchlistId` runs the existing pure SPOT/FUTURES scoring engines in the Node API. It resolves the watchlist item under the current user, reserves the existing per-user `scan_one` quota in PostgreSQL, validates closed-candle data quality, loads scoped adaptive weights and the latest matching ML artifact, applies the live ML gate when an artifact is available, and stores the result in that user's PostgreSQL signal history. The history remains bounded to 40 rows per full market scope.
 
 The scan route is additive during migration: Convex scan actions remain available until the frontend is explicitly switched and parity has been verified. A failed quota store or signal persistence operation fails closed; the endpoint does not return a fabricated or partially stored signal.
+
+
+## Paper account initialization
+
+`POST /api/v1/user/paper/account` creates or safely resets a per-user SPOT/FUTURES paper account. Starting equity is bounded to 100–10,000,000 quote units; SPOT leverage is always 1x and FUTURES leverage is clamped to 1–20x. The database transaction serializes concurrent account changes, refuses reset while any position is open, and preserves closed position history. This endpoint only manages simulated paper capital; it never places real exchange orders.
