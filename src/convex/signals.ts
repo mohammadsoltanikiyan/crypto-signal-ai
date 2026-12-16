@@ -894,27 +894,34 @@ export const getLiveQuotesAction = action({
     }
 
     return await Promise.all([...unique.entries()].map(async ([key, item]) => {
-      const ticker = await fetchTicker(
-        item.exchange,
-        item.symbol,
-        item.marketType,
-        LIVE_TICKER_CACHE_TTL_MS,
-        false,
-      );
-      if (!isUsableTicker(ticker)) {
-        return { key, symbol: item.symbol, exchange: item.exchange, marketType: item.marketType, available: false as const };
+      const venues = (item.marketType === "FUTURES" ? FUTURES_EXCHANGES : EXCHANGES) as readonly ExchangeName[];
+      const ordered = [item.exchange, ...venues.filter((venue) => venue !== item.exchange)]
+        .filter((venue) => venues.includes(venue));
+      for (const venue of ordered) {
+        const ticker = await fetchTicker(
+          venue,
+          item.symbol,
+          item.marketType,
+          LIVE_TICKER_CACHE_TTL_MS,
+          false,
+        );
+        if (!isUsableTicker(ticker)) continue;
+        return {
+          key,
+          symbol: item.symbol,
+          // Keep the requested watchlist key stable; sourceExchange records
+          // the venue that actually supplied the quote.
+          exchange: item.exchange,
+          sourceExchange: venue,
+          marketType: item.marketType,
+          available: true as const,
+          price: ticker.price,
+          changePct24h: ticker.changePct24h,
+          quoteVolume24h: ticker.quoteVolume24h,
+          observedAt: Date.now(),
+        };
       }
-      return {
-        key,
-        symbol: item.symbol,
-        exchange: item.exchange,
-        marketType: item.marketType,
-        available: true as const,
-        price: ticker.price,
-        changePct24h: ticker.changePct24h,
-        quoteVolume24h: ticker.quoteVolume24h,
-        observedAt: Date.now(),
-      };
+      return { key, symbol: item.symbol, exchange: item.exchange, marketType: item.marketType, available: false as const };
     }));
   },
 });
