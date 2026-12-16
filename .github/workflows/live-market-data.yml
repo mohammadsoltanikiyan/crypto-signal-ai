@@ -11,6 +11,7 @@ on:
       - feat/node-paper-trading-api
       - feat/node-paper-position-api
       - feat/node-paper-settlement-api
+      - feat/standalone-paper-workspace
   pull_request:
     branches:
       - main
@@ -19,6 +20,7 @@ on:
       - feat/node-signal-scan-engine
       - feat/node-paper-trading-api
       - feat/node-paper-position-api
+      - feat/node-paper-settlement-api
   workflow_dispatch:
 
 permissions:
