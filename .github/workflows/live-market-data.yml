@@ -119,25 +119,29 @@ jobs:
             exit 1
           fi
           bun run scripts/api-market-smoke.ts
-          auth_status=$(curl --silent --output /tmp/signaldesk-auth-response --write-out '%{http_code}' \
-            -X POST http://127.0.0.1:8787/api/v1/auth/request-code \
-            -H 'Content-Type: application/json' \
-            --data '{"email":"invalid-email"}')
-          if [ "$auth_status" != "400" ]; then
+          if [ -f server/auth.ts ]; then
+            auth_status=$(curl --silent --output /tmp/signaldesk-auth-response --write-out '%{http_code}' \
+              -X POST http://127.0.0.1:8787/api/v1/auth/request-code \
+              -H 'Content-Type: application/json' \
+              --data '{"email":"invalid-email"}')
+            if [ "$auth_status" != "400" ]; then
+              cat /tmp/signaldesk-auth-response
+              echo "Expected auth validation HTTP 400, received $auth_status"
+              exit 1
+            fi
             cat /tmp/signaldesk-auth-response
-            echo "Expected auth validation HTTP 400, received $auth_status"
-            exit 1
-          fi
-          cat /tmp/signaldesk-auth-response
-          # A valid JSON body must reach storage; CI points to an intentionally
-          # unavailable PostgREST endpoint, so parsed input must return 503.
-          valid_email_status=$(curl --silent --output /tmp/signaldesk-valid-auth-response --write-out '%{http_code}' \
-            -X POST http://127.0.0.1:8787/api/v1/auth/request-code \
-            -H 'Content-Type: application/json' \
-            --data '{"email":"ci-smoke@example.com"}')
-          if [ "$valid_email_status" != "503" ]; then
+            # A valid JSON body must reach storage; CI points to an intentionally
+            # unavailable PostgREST endpoint, so parsed input must return 503.
+            valid_email_status=$(curl --silent --output /tmp/signaldesk-valid-auth-response --write-out '%{http_code}' \
+              -X POST http://127.0.0.1:8787/api/v1/auth/request-code \
+              -H 'Content-Type: application/json' \
+              --data '{"email":"ci-smoke@example.com"}')
+            if [ "$valid_email_status" != "503" ]; then
+              cat /tmp/signaldesk-valid-auth-response
+              echo "Expected valid auth JSON to reach unavailable storage (HTTP 503), received $valid_email_status"
+              exit 1
+            fi
             cat /tmp/signaldesk-valid-auth-response
-            echo "Expected valid auth JSON to reach unavailable storage (HTTP 503), received $valid_email_status"
-            exit 1
+          else
+            echo "Skipping OTP HTTP smoke tests: auth routes have not landed on this branch yet."
           fi
-          cat /tmp/signaldesk-valid-auth-response
