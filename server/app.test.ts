@@ -57,6 +57,18 @@ describe("SignalDesk API", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+  test("learning, model training, and AI endpoints are disabled pending clean rebuild", async () => {
+    const ml = await app.request("/api/v1/ml/train", { method: "POST" });
+    const ai = await app.request("/api/v1/signals/analyze", { method: "POST" });
+    const feedback = await app.request(
+      "/api/v1/signals/123e4567-e89b-42d3-a456-426614174000/feedback",
+      { method: "POST" },
+    );
+    expect(ml.status).toBe(410);
+    expect(ai.status).toBe(410);
+    expect(feedback.status).toBe(410);
+  });
+
   test("bulk signal scan route requires an authenticated backend", async () => {
     const response = await app.request("/api/v1/signals/scan-all", {
       method: "POST",
