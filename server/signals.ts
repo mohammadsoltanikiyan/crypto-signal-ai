@@ -20,7 +20,7 @@ import { rsi, macd, ema } from "../src/engine/indicators";
 import { applyMlGateToResult } from "../src/engine/ml/gate";
 import type { StoredModelArtifact } from "../src/engine/ml/logistic";
 import { validationStatusOf } from "../src/engine/ml/pipeline";
-import type { AdaptiveWeights } from "../src/engine/adaptive";
+import { categoriesFor, planAdaptation, type AdaptiveWeights, type Category } from "../src/engine/adaptive";
 import { resolveAuthSession, type AuthenticatedSession } from "./auth";
 import { reserveUserAction } from "./rate-limit";
 
@@ -491,6 +491,128 @@ routes.post("/scan/:watchlistId", async (c) => {
     }
     console.error("[signaldesk-scan]", error);
     return c.json({ error: "Signal scan failed. No signal was returned." }, 503);
+  }
+});
+
+
+routes.post("/:signalId/feedback", async (c) => {
+  let session: AuthenticatedSession | null;
+  try {
+    session = await resolveAuthSession(c.req.header("cookie"));
+  } catch {
+    return c.json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+
+  const signalId = c.req.param("signalId");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(signalId)) {
+    return c.json({ error: "Invalid signal ID." }, 400);
+  }
+  let body: { outcome?: unknown };
+  try { body = await c.req.json(); }
+  catch { return c.json({ error: "Invalid request body." }, 400); }
+  if (body.outcome !== "win" && body.outcome !== "loss") {
+    return c.json({ error: "outcome must be win or loss." }, 400);
+  }
+
+  try {
+    const signalQuery = new URLSearchParams({
+      id: `eq.${signalId}`,
+      user_id: `eq.${session.user.id}`,
+      select: "id,symbol,exchange,market_type,side,category_scores,feedback",
+      limit: "1",
+    });
+    const signalResponse = await dbRequest(session, `signals?${signalQuery}`);
+    if (!signalResponse.ok) return c.json({ error: "Could not load signal." }, 503);
+    const signalRows = await signalResponse.json() as Array<{
+      id: string;
+      symbol: string;
+      exchange: string;
+      market_type: MarketType | null;
+      side: string;
+      category_scores: unknown;
+      feedback: "win" | "loss" | null;
+    }>;
+    const signal = signalRows[0];
+    if (!signal) return c.json({ error: "Signal not found." }, 404);
+    if (signal.side === "NEUTRAL" || signal.side === "HOLD") {
+      return c.json({ error: "Non-directional signals cannot receive feedback." }, 400);
+    }
+    if (signal.feedback) return c.json({ ok: true, duplicate: true, updated: 0 });
+
+    const marketType = signal.market_type ?? "SPOT";
+    const allowedCategories = categoriesFor(marketType);
+    const rawScores = Array.isArray(signal.category_scores)
+      ? signal.category_scores as Array<{ category?: unknown; score?: unknown }>
+      : [];
+    const now = Date.now();
+    const updates: Array<Record<string, unknown>> = [];
+    for (const score of rawScores) {
+      if (typeof score.category !== "string" || !allowedCategories.includes(score.category as Category)) continue;
+      if (typeof score.score !== "number" || !Number.isFinite(score.score) || score.score === 0) continue;
+      const category = score.category as Category;
+      const weightQuery = new URLSearchParams({
+        user_id: `eq.${session.user.id}`,
+        symbol: `eq.${signal.symbol}`,
+        exchange: `eq.${signal.exchange}`,
+        market_type: `eq.${marketType}`,
+        category: `eq.${category}`,
+        select: "wins,losses,last_updated_at",
+        limit: "2",
+      });
+      const weightResponse = await dbRequest(session, `adaptive_weights?${weightQuery}`);
+      if (!weightResponse.ok) return c.json({ error: "Could not load adaptive feedback state." }, 503);
+      const rows = await weightResponse.json() as Array<{
+        wins: number; losses: number; last_updated_at: number | null;
+      }>;
+      if (rows.length > 1) return c.json({ error: "Duplicate adaptive rows require reconciliation." }, 409);
+      const current = rows[0];
+      const positive = body.outcome === "win" ? score.score > 0 : score.score < 0;
+      const planned = planAdaptation({
+        symbol: signal.symbol,
+        category,
+        outcome: positive ? "win" : "loss",
+        current: current ? {
+          win: Number(current.wins),
+          loss: Number(current.losses),
+          lastUpdatedAtMs: current.last_updated_at == null ? undefined : Number(current.last_updated_at),
+        } : undefined,
+        nowMs: now,
+      });
+      updates.push({
+        symbol: signal.symbol,
+        exchange: signal.exchange,
+        market_type: marketType,
+        category,
+        expected_exists: !!current,
+        expected_wins: current ? Number(current.wins) : 0,
+        expected_losses: current ? Number(current.losses) : 0,
+        expected_last_updated_at: current?.last_updated_at ?? null,
+        wins: planned.row.win,
+        losses: planned.row.loss,
+        last_updated_at: planned.row.lastUpdatedAtMs,
+        scope: `${signal.exchange} ${signal.symbol} ${category} ${marketType}`,
+        detail: planned.explanation.slice(0, 300),
+      });
+    }
+
+    const result = await dbRpc<{ error?: string; duplicate?: boolean; updated?: number }>(
+      session, "signaldesk_apply_signal_feedback",
+      {
+        p_user_id: session.user.id,
+        p_signal_id: signalId,
+        p_outcome: body.outcome,
+        p_updates: updates,
+        p_now_ms: now,
+      },
+    );
+    if (result.error === "SIGNAL_NOT_FOUND") return c.json({ error: "Signal not found." }, 404);
+    if (result.error === "NON_DIRECTIONAL_SIGNAL") return c.json({ error: "Non-directional signal." }, 400);
+    if (result.error === "STALE_WEIGHTS") return c.json({ error: "Adaptive state changed concurrently; retry feedback." }, 409);
+    if (result.error) return c.json({ error: result.error }, 400);
+    return c.json({ ok: true, duplicate: result.duplicate ?? false, updated: result.updated ?? 0 });
+  } catch {
+    return c.json({ error: "Could not apply signal feedback." }, 503);
   }
 });
 
