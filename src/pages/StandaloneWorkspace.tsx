@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Activity, ArrowUpFromLine, CircleAlert, Loader2, LogOut, Plus, Radar, RefreshCw, ShieldCheck, Trash2, Wallet, X } from "lucide-react";
+import { Activity, ArrowUpFromLine, BrainCircuit, CircleAlert, Loader2, LogOut, Plus, Radar, RefreshCw, ShieldCheck, Trash2, Wallet, X } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { AuthUser } from "@/lib/auth-api";
 import type { MarketType } from "@/lib/market-api";
 import {
-  addWatchlistItem, closePaperPosition, createPaperAccount, getPaperAccount,
+  addWatchlistItem, analyzeSignal, closePaperPosition, createPaperAccount, getPaperAccount,
   getPaperFills, getPaperPositions, getPaperStats, getPaperSummary,
   getSignals, getWatchlist, openPaperPosition, removeWatchlistItem,
   scanAll, scanOne, settlePaperPositions, submitSignalFeedback,
@@ -62,6 +62,7 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
   const [addMarketType, setAddMarketType] = useState<MarketType>("SPOT");
   const [fillsFor, setFillsFor] = useState<string | null>(null);
   const [fills, setFills] = useState<Array<Record<string, unknown>>>([]);
+  const [analysis, setAnalysis] = useState<{ symbol: string; summary: string; model: string } | null>(null);
 
   const refreshWorkspace = useCallback(async () => {
     const [items, history] = await Promise.all([getWatchlist(), getSignals(40)]);
@@ -136,6 +137,17 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
     setAccount(result.account);
     await refreshPaper();
     toast.success(`${marketType} paper account created.`);
+  });
+
+  const handleAnalyze = (signal: SignalRecord) => runAction(`analyze-${signal.id}`, async () => {
+    const result = await analyzeSignal({
+      symbol: signal.symbol,
+      exchange: signal.exchange,
+      timeframe: signal.timeframe,
+      marketType: signal.market_type,
+    });
+    setAnalysis({ symbol: signal.symbol, summary: result.summary, model: result.model });
+    toast.success(`AI note ready for ${signal.symbol} (${result.model}).`);
   });
 
   const handleFeedback = (signal: SignalRecord, outcome: "win" | "loss") => runAction(`feedback-${signal.id}`, async () => {
@@ -238,11 +250,12 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
               {signals.slice(0,20).map(signal => (
                 <Card key={signal.id} className="border-border/70 bg-card/60"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{signal.symbol}</span><span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${signal.side === "LONG" ? "bg-gate-pass/10 text-gate-pass" : signal.side === "SHORT" ? "bg-gate-block/10 text-gate-block" : "bg-muted text-muted-foreground"}`}>{signal.side}</span><span className="rounded bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">{signal.gate}</span><span className="text-[10px] text-muted-foreground">{signal.market_type}</span></div><p className="mt-1 text-xs text-muted-foreground">{signal.exchange.toUpperCase()} · {signal.timeframe} · score {money(signal.score)} · probability {money(signal.probability)}%</p><p className="mt-1 text-[11px] text-muted-foreground">Price {price(signal.price)} · SL {price(signal.stop_loss)} · TP {price(signal.take_profit)}</p></div>
-                  {signal.feedback ? <span className="rounded bg-muted px-2 py-1 text-[10px] text-muted-foreground">Feedback: {signal.feedback}</span> : signal.side === "LONG" || signal.side === "SHORT" ? <div className="flex flex-wrap gap-1"><Button variant="outline" size="sm" onClick={() => void handleFeedback(signal, "win")} disabled={!!busy}>Win</Button><Button variant="outline" size="sm" onClick={() => void handleFeedback(signal, "loss")} disabled={!!busy}>Loss</Button><Button size="sm" onClick={() => void handleOpen(signal)} disabled={!!busy || signal.gate === "BLOCK" || signal.risk_verdict === "REJECTED" || !account || signal.market_type !== marketType}><ArrowUpFromLine className="mr-1.5 size-3.5" /> Paper {signal.side}</Button></div> : null}
+                  <div className="flex flex-wrap gap-1"><Button variant="outline" size="sm" onClick={() => void handleAnalyze(signal)} disabled={!!busy}><BrainCircuit className="mr-1 size-3.5" /> AI note</Button>{signal.feedback ? <span className="rounded bg-muted px-2 py-1 text-[10px] text-muted-foreground">Feedback: {signal.feedback}</span> : signal.side === "LONG" || signal.side === "SHORT" ? <><Button variant="outline" size="sm" onClick={() => void handleFeedback(signal, "win")} disabled={!!busy}>Win</Button><Button variant="outline" size="sm" onClick={() => void handleFeedback(signal, "loss")} disabled={!!busy}>Loss</Button><Button size="sm" onClick={() => void handleOpen(signal)} disabled={!!busy || signal.gate === "BLOCK" || signal.risk_verdict === "REJECTED" || !account || signal.market_type !== marketType}><ArrowUpFromLine className="mr-1.5 size-3.5" /> Paper {signal.side}</Button></> : null}</div>
                 </CardContent></Card>
               ))}
               {signals.length === 0 && <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No signal history yet. Scan your watchlist.</div>}
             </div>
+            {analysis && <Card className="border-primary/30 bg-primary/[0.03]"><CardHeader className="flex flex-row items-center justify-between space-y-0"><CardTitle className="text-sm">{analysis.symbol} · AI desk note <span className="ml-2 text-[10px] font-normal text-muted-foreground">{analysis.model}</span></CardTitle><Button variant="ghost" size="icon" onClick={() => setAnalysis(null)} aria-label="Close AI note"><X className="size-4" /></Button></CardHeader><CardContent><p className="whitespace-pre-wrap text-sm leading-6">{analysis.summary}</p></CardContent></Card>}
           </TabsContent>
 
           <TabsContent value="paper" className="space-y-5">
