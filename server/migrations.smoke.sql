@@ -1,4 +1,4 @@
--- Executable PostgreSQL integration checks for migrations 001 and 002.
+-- Executable PostgreSQL integration checks for migrations 001, 002, and 003.
 do $smoke$
 declare
   v_accepted boolean;
