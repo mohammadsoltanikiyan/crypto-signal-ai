@@ -19,6 +19,7 @@ The migration is being developed as stacked, unmerged PRs. At this snapshot:
 | #14 | Standalone Node-backed workspace | Draft/open, CI passed on implementation commit | #13 |
 | #16 | Adaptive feedback and weight updates | Draft/open, CI passed | #14 |
 | #17 | Node AI analysis and event recording | Draft/open, CI passed | #16 |
+| #18 | Node ML model training/registry | Draft/open, CI pending | #17 |
 
 PR #10 is the shared coordination document; PR #11 is the independent CI/release-readiness audit. No PR in this chain is merged. A green check validates only the commit and checks that actually ran.
 
@@ -32,7 +33,7 @@ The application schema currently defines these user-owned tables:
 | `watchlist` | `watchlist` | List/add/remove; standalone UI | Historical ID mapping and import |
 | `signals` | `signals` | Scan-one/scan-all, signal history/read, user-scoped win/loss feedback with canonical adaptive planning (PR #16) | Historical ID mapping and any remaining feedback/UI parity checks |
 | `adaptiveWeights` | `adaptive_weights` | Read for scans; PR #16 adds atomic feedback-driven category updates using `planAdaptation` | Historical ID mapping, long-run parity, and model/retraining workflows |
-| `mlModels` | `ml_models` | Read latest model for signal gate; list models | Model training/recording pipeline and artifact import |
+| `mlModels` | `ml_models` | Read latest model for signal gate/list; PR #18 adds shared-pipeline training and append-only artifact writes (CI pending) | Historical artifact import and long-run parity validation |
 | `paperAccounts` | `paper_accounts` | Create/reset and read | Full account/equity reconciliation and imported account history |
 | `paperPositions` | `paper_positions` | Read, open, manual close, TP/SL/TIME settlement, mark update | Historical import, scheduler cadence, exhaustive parity for every legacy field |
 | `paperFills` | `paper_fills` | Entry/exit write and per-position read | Historical import and full ledger reconciliation |
