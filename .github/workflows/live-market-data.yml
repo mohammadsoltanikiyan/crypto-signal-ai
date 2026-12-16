@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/live-market-data
+      - chore/live-market-data-main-port
   pull_request:
     branches:
       - main
