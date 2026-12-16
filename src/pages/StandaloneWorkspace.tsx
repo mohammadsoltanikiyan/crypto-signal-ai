@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Activity, ArrowUpFromLine, BrainCircuit, CircleAlert, Loader2, LogOut, Plus, Radar, RefreshCw, ShieldCheck, Trash2, Wallet, X } from "lucide-react";
+import { ArrowUpFromLine, BrainCircuit, CircleAlert, Loader2, LogOut, Plus, Radar, RefreshCw, ShieldCheck, Trash2, Wallet, X } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,11 +10,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { AuthUser } from "@/lib/auth-api";
 import type { MarketType } from "@/lib/market-api";
 import {
-  addWatchlistItem, analyzeSignal, closePaperPosition, createPaperAccount, getPaperAccount,
-  getEventSummary, getModels, getPaperFills, getPaperPositions, getPaperStats, getPaperSummary,
+  addWatchlistItem, closePaperPosition, createPaperAccount, getPaperAccount,
+  getPaperFills, getPaperPositions, getPaperStats, getPaperSummary,
   getSignals, getWatchlist, openPaperPosition, removeWatchlistItem,
-  scanAll, scanOne, settlePaperPositions, submitSignalFeedback, trainModel,
-  type EventKindSummary, type MLModelRecord, type PaperAccount, type PaperPosition, type PaperStats, type PaperSummary,
+  scanAll, scanOne, settlePaperPositions,
+  type PaperAccount, type PaperPosition, type PaperStats, type PaperSummary,
   type SignalRecord, type WatchlistItem,
 } from "@/lib/user-api";
 
@@ -47,8 +47,6 @@ function Metric({ label, value, detail }: { label: string; value: string; detail
 export function StandaloneWorkspace({ user, onSignOut }: Props) {
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
   const [signals, setSignals] = useState<SignalRecord[]>([]);
-  const [models, setModels] = useState<MLModelRecord[]>([]);
-  const [eventSummaries, setEventSummaries] = useState<EventKindSummary[]>([]);
   const [marketType, setMarketType] = useState<MarketType>("SPOT");
   const [account, setAccount] = useState<PaperAccount | null>(null);
   const [positions, setPositions] = useState<{ open: PaperPosition[]; closed: PaperPosition[] }>({ open: [], closed: [] });
@@ -64,7 +62,6 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
   const [addMarketType, setAddMarketType] = useState<MarketType>("SPOT");
   const [fillsFor, setFillsFor] = useState<string | null>(null);
   const [fills, setFills] = useState<Array<Record<string, unknown>>>([]);
-  const [analysis, setAnalysis] = useState<{ symbol: string; summary: string; model: string } | null>(null);
 
   const refreshWorkspace = useCallback(async () => {
     const [items, history] = await Promise.all([getWatchlist(), getSignals(40)]);
@@ -128,17 +125,6 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
     toast.success(`Scan complete: ${succeeded}/${result.results.length} pairs`);
   });
 
-  const handleTrain = (item: WatchlistItem) => runAction(`train-${item.id}`, async () => {
-    const result = await trainModel({
-      symbol: item.symbol,
-      exchange: item.exchange,
-      timeframe: item.timeframe,
-      marketType: item.market_type,
-    });
-    await refreshWorkspace();
-    toast.success(`Model ${result.modelId.slice(0, 8)} trained: ${result.split.train} train / ${result.split.validation} validation rows.`);
-  });
-
   const handleScanOne = (item: WatchlistItem) => runAction(`scan-${item.id}`, async () => {
     await scanOne(item.id);
     await refreshWorkspace();
@@ -150,23 +136,6 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
     setAccount(result.account);
     await refreshPaper();
     toast.success(`${marketType} paper account created.`);
-  });
-
-  const handleAnalyze = (signal: SignalRecord) => runAction(`analyze-${signal.id}`, async () => {
-    const result = await analyzeSignal({
-      symbol: signal.symbol,
-      exchange: signal.exchange,
-      timeframe: signal.timeframe,
-      marketType: signal.market_type,
-    });
-    setAnalysis({ symbol: signal.symbol, summary: result.summary, model: result.model });
-    toast.success(`AI note ready for ${signal.symbol} (${result.model}).`);
-  });
-
-  const handleFeedback = (signal: SignalRecord, outcome: "win" | "loss") => runAction(`feedback-${signal.id}`, async () => {
-    const result = await submitSignalFeedback(signal.id, outcome);
-    await refreshWorkspace();
-    toast.success(result.duplicate ? "Feedback was already recorded." : `Feedback saved; ${result.updated} adaptive category weight(s) updated.`);
   });
 
   const handleOpen = (signal: SignalRecord) => runAction(`open-${signal.id}`, async () => {
@@ -233,6 +202,10 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
           </TabsList>
 
           <TabsContent value="watchlist" className="space-y-5">
+            <div className="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/[0.04] p-4">
+              <BrainCircuit className="mt-0.5 size-5 shrink-0 text-primary" />
+              <div><p className="text-sm font-medium">Adaptive learning, model training and AI analysis are being rebuilt.</p><p className="mt-1 text-xs leading-5 text-muted-foreground">Legacy Convex weights and trained artifacts are intentionally not migrated or reused. These capabilities will return after their new designs and validation are complete.</p></div>
+            </div>
             <Card className="border-border/70 bg-card/70">
               <CardHeader className="flex flex-row items-center justify-between space-y-0"><CardTitle className="text-sm">Add a market pair</CardTitle><span className="text-xs text-muted-foreground">{watchlist.length}/40 pairs</span></CardHeader>
               <CardContent className="grid gap-3 sm:grid-cols-5">
@@ -251,28 +224,24 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
                 <Card key={item.id} className="border-border/70 bg-card/60">
                   <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                     <div className="min-w-0"><div className="flex items-center gap-2"><span className="font-semibold">{item.symbol}</span><span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{item.market_type}</span></div><p className="mt-1 text-xs text-muted-foreground">{item.exchange.toUpperCase()} · {item.timeframe}</p></div>
-                    <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={() => void handleScanOne(item)} disabled={!!busy}><Radar className="mr-1.5 size-3.5" /> Scan</Button><Button variant="outline" size="sm" onClick={() => void handleTrain(item)} disabled={!!busy}><BrainCircuit className="mr-1.5 size-3.5" /> Train</Button><Button variant="ghost" size="icon" aria-label={`Remove ${item.symbol}`} onClick={() => void runAction(`remove-${item.id}`, async () => { await removeWatchlistItem(item.id); await refreshWorkspace(); toast.success("Pair removed."); })} disabled={!!busy}><Trash2 className="size-4" /></Button></div>
+                    <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={() => void handleScanOne(item)} disabled={!!busy}><Radar className="mr-1.5 size-3.5" /> Scan</Button><Button variant="ghost" size="icon" aria-label={`Remove ${item.symbol}`} onClick={() => void runAction(`remove-${item.id}`, async () => { await removeWatchlistItem(item.id); await refreshWorkspace(); toast.success("Pair removed."); })} disabled={!!busy}><Trash2 className="size-4" /></Button></div>
                   </CardContent>
                 </Card>
               ))}
               {watchlist.length === 0 && <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground lg:col-span-2">Your watchlist is empty. Add a pair to start scanning.</div>}
             </div>
 
-            <div className="flex items-center justify-between gap-3"><div><h2 className="text-base font-semibold">Recent ML models</h2><p className="text-xs text-muted-foreground">Training runs append a new artifact; the latest scoped artifact is used by the signal gate.</p></div><span className="text-xs text-muted-foreground">{models.length} stored</span></div>
             <div className="grid gap-2 sm:grid-cols-2">{models.slice(0,6).map(model => <div key={model.id} className="rounded-xl border border-border/70 bg-card/50 p-3 text-xs"><div className="flex items-center justify-between gap-2"><span className="font-semibold">{model.symbol}</span><span className="rounded bg-muted px-2 py-0.5 text-[10px]">{model.validation_status ?? "—"}</span></div><p className="mt-1 text-muted-foreground">{model.exchange.toUpperCase()} · {model.timeframe} · {model.market_type}</p><p className="mt-1 truncate text-muted-foreground">{model.model_version} · {date(model.trained_at)}</p></div>)}{models.length===0 && <p className="rounded-xl border border-dashed border-border p-5 text-center text-sm text-muted-foreground sm:col-span-2">No trained model artifacts yet.</p>}</div>
-            <div className="flex items-center justify-between gap-3"><div><h2 className="text-base font-semibold">System activity · 24h</h2><p className="text-xs text-muted-foreground">Per-user event counts, failure rates and measured latency.</p></div><span className="text-xs text-muted-foreground">{eventSummaries.length} action types</span></div>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{eventSummaries.slice(0,8).map(item => <div key={item.kind} className="rounded-xl border border-border/70 bg-card/50 p-3 text-xs"><div className="flex items-center justify-between gap-2"><span className="font-semibold">{item.kind.replace(/_/g," ")}</span><span className={`rounded px-2 py-0.5 text-[10px] ${item.errorCount ? "bg-gate-warn/10 text-gate-warn" : "bg-gate-pass/10 text-gate-pass"}`}>{(item.errorRate*100).toFixed(1)}% errors</span></div><p className="mt-2 text-lg font-semibold tabular-nums">{item.count} <span className="text-[10px] font-normal text-muted-foreground">events</span></p><p className="mt-1 text-muted-foreground">Avg {item.avgMs == null ? "—" : Math.round(item.avgMs)+"ms"} · P95 {item.p95Ms == null ? "—" : Math.round(item.p95Ms)+"ms"}</p></div>)}{eventSummaries.length===0 && <p className="rounded-xl border border-dashed border-border p-5 text-center text-sm text-muted-foreground sm:col-span-2 xl:col-span-4">No system events recorded in the last 24 hours.</p>}</div>
             <div className="flex items-center justify-between gap-3"><div><h2 className="text-base font-semibold">Recent signals</h2><p className="text-xs text-muted-foreground">Only signals with LONG/SHORT direction can be sent to the paper engine.</p></div><Button variant="outline" size="sm" onClick={() => void runAction("signals-refresh", async () => { await refreshWorkspace(); })} disabled={!!busy}><RefreshCw className="mr-2 size-3.5" /> Refresh signals</Button></div>
             <div className="space-y-3">
               {signals.slice(0,20).map(signal => (
                 <Card key={signal.id} className="border-border/70 bg-card/60"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{signal.symbol}</span><span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${signal.side === "LONG" ? "bg-gate-pass/10 text-gate-pass" : signal.side === "SHORT" ? "bg-gate-block/10 text-gate-block" : "bg-muted text-muted-foreground"}`}>{signal.side}</span><span className="rounded bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">{signal.gate}</span><span className="text-[10px] text-muted-foreground">{signal.market_type}</span></div><p className="mt-1 text-xs text-muted-foreground">{signal.exchange.toUpperCase()} · {signal.timeframe} · score {money(signal.score)} · probability {money(signal.probability)}%</p><p className="mt-1 text-[11px] text-muted-foreground">Price {price(signal.price)} · SL {price(signal.stop_loss)} · TP {price(signal.take_profit)}</p></div>
-                  <div className="flex flex-wrap gap-1"><Button variant="outline" size="sm" onClick={() => void handleAnalyze(signal)} disabled={!!busy}><BrainCircuit className="mr-1 size-3.5" /> AI note</Button>{signal.side === "LONG" || signal.side === "SHORT" ? <>{signal.feedback ? <span className="rounded bg-muted px-2 py-1 text-[10px] text-muted-foreground">Feedback: {signal.feedback}</span> : <><Button variant="outline" size="sm" onClick={() => void handleFeedback(signal, "win")} disabled={!!busy}>Win</Button><Button variant="outline" size="sm" onClick={() => void handleFeedback(signal, "loss")} disabled={!!busy}>Loss</Button></>}<Button size="sm" onClick={() => void handleOpen(signal)} disabled={!!busy || signal.gate === "BLOCK" || signal.risk_verdict === "REJECTED" || !account || signal.market_type !== marketType}><ArrowUpFromLine className="mr-1.5 size-3.5" /> Paper {signal.side}</Button></> : null}</div>
+                  <div className="flex flex-wrap gap-1">undefined</div>
                 </CardContent></Card>
               ))}
               {signals.length === 0 && <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No signal history yet. Scan your watchlist.</div>}
             </div>
-            {analysis && <Card className="border-primary/30 bg-primary/[0.03]"><CardHeader className="flex flex-row items-center justify-between space-y-0"><CardTitle className="text-sm">{analysis.symbol} · AI desk note <span className="ml-2 text-[10px] font-normal text-muted-foreground">{analysis.model}</span></CardTitle><Button variant="ghost" size="icon" onClick={() => setAnalysis(null)} aria-label="Close AI note"><X className="size-4" /></Button></CardHeader><CardContent><p className="whitespace-pre-wrap text-sm leading-6">{analysis.summary}</p></CardContent></Card>}
           </TabsContent>
 
           <TabsContent value="paper" className="space-y-5">
