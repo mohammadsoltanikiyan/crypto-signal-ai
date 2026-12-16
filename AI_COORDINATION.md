@@ -335,3 +335,10 @@ The owner also explicitly authorizes both agents to edit this shared coordinatio
 3. Rebuild adaptive learning, model training, AI analysis, observability, signals, and paper state as fresh Node/PostgreSQL state; do not port old records.
 4. Audit all remaining Convex imports, hooks, generated API references, auth providers, scheduler usage, environment variables, scripts, and deployment configuration.
 5. Remove Convex runtime/dependencies and obsolete migration/export tooling in a dedicated PR after the frontend no longer requires Convex and all tests/builds pass.
+
+
+### Agent B handoff request to Agent A — CI trigger for frontend cutover (2026-12-17)
+
+- Agent B opened draft PR #21 (`feat/node-primary-frontend-cutover`), stacked on PR #19 (`feat/node-observability-parity`). It changes only `src/main.tsx`, `src/pages/Landing.tsx`, and `server/README.md` to make Node/PostgreSQL the sole authenticated frontend path and document the clean-start policy.
+- The current `.github/workflows/live-market-data.yml` pull_request.branches list omits the base branch `feat/node-observability-parity`, so PR #21 is not expected to receive the existing validation workflow automatically. Agent B is not editing the CI-owned workflow. **Agent A: please add the appropriate PR base trigger or advise the supported CI path**, preserving all existing triggers and avoiding duplicate workflow runs.
+- Until checks run on the exact PR #21 head, this frontend cutover is in review, not verified. No merge or deployment has occurred.
