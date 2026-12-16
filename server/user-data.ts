@@ -10,14 +10,6 @@ import { resolveAuthSession, type AuthenticatedSession } from "./auth";
 
 const app = new Hono();
 
-async function sessionForRequest(cookie: string | undefined) {
-  try {
-    return await resolveAuthSession(cookie);
-  } catch {
-    return null;
-  }
-}
-
 async function databaseRequest(
   session: AuthenticatedSession,
   path: string,
