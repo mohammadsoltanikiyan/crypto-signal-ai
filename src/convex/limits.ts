@@ -19,6 +19,8 @@ export const RATE_LIMITS = {
   scan_one: { max: 60, windowMs: 10 * 60_000 },
   /** Scan-all: one pass over the whole watchlist (exchange burst). */
   scan_all: { max: 6, windowMs: 10 * 60_000 },
+  /** Dashboard quote polling: 15s interval, bounded independently from scans. */
+  live_quotes: { max: 45, windowMs: 10 * 60_000 },
   /** Groq LLM narrative (paid tokens). */
   ai_analysis: { max: 10, windowMs: 60 * 60_000 },
   /** ML training action (fetches long history through exchange APIs). */
