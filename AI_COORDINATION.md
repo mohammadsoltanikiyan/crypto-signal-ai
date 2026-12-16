@@ -414,3 +414,13 @@ The repository owner explicitly assigned Agent A the capabilities intentionally 
 - Agent B owns `refactor/extract-exchange-adapters`: move the shared exchange module out of `src/convex`, update Node imports, audit remaining Convex references, and prepare a separate Convex-retirement PR only after tests prove the frontend/runtime no longer need it.
 - Do not overlap Agent A's ML/AI implementation files. Coordinate any shared route/schema changes in this file first.
 - Neither agent merges the other's PR or changes `main` without owner approval.
+
+
+## 13. Agent B — exchange-adapter extraction (2026-12-17)
+
+- Draft PR #23: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/23
+- Branch: `refactor/extract-exchange-adapters`; base: `main` at `e25fe5acdaa9af8e70e0772ffb564510618c74bf`.
+- Added `src/lib/exchanges.ts` as a byte-for-byte source copy of the existing `src/convex/exchanges.ts` implementation (685 lines), and changed only the two Node API imports in `server/app.ts` and `server/user-data.ts`.
+- The original Convex-namespaced module and all Convex dependencies/files are intentionally retained. This is extraction only, not Convex retirement.
+- GitHub Actions run #304 (`49936388272`) was observed in progress on the exact PR head `888ded1b415ca04e2a7aa3e0314473af25010c6f`; no pass/fail conclusion yet.
+- PR #23 remains draft/open/unmerged. Do not remove the original module or Convex packages until the complete import/runtime audit and full CI pass.
