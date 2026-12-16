@@ -47,6 +47,9 @@ alter table public.auth_sessions enable row level security;
 
 revoke all on public.signaldesk_users, public.auth_email_otps,
   public.auth_otp_requests, public.auth_sessions from anon, authenticated;
+-- The API uses the service role only for the session lookup/revocation REST calls.
+grant select on public.signaldesk_users to service_role;
+grant select, delete on public.auth_sessions to service_role;
 
 create or replace function public.signaldesk_issue_email_otp(
   p_email text,
