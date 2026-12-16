@@ -44,7 +44,12 @@ export async function reserveUserAction(
   }
 
   if (!response.ok) throw new Error("ACTION_RATE_LIMIT_UNAVAILABLE");
-  const result: unknown = await response.json();
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error("ACTION_RATE_LIMIT_INVALID_RESPONSE");
+  }
   if (typeof result !== "boolean") {
     throw new Error("ACTION_RATE_LIMIT_INVALID_RESPONSE");
   }
