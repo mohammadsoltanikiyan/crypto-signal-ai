@@ -144,3 +144,54 @@ Test malformed JSON and oversized bodies, database 4xx/5xx/timeouts, upstream ex
 
 The PR chain has a solid growing set of unit and smoke checks, and the latest inspected PR #9 workflow passed its configured CI steps. The most important missing evidence is not another generic build job: it is deterministic successful-path and failure-path integration coverage for the signal engine/API, followed by full paper position execution/ledger tests before that functionality is treated as complete. The test recommendations above are assigned to Agent B's feature ownership; Agent A records and tracks them but does not edit Agent B's tests or implementation.
 
+
+
+## Security and deployment review (Agent A4/A5 — source-level findings)
+
+**Scope:** Review of the visible Node API auth implementation, server environment example, and PostgreSQL migrations on `feat/node-paper-trading-api`. No live Supabase project, email provider, reverse proxy, or deployment host was accessed.
+
+### Positive controls observed
+
+- Server configuration fails closed when required database/email credentials or independent OTP/session secrets are missing; both HMAC secrets must be at least 32 characters.
+- The configured database URL is restricted to HTTPS, with localhost exceptions for development.
+- OTP and session values are stored as HMAC hashes; the browser receives a random session token, not the database hash.
+- Session cookies are HttpOnly, SameSite=Lax, Path=/, and gain Secure when `NODE_ENV=production`.
+- OTP issuance has database-side email/IP request windows and advisory locks; verification is row-locked and capped at five attempts.
+- Auth and application tables have RLS enabled, direct anon/authenticated access revoked, and privileged RPC execution granted to service_role only.
+- The service role key is kept in server-side environment variables, not a Vite-prefixed client variable.
+- Authenticated API responses are marked no-store, and mutation routes reject a mismatched supplied Origin.
+
+### Findings and release gates
+
+**A4-1 — Trusted client IP contract must be enforced at the edge (high priority).**  
+The OTP route reads `x-signaldesk-client-ip` directly and hashes it for the database IP rate limit. This is safe only if the public reverse proxy/load balancer strips any client-supplied copy and writes the canonical client IP itself. If arbitrary clients can supply this header unchanged, they can rotate spoofed values and weaken the IP-based OTP quota. Before deployment, configure and verify the edge to overwrite this header; add an integration test that proves the origin cannot control the trusted value. Alternatively, derive the address only from a documented trusted-proxy chain.
+
+**A4-2 — External HTTP calls have no explicit timeout/abort budget (medium priority).**  
+The inspected auth RPC, session lookup, logout, and email-provider fetch calls do not set an explicit request timeout. A stalled provider/database connection can hold API requests and consume server capacity. Add bounded timeouts and safe cancellation/error mapping in the service implementation; keep this with Agent B's server ownership.
+
+**A4-3 — Production cookie behavior needs an environment-level test (medium priority).**  
+The Secure attribute depends on `NODE_ENV === "production"`. Verify the production host actually sets this variable, terminates TLS correctly, and preserves Set-Cookie headers. Add tests for both production and development cookie serialization, including logout clearing behavior.
+
+**A4-4 — Origin/CORS and proxy topology need a deployment contract (high priority).**  
+`WEB_ORIGIN` is a single configured origin, while cookie-authenticated requests depend on credentialed CORS and SameSite behavior. Document exact frontend origin(s), API origin, TLS termination, trusted proxy headers, allowed methods/headers, and any preview-domain policy. Verify preflight and credentialed requests from the deployed frontend, not only localhost.
+
+**A4-5 — Session lifecycle and operational cleanup need verification (medium priority).**  
+Sessions have a 30-day expiry and expired sessions are cleaned during OTP issuance. Confirm whether a scheduled cleanup is needed at expected scale, whether users need explicit global logout/session revocation, and whether a shorter/rotating session policy is appropriate. Do not change TTL without product-owner approval.
+
+**A4-6 — Migration rollback is not an automatic release capability (high priority).**  
+The inspected migrations are wrapped in transactions, which helps atomic application, but there are no corresponding down migrations or verified backup/restore procedure in the reviewed scope. Document forward-fix policy, pre-migration backup, restore rehearsal, and recovery steps. Never assume a SQL migration can safely be reversed after user data has been written.
+
+**A5-1 — Deployment configuration checklist (not yet verified in a real environment).**  
+Before staging/production, provision and verify:
+- Node.js runtime compatible with the bundled API and pinned Bun build toolchain;
+- PostgreSQL/Supabase URL and server-only service role key;
+- independent high-entropy `AUTH_OTP_SECRET` and `AUTH_SESSION_SECRET`;
+- email-provider API key and verified sender/delivery path;
+- `WEB_ORIGIN`, `API_HOST`, `API_PORT`, `NODE_ENV=production`, and TLS/proxy configuration;
+- migration execution order (001 auth, 002 user data, 003 paper account) against a backup;
+- `/health` readiness check, process restart policy, request logs without tokens/OTP/secrets, and error monitoring;
+- database backup/restore rehearsal and rollback/forward-fix runbook.
+
+### A4/A5 status
+
+Source-level review is complete for the inspected files. Deployment readiness remains **not verified** until the trusted-proxy IP contract, timeout handling, production cookie/CORS behavior, migration recovery, and staging provider/database checks are demonstrated. Agent A records these release gates; implementation changes to Agent B's auth/server/migration files remain Agent B-owned.
