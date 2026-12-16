@@ -5,6 +5,7 @@ const authMigration = readFileSync(new URL("./migrations/001_auth.sql", import.m
 const dataMigration = readFileSync(new URL("./migrations/002_user_data.sql", import.meta.url), "utf8");
 const paperMigration = readFileSync(new URL("./migrations/003_paper_account.sql", import.meta.url), "utf8");
 const positionMigration = readFileSync(new URL("./migrations/004_paper_positions.sql", import.meta.url), "utf8");
+const settlementMigration = readFileSync(new URL("./migrations/005_paper_settlement.sql", import.meta.url), "utf8");
 
 describe("PostgreSQL migration safety", () => {
   test("auth tables are protected by RLS and service-only RPC permissions", () => {
@@ -96,6 +97,18 @@ describe("PostgreSQL migration safety", () => {
     expect(positionMigration).toContain("POSITION_ALREADY_CLOSED");
     expect(positionMigration).toContain("from public, anon, authenticated");
     expect(positionMigration).toContain("to service_role");
+  });
+
+  test("paper mark and automatic settlement RPCs are atomic and service-role only", () => {
+    expect(settlementMigration).toContain("signaldesk_mark_paper_position");
+    expect(settlementMigration).toContain("signaldesk_settle_paper_position");
+    expect(settlementMigration).toContain("for update");
+    expect(settlementMigration).toContain("POSITION_ALREADY_CLOSED");
+    expect(settlementMigration).toContain("v_gross - v_fees - v_funding");
+    expect(settlementMigration).toContain("insert into public.paper_fills");
+    expect(settlementMigration).toContain("cash_quote = cash_quote + v_position.margin_req + v_pnl");
+    expect(settlementMigration).toContain("from public, anon, authenticated");
+    expect(settlementMigration).toContain("to service_role");
   });
 
   test("all application data tables deny direct anonymous/authenticated access", () => {
