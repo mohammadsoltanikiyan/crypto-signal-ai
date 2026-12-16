@@ -611,6 +611,54 @@ describe("user-scoped watchlist API", () => {
     expect(failureEvent).toMatchObject({ p_user_id: userId, p_kind: "ai_analysis", p_ok: false });
   });
 
+
+  test("ML training requires an authenticated user", async () => {
+    configureEnv();
+    const response = await app.request("/api/v1/ml/train", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol: "BTC/USDT", exchange: "binance", timeframe: "1h", marketType: "SPOT" }),
+    });
+    expect(response.status).toBe(401);
+  });
+
+  test("ML training validates scope before reserving quota", async () => {
+    configureEnv();
+    let databaseAccessed = false;
+    mockSessionThen((url) => {
+      databaseAccessed = true;
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request("/api/v1/ml/train", {
+      method: "POST",
+      headers: { Cookie: "signaldesk_session=valid-session", "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol: "BTCUSDT", exchange: "binance", timeframe: "1h", marketType: "SPOT" }),
+    });
+    expect(response.status).toBe(400);
+    expect(databaseAccessed).toBe(false);
+  });
+
+  test("ML training rejects insufficient exchange history and records a failure event", async () => {
+    configureEnv();
+    let failureEvent: Record<string, unknown> | null = null;
+    mockSessionThen((url, init) => {
+      if (url.includes("/rpc/signaldesk_reserve_action")) return Response.json(true);
+      if (url.startsWith("https://api.binance.com/")) return Response.json([]);
+      if (url.includes("/rpc/signaldesk_record_system_event")) {
+        failureEvent = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Response.json({ id: "8a6c7d80-3333-4333-8333-333333333333" });
+      }
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request("/api/v1/ml/train", {
+      method: "POST",
+      headers: { Cookie: "signaldesk_session=valid-session", "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol: "BTC/USDT", exchange: "binance", timeframe: "1h", marketType: "SPOT" }),
+    });
+    expect(response.status).toBe(422);
+    expect(failureEvent).toMatchObject({ p_user_id: userId, p_kind: "train_model", p_ok: false });
+  });
+
   test("scopes deletion to the current user", async () => {
     configureEnv();
     let deleteUrl = "";
