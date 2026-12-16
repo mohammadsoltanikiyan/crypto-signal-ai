@@ -228,8 +228,8 @@ begin
       'price',120,'exit_price',119.9,'notional_quote',59.95,
       'exit_fee_quote',0.02398,'fees_quote',0.04398,
       'exit_slippage_pct',0.0005,'volume_ref_pct',null,
-      'funding_paid',0,'pnl_quote',9.95602,
-      'gross_return_pct',0.199,'net_return_pct',0.199,
+      'funding_paid',0,'pnl_quote',9.90602,
+      'gross_return_pct',0.199,'net_return_pct',0.1981204,
       'exit_time',v_now_ms + 1000
     )
   );
