@@ -93,19 +93,19 @@ Migration 005 adds service-role-only, account/position-locked RPCs for live mark
 The paper read API also exposes authenticated `GET /api/v1/user/paper/stats?marketType=SPOT`, `GET /api/v1/user/paper/summary?marketType=SPOT`, and `GET /api/v1/user/paper/:positionId/fills`. Stats and summary reuse the stored position/fill ledger and correlation engine; fill lookup first verifies that the position belongs to the current session user. These are read-only endpoints and never accept a caller-supplied user ID.
 
 
-## Adaptive signal feedback
+## Legacy adaptive feedback endpoint (disabled; rebuild pending)
 
-`POST /api/v1/signals/:signalId/feedback` accepts `{ "outcome": "win" | "loss" }` for a directional signal owned by the authenticated user. It reuses the canonical `planAdaptation` engine to plan category-specific win/loss post-states. Migration 006 applies the feedback marker, adaptive-weight post-states, and best-effort adaptation events in one service-role-only transaction. Row/advisory locks and expected-state checks prevent concurrent feedback from double-counting or overwriting a newer adaptive snapshot. A stale snapshot returns HTTP 409 so the client can retry after re-reading state. Duplicate feedback is idempotent.
-
-
-## AI signal analysis
-
-`POST /api/v1/signals/analyze` accepts a market scope and requires a recent signal for that exact user/symbol/exchange/timeframe/market. It reserves the existing per-user `ai_analysis` quota before generating the note. With `GROQ_API_KEY` configured it calls the configured Groq model (default `llama-3.3-70b-versatile)); without a key it produces the deterministic rule-based desk note fallback. The note is upserted by user and market scope through migration 007. Success and failure events are recorded best-effort in the bounded `system_events` ledger.
+The endpoint is intentionally blocked with HTTP 410 in the active app. Its previous implementation is retained only for reference and must not be re-enabled without a fresh design, tests, and an empty-state validation. The historical handler accepted `{ "outcome": "win" | "loss" }` for a directional signal owned by the authenticated user. It reuses the canonical `planAdaptation` engine to plan category-specific win/loss post-states. Migration 006 applies the feedback marker, adaptive-weight post-states, and best-effort adaptation events in one service-role-only transaction. Row/advisory locks and expected-state checks prevent concurrent feedback from double-counting or overwriting a newer adaptive snapshot. A stale snapshot returns HTTP 409 so the client can retry after re-reading state. Duplicate feedback is idempotent.
 
 
-## ML model training
+## Legacy AI analysis endpoint (disabled; rebuild pending)
 
-`POST /api/v1/ml/train` accepts an authenticated market scope and uses the existing per-user `train_model` quota. It fetches up to 1,000 public candles (300 for OKX), requires at least 200, normalizes second-based timestamps, and runs the shared `runTrainingPipeline` with the same labeling, purged/embargo split, 3-fold walk-forward validation, threshold selection, calibration, and feature artifact used by the Node signal scan gate. Migration 008 appends the complete scoring artifact to `ml_models`; it never overwrites a previous model. The latest exact-scope artifact is then available to the existing Node signal scan gate and through `GET /api/v1/user/ml-models`. Success and failure are recorded through the bounded system-event writer.
+The endpoint is intentionally blocked with HTTP 410 in the active app. Its previous implementation is retained only for reference and must not be re-enabled without a fresh design, tests, and an empty-state validation. The historical handler accepted a market scope and requires a recent signal for that exact user/symbol/exchange/timeframe/market. It reserves the existing per-user `ai_analysis` quota before generating the note. With `GROQ_API_KEY` configured it calls the configured Groq model (default `llama-3.3-70b-versatile)); without a key it produces the deterministic rule-based desk note fallback. The note is upserted by user and market scope through migration 007. Success and failure events are recorded best-effort in the bounded `system_events` ledger.
+
+
+## Legacy ML training endpoint (disabled; rebuild pending)
+
+The ML route family is intentionally blocked with HTTP 410 in the active app. Its previous implementation is retained only for reference and must not be re-enabled without a fresh design, tests, and an empty-state validation. The historical handler accepted an authenticated market scope and uses the existing per-user `train_model` quota. It fetches up to 1,000 public candles (300 for OKX), requires at least 200, normalizes second-based timestamps, and runs the shared `runTrainingPipeline` with the same labeling, purged/embargo split, 3-fold walk-forward validation, threshold selection, calibration, and feature artifact used by the Node signal scan gate. Migration 008 appends the complete scoring artifact to `ml_models`; it never overwrites a previous model. The latest exact-scope artifact is then available to the existing Node signal scan gate and through `GET /api/v1/user/ml-models`. Success and failure are recorded through the bounded system-event writer.
 
 
 ## System observability
