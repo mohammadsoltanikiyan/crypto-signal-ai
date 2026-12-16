@@ -1,4 +1,4 @@
--- Executable PostgreSQL integration checks for migrations 001 through 005.
+-- Executable PostgreSQL integration checks for migrations 001 through 006.
 do $smoke$
 declare
   v_accepted boolean;
@@ -11,6 +11,7 @@ declare
   v_account_id uuid;
   v_removed boolean;
   v_count integer;
+  v_signal_id uuid;
   v_i integer;
   v_now_ms bigint := (extract(epoch from now()) * 1000)::bigint;
 begin
@@ -298,7 +299,60 @@ begin
     where position_id = v_item_id and kind = 'EXIT';
   if v_count <> 1 then raise exception 'automatic settlement must append exactly one EXIT fill'; end if;
 
+  -- Adaptive feedback is scoped, idempotent, and updates all category weights atomically.
+  insert into public.signals(
+    user_id, symbol, exchange, timeframe, market_type, side, score, price,
+    price_change_pct_24h, rsi, macd_hist, atr_pct, ema_stack, probability,
+    gate, reasons, category_scores, created_at
+  ) values (
+    v_user_id, 'SOL/USDT', 'binance', '1h', 'SPOT', 'LONG', 20, 100,
+    0, 50, 0, 1, 'MIXED', 60, 'PASS', '[]'::jsonb,
+    '[{"category":"TREND","score":25},{"category":"MOMENTUM","score":-15}]'::jsonb,
+    v_now_ms
+  ) returning id into v_signal_id;
+
+  v_account_result := public.signaldesk_apply_signal_feedback(
+    v_user_id, v_signal_id, 'win',
+    jsonb_build_array(
+      jsonb_build_object(
+        'symbol','SOL/USDT','exchange','binance','market_type','SPOT','category','TREND',
+        'expected_exists',false,'expected_wins',0,'expected_losses',0,'expected_last_updated_at',null,
+        'wins',1,'losses',0,'last_updated_at',v_now_ms,
+        'scope','binance SOL/USDT TREND SPOT','detail','WIN adaptation smoke'
+      ),
+      jsonb_build_object(
+        'symbol','SOL/USDT','exchange','binance','market_type','SPOT','category','MOMENTUM',
+        'expected_exists',false,'expected_wins',0,'expected_losses',0,'expected_last_updated_at',null,
+        'wins',0,'losses',1,'last_updated_at',v_now_ms,
+        'scope','binance SOL/USDT MOMENTUM SPOT','detail','LOSS adaptation smoke'
+      )
+    ),
+    v_now_ms
+  );
+  if v_account_result->>'duplicate' <> 'false'
+     or (v_account_result->>'updated')::integer <> 2 then
+    raise exception 'feedback should atomically update two category weights';
+  end if;
+  select count(*) into v_count from public.adaptive_weights
+    where user_id = v_user_id and symbol = 'SOL/USDT' and exchange = 'binance'
+      and market_type = 'SPOT' and wins + losses = 1;
+  if v_count <> 2 then raise exception 'feedback should persist the planned category post-states'; end if;
+  select count(*) into v_count from public.system_events
+    where user_id = v_user_id and kind = 'adaptation' and created_at = v_now_ms;
+  if v_count <> 2 then raise exception 'feedback should append one adaptation event per category'; end if;
+
+  v_duplicate := public.signaldesk_apply_signal_feedback(
+    v_user_id, v_signal_id, 'win', '[]'::jsonb, v_now_ms + 1
+  );
+  if v_duplicate->>'duplicate' <> 'true' then
+    raise exception 'repeated feedback must not update weights twice';
+  end if;
+  select count(*) into v_count from public.adaptive_weights
+    where user_id = v_user_id and symbol = 'SOL/USDT' and exchange = 'binance'
+      and market_type = 'SPOT' and wins + losses = 1;
+  if v_count <> 2 then raise exception 'duplicate feedback must not change adaptive weights'; end if;
+
 end;
 $smoke$;
 
-select 'postgres migrations, auth/watchlist, paper-position, and automatic-settlement smoke checks passed' as status;
+select 'postgres migrations, auth/watchlist, paper-position, automatic-settlement, and adaptive-feedback smoke checks passed' as status;
