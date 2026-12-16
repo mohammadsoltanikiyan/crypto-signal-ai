@@ -61,6 +61,7 @@ jobs:
             -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;"
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/001_auth.sql
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/002_user_data.sql
+          docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/003_paper_account.sql
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations.smoke.sql
       - name: Verify concurrent PostgreSQL action reservations
         run: |
