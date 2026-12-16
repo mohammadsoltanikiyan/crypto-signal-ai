@@ -1,0 +1,173 @@
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import {
+  EXCHANGES,
+  FUTURES_EXCHANGES,
+  TIMEFRAMES,
+  fetchKlinesHistory,
+  fetchTicker,
+  isUsableTicker,
+  LIVE_TICKER_CACHE_TTL_MS,
+  supportsFutures,
+  timeUnitFor,
+  type ExchangeName,
+  type Timeframe,
+} from "../src/convex/exchanges";
+
+const app = new Hono();
+
+const allowedOrigin = process.env.WEB_ORIGIN ?? "http://localhost:5173";
+app.use(
+  "*",
+  cors({
+    origin: allowedOrigin,
+    allowMethods: ["GET", "OPTIONS"],
+    allowHeaders: ["Content-Type"],
+    maxAge: 600,
+  }),
+);
+
+app.get("/health", (c) =>
+  c.json({
+    status: "ok",
+    service: "signaldesk-api",
+    timestamp: new Date().toISOString(),
+  }),
+);
+
+function parseMarketQuery(c: {
+  req: { query: (key: string) => string | undefined };
+}) {
+  const exchange = c.req.query("exchange") ?? "binance";
+  const symbol = (c.req.query("symbol") ?? "BTC/USDT").trim().toUpperCase();
+  const marketType = (c.req.query("marketType") ?? "SPOT").toUpperCase();
+  const timeframe = (c.req.query("timeframe") ?? "1h") as Timeframe;
+
+  if (!EXCHANGES.includes(exchange as ExchangeName)) {
+    return { error: "Unsupported exchange." } as const;
+  }
+  if (!/^[A-Z0-9]{2,20}\/[A-Z0-9]{2,10}$/.test(symbol)) {
+    return { error: "Invalid symbol. Use BASE/QUOTE, for example BTC/USDT." } as const;
+  }
+  if (marketType !== "SPOT" && marketType !== "FUTURES") {
+    return { error: "marketType must be SPOT or FUTURES." } as const;
+  }
+  if (
+    marketType === "FUTURES" &&
+    !FUTURES_EXCHANGES.includes(exchange as (typeof FUTURES_EXCHANGES)[number])
+  ) {
+    return { error: `Futures market data is not supported for ${exchange}.` } as const;
+  }
+
+  return {
+    exchange: exchange as ExchangeName,
+    symbol,
+    marketType: marketType as "SPOT" | "FUTURES",
+    timeframe,
+  } as const;
+}
+
+app.get("/api/v1/market/quote", async (c) => {
+  const parsed = parseMarketQuery(c);
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+
+  const ticker = await fetchTicker(
+    parsed.exchange,
+    parsed.symbol,
+    parsed.marketType,
+    LIVE_TICKER_CACHE_TTL_MS,
+    false,
+  );
+
+  if (!isUsableTicker(ticker)) {
+    return c.json(
+      {
+        available: false,
+        exchange: parsed.exchange,
+        symbol: parsed.symbol,
+        marketType: parsed.marketType,
+        error: "No valid fresh quote was returned by the requested exchange.",
+      },
+      503,
+    );
+  }
+
+  return c.json({
+    available: true,
+    exchange: parsed.exchange,
+    sourceExchange: parsed.exchange,
+    symbol: parsed.symbol,
+    marketType: parsed.marketType,
+    price: ticker.price,
+    changePct24h: ticker.changePct24h,
+    quoteVolume24h: ticker.quoteVolume24h,
+    observedAt: Date.now(),
+  });
+});
+
+app.get("/api/v1/market/candles", async (c) => {
+  const parsed = parseMarketQuery(c);
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+
+  const requestedTimeframe = c.req.query("timeframe") ?? "1h";
+  if (!TIMEFRAMES.includes(requestedTimeframe as Timeframe)) {
+    return c.json(
+      { error: "Unsupported timeframe. Use 15m, 1h, 4h, or 1d." },
+      400,
+    );
+  }
+
+  const candles = await fetchKlinesHistory(
+    parsed.exchange,
+    parsed.symbol,
+    requestedTimeframe as Timeframe,
+    parsed.marketType,
+    180,
+  );
+
+  if (!candles?.length) {
+    return c.json(
+      {
+        available: false,
+        exchange: parsed.exchange,
+        symbol: parsed.symbol,
+        marketType: parsed.marketType,
+        timeframe: requestedTimeframe,
+        error: "No candles were returned by the requested exchange.",
+      },
+      503,
+    );
+  }
+
+  const normalized = candles.map((candle) => ({
+    time:
+      timeUnitFor(parsed.exchange) === "s"
+        ? candle.time * 1000
+        : candle.time,
+    open: candle.open,
+    high: candle.high,
+    low: candle.low,
+    close: candle.close,
+    volume: candle.volume,
+  }));
+
+  return c.json({
+    available: true,
+    exchange: parsed.exchange,
+    sourceExchange: parsed.exchange,
+    symbol: parsed.symbol,
+    marketType: parsed.marketType,
+    timeframe: requestedTimeframe,
+    observedAt: Date.now(),
+    candles: normalized,
+  });
+});
+
+app.notFound((c) => c.json({ error: "Not found." }, 404));
+
+app.onError((error, c) => {
+  console.error("[signaldesk-api]", error);
+  return c.json({ error: "Internal server error." }, 500);
+});
+
+export { app };
