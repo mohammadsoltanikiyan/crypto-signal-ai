@@ -70,6 +70,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { fetchMarketCandles, fetchMarketQuote, getMarketApiBaseUrl } from "@/lib/market-api";
 
 type WatchlistItem = Doc<"watchlist">;
 type Signal = Doc<"signals">;
@@ -1098,6 +1099,7 @@ function TerminalChartSection({
   takeProfit?: number | null;
 }) {
   const getCandles = useAction(api.signals.getCandlesAction);
+  const marketApiBaseUrl = getMarketApiBaseUrl();
   const [data, setData] = useState<
     { time: number; open: number; high: number; low: number; close: number; volume: number }[] | null
   >(null);
@@ -1108,14 +1110,16 @@ function TerminalChartSection({
     setBusy(true);
     setError(null);
     try {
-      const rows = await getCandles({ symbol, exchange, timeframe, marketType });
+      const rows = marketApiBaseUrl
+        ? await fetchMarketCandles(marketApiBaseUrl, { symbol, exchange, marketType }, timeframe)
+        : await getCandles({ symbol, exchange, timeframe, marketType });
       setData(rows);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Chart data failed");
     } finally {
       setBusy(false);
     }
-  }, [getCandles, symbol, exchange, timeframe, marketType]);
+  }, [getCandles, marketApiBaseUrl, symbol, exchange, timeframe, marketType]);
 
   const overlays = useMemo(() => {
     if (!data || data.length === 0) {
@@ -2108,6 +2112,7 @@ export default function Dashboard() {
   const runScan = useAction(api.signals.runScanAction);
   const scanAll = useAction(api.signals.scanAllAction);
   const fetchLiveQuotes = useAction(api.signals.getLiveQuotesAction);
+  const marketApiBaseUrl = getMarketApiBaseUrl();
   const analyze = useAction(api.signals.analyzeWithAI);
   const trainModel = useAction(api.ml.trainMetaModel);
   const feedback = useMutation(api.signals.giveFeedback);
@@ -2188,7 +2193,21 @@ export default function Dashboard() {
       if (inFlight) return;
       inFlight = true;
       try {
-        const result = await fetchLiveQuotes({ items: quoteSubscriptions });
+        const result = marketApiBaseUrl
+          ? await Promise.all(
+              quoteSubscriptions.map(async (item) => {
+                try {
+                  return await fetchMarketQuote(marketApiBaseUrl, item);
+                } catch {
+                  return {
+                    key: `${item.symbol}|${item.exchange}|${item.marketType}`,
+                    ...item,
+                    available: false,
+                  };
+                }
+              }),
+            )
+          : await fetchLiveQuotes({ items: quoteSubscriptions });
         if (!cancelled) setLiveQuotes(result as LiveQuoteView[]);
       } catch {
         if (!cancelled) setLiveQuotes([]);
@@ -2202,7 +2221,7 @@ export default function Dashboard() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [user, quoteSubscriptions, fetchLiveQuotes]);
+  }, [user, quoteSubscriptions, fetchLiveQuotes, marketApiBaseUrl]);
 
   const spotCount = items.filter((i) => (i.marketType ?? "SPOT") === "SPOT").length;
   const futuresCount = items.filter((i) => (i.marketType ?? "SPOT") === "FUTURES").length;
