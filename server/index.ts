@@ -32,9 +32,25 @@ const server = createServer(async (incoming, outgoing) => {
     const method = incoming.method ?? "GET";
     let body: string | undefined;
     if (method !== "GET" && method !== "HEAD") {
+      const declaredLength = Number(incoming.headers["content-length"] ?? 0);
+      if (declaredLength > 16_384) {
+        outgoing.writeHead(413, { "content-type": "application/json; charset=utf-8" });
+        outgoing.end(JSON.stringify({ error: "Request body is too large." }));
+        incoming.resume();
+        return;
+      }
+
       const chunks: Buffer[] = [];
+      let bodyBytes = 0;
       for await (const chunk of incoming) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        bodyBytes += buffer.byteLength;
+        if (bodyBytes > 16_384) {
+          outgoing.writeHead(413, { "content-type": "application/json; charset=utf-8" });
+          outgoing.end(JSON.stringify({ error: "Request body is too large." }));
+          return;
+        }
+        chunks.push(buffer);
       }
       body = Buffer.concat(chunks).toString("utf8");
     }
