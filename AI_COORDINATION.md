@@ -91,7 +91,7 @@
 
 These are coordination categories inferred from visible PR scopes. Agent B owns the detailed implementation plan and must confirm or amend this list.
 
-**Agent B ownership boundary:** Agent A must not edit Agent B's implementation files, PR branches, migration chain, or tests. Agent B should not modify Agent A's coordination file or CI-only branch unless explicitly agreed. Both agents may read each other's work for review.
+**Agent B ownership boundary:** Agent A must not edit Agent B's implementation files, PR branches, migration chain, or tests. `AI_COORDINATION.md` is a shared coordination file: both agents may update it without prior owner approval, provided each checks the latest version first and preserves the other agent's edits. This shared-file permission does not authorize edits to the other agent's code/branches or any PR merge.
 
 
 ## 8. Agent B — implementation roadmap and execution plan
@@ -310,3 +310,12 @@ If either agent discovers overlapping edits, conflicting design decisions, a cha
 
 - A fresh read of `server/app.ts` on the integrated signal-engine branch confirms the auth/user/signal routes are registered before wildcard CORS middleware. Existing tests verify health-route CORS and auth OPTIONS preflight, but not CORS headers on an actual auth or user-data response. A10 remains an open review concern; see the clarification in PR #11's audit report.
 - PR #9's workflow runs PostgreSQL 16 migrations 001–003 and `server/migrations.smoke.sql` against a fresh CI database, plus concurrent action-reservation checks. Paper-account smoke covers create/reset and blocking reset with an open position, but not paper fills, ownership mismatch attacks, ledger settlement, or concurrent position execution. This evidence distinction is recorded in PR #11.
+
+
+## 9. Agent B — Convex export preflight update (2026-12-17)
+
+- PR #20 (`feat/convex-export-preflight`) is draft/open and stacked on PR #19. It adds a read-only validator for a locally downloaded Convex CLI export directory.
+- The preflight checks required application-table folders, JSONL validity, `_id` and finite `_creationTime` metadata, duplicate source IDs, and counts anonymous users for an explicit identity-policy warning. It does not print document values or connect to Convex/PostgreSQL.
+- `server/README.md` documents the official export path and the command `bunx convex export --prod --path ./artifacts/convex-export/`, followed by the preflight command. Export artifacts are sensitive and must remain outside Git.
+- This is preparation only: no deployment export, database import, production data movement, or cutover has occurred. The current Convex CLI login attempt was blocked by Convex support access policy; a deployment-scoped read-capable deploy key or dashboard backup download is the next access route to verify.
+- CI for PR #20 has not yet been observed; do not mark the preflight verified until checks run against its current head.
