@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Brand } from "@/components/Brand";
 
 // Without a Convex deployment the app runs the browser-side demo terminal.
-const launchHref = import.meta.env.VITE_CONVEX_URL ? "/auth" : "/dashboard";
+const launchHref = "/dashboard";
 
 const fadeUp = {
   initial: { opacity: 0, y: 24 },
