@@ -1,4 +1,4 @@
--- Executable PostgreSQL integration checks for migrations 001 through 007.
+-- Executable PostgreSQL integration checks for migrations 001 through 008.
 do $smoke$
 declare
   v_accepted boolean;
@@ -13,6 +13,7 @@ declare
   v_count integer;
   v_signal_id uuid;
   v_analysis_id uuid;
+  v_model_id uuid;
   v_i integer;
   v_now_ms bigint := (extract(epoch from now()) * 1000)::bigint;
 begin
@@ -384,7 +385,40 @@ begin
     where user_id = v_user_id and kind = 'ai_analysis';
   if v_count <> 3 then raise exception 'AI analysis should record both successes and the failure event'; end if;
 
+  -- ML registry writes are append-only and persist the full scoring artifact.
+  v_account_result := public.signaldesk_record_ml_model(
+    v_user_id,
+    jsonb_build_object(
+      'symbol','SOL/USDT','exchange','binance','timeframe','1h','market_type','SPOT',
+      'model_version','ml-smoke-v1','algorithm','logistic',
+      'feature_version','features-smoke-v1','labeling_version','labeling-smoke-v1',
+      'dataset_report',jsonb_build_object('rows',150),
+      'train_config',jsonb_build_object('validationFraction',0.3),
+      'train_rows',100,'validation_rows',50,'purged_rows',24,'embargo_bars',25,
+      'validation_fraction',0.3,'threshold',0.55,
+      'metrics',jsonb_build_object('accuracy',0.62),
+      'class_balance',jsonb_build_object('positive',55,'negative',95),
+      'selected_features',jsonb_build_array('rsi','macd'),
+      'standardizer',jsonb_build_object('mean',jsonb_build_array(0.1,0.2),'std',jsonb_build_array(1,1)),
+      'model_weights',jsonb_build_array(0.2,0.3),'model_bias',0.1,
+      'calibration',jsonb_build_object('method','platt'),
+      'walk_forward',jsonb_build_object('folds',3),
+      'validation_status','VALIDATED','trained_at',v_now_ms + 400
+    ),
+    12.5
+  );
+  v_model_id := (v_account_result->>'modelId')::uuid;
+  if v_model_id is null then raise exception 'ML artifact should be appended'; end if;
+  select count(*) into v_count from public.ml_models
+    where id = v_model_id and user_id = v_user_id
+      and model_version = 'ml-smoke-v1' and model_weights = array[0.2,0.3]::double precision[]
+      and selected_features = array['rsi','macd']::text[];
+  if v_count <> 1 then raise exception 'ML artifact arrays and metadata should persist exactly'; end if;
+  select count(*) into v_count from public.system_events
+    where user_id = v_user_id and kind = 'train_model' and created_at = v_now_ms + 400;
+  if v_count <> 1 then raise exception 'successful model training should record an event'; end if;
+
 end;
 $smoke$;
 
-select 'postgres migrations, auth/watchlist, paper-position, automatic-settlement, adaptive-feedback, and AI-analysis/event smoke checks passed' as status;
+select 'postgres migrations, auth/watchlist, paper-position, automatic-settlement, adaptive-feedback, AI-analysis/event, and ML-registry smoke checks passed' as status;
