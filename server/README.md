@@ -99,3 +99,8 @@ The paper read API also exposes authenticated `GET /api/v1/user/paper/stats?mark
 ## Adaptive signal feedback
 
 `POST /api/v1/signals/:signalId/feedback` accepts `{ "outcome": "win" | "loss" }` for a directional signal owned by the authenticated user. It reuses the canonical `planAdaptation` engine to plan category-specific win/loss post-states. Migration 006 applies the feedback marker, adaptive-weight post-states, and best-effort adaptation events in one service-role-only transaction. Row/advisory locks and expected-state checks prevent concurrent feedback from double-counting or overwriting a newer adaptive snapshot. A stale snapshot returns HTTP 409 so the client can retry after re-reading state. Duplicate feedback is idempotent.
+
+
+## AI signal analysis
+
+`POST /api/v1/signals/analyze` accepts a market scope and requires a recent signal for that exact user/symbol/exchange/timeframe/market. It reserves the existing per-user `ai_analysis` quota before generating the note. With `GROQ_API_KEY` configured it calls the configured Groq model (default `llama-3.3-70b-versatile)); without a key it produces the same deterministic rule-based desk note fallback as the Convex implementation. The note is upserted by user and market scope through migration 007. Success and failure events are recorded best-effort in the bounded `system_events` ledger.
