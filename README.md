@@ -85,6 +85,9 @@ tests)
 bun install
 bun convex dev --once   # push Convex functions + generate types
 bun run dev             # start the Vite dev server
+bun test                # run the unit-test suite
+bun run lint            # run ESLint
+bun run build           # type-check and create the production build
 ```
 
 ## Environment Variables
@@ -131,6 +134,13 @@ scripts/
 ├── train-model.ts        # reproducible training artifact (same pipeline as the action)
 └── walkforward.ts        # purged anchored walk-forward on real exchange history
 ```
+
+## Repository housekeeping
+
+Research datasets, phase registries, model artifacts, and audit reports are retained as
+versioned research evidence. They are not disposable build output. Generated local
+builds, dependency folders, coverage reports, and environment files should stay out of
+git; see `.gitignore`.
 
 ## Signal Flow
 
