@@ -1,4 +1,10 @@
 import { Hono } from "hono";
+import { authRoutes } from "./auth";
+import { userDataRoutes } from "./user-data";
+import { signalRoutes } from "./signals";
+import { mlRoutes } from "./ml";
+import { resolveAuthSession, type AuthenticatedSession } from "./auth";
+import { recordSystemEvent } from "./observability";
 import { cors } from "hono/cors";
 import {
   EXCHANGES,
@@ -16,12 +22,113 @@ import {
 const app = new Hono();
 
 const allowedOrigin = process.env.WEB_ORIGIN ?? "http://localhost:5173";
+
+// Register CORS before route handlers so auth cookies and preflight requests
+// receive the required headers on every API path.
+app.use("/api/v1/auth/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  if (c.req.method === "POST") {
+    const origin = c.req.header("origin");
+    if (origin && origin !== allowedOrigin) {
+      return c.json({ error: "Origin is not allowed." }, 403);
+    }
+  }
+  await next();
+});
+
+app.use("/api/v1/signals/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  if (c.req.method === "POST") {
+    const origin = c.req.header("origin");
+    if (origin && origin !== allowedOrigin) {
+      return c.json({ error: "Origin is not allowed." }, 403);
+    }
+  }
+  await next();
+});
+
+app.use("/api/v1/ml/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  if (c.req.method === "POST") {
+    const origin = c.req.header("origin");
+    if (origin && origin !== allowedOrigin) {
+      return c.json({ error: "Origin is not allowed." }, 403);
+    }
+  }
+  await next();
+});
+
+app.use("/api/v1/user/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  if (c.req.method === "POST" || c.req.method === "DELETE") {
+    const origin = c.req.header("origin");
+    if (origin && origin !== allowedOrigin) {
+      return c.json({ error: "Origin is not allowed." }, 403);
+    }
+  }
+  await next();
+});
+
+
+function observableAction(path: string, method: string): string | null {
+  if (method === "POST" && path === "/api/v1/signals/scan-all") return "scan_all";
+  if (method === "POST" && /^\/api\/v1\/signals\/scan\/[^/]+$/.test(path)) return "scan_one";
+  if (method === "POST" && path === "/api/v1/user/paper/account") return "paper_account";
+  if (method === "POST" && path === "/api/v1/user/paper/open") return "paper_open";
+  if (method === "POST" && /^\/api\/v1\/user\/paper\/[^/]+\/close$/.test(path)) return "paper_close";
+  if (method === "POST" && path === "/api/v1/user/paper/settle") return "paper_settle";
+  if ((method === "POST" || method === "DELETE") && path.startsWith("/api/v1/user/watchlist")) return "watchlist_write";
+  return null;
+}
+
+app.use("/api/v1/*", async (c, next) => {
+  const kind = observableAction(c.req.path, c.req.method);
+  if (!kind) {
+    await next();
+    return;
+  }
+  let session: AuthenticatedSession | null = null;
+  try { session = await resolveAuthSession(c.req.header("cookie")); }
+  catch { /* the route will return its own auth/service error */ }
+  const startedAt = Date.now();
+  await next();
+  if (!session || c.res.status >= 400) return;
+
+  let ok = true;
+  let detail = `HTTP ${c.res.status}`;
+  try {
+    const payload = await c.res.clone().json() as {
+      results?: Array<{ ok?: boolean; outcome?: string }>;
+    };
+    if (Array.isArray(payload.results)) {
+      const failures = payload.results.filter(item => item.ok === false || item.outcome === "SETTLEMENT_ERROR").length;
+      const noData = payload.results.filter(item => item.outcome === "NO_DATA").length;
+      ok = failures === 0;
+      detail = `${payload.results.length} item(s); ${failures} failed; ${noData} no-data`;
+    }
+  } catch {
+    // The status code is still a valid outcome if the response is not JSON.
+  }
+  await recordSystemEvent(session, {
+    kind,
+    ok,
+    durationMs: Date.now() - startedAt,
+    scope: c.req.path,
+    detail,
+  });
+});
+
+app.route("/api/v1/auth", authRoutes);
+app.route("/api/v1/user", userDataRoutes);
+app.route("/api/v1/signals", signalRoutes);
+app.route("/api/v1/ml", mlRoutes);
 app.use(
   "*",
   cors({
     origin: allowedOrigin,
-    allowMethods: ["GET", "OPTIONS"],
+    allowMethods: ["GET", "POST", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type"],
+    credentials: true,
     maxAge: 600,
   }),
 );
