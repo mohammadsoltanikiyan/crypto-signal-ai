@@ -44,6 +44,15 @@ describe("PostgreSQL migration safety", () => {
     expect(dataMigration).toContain("legacy_signal_id text");
   });
 
+  test("watchlist mutations are transactional and preserve legacy cleanup rules", () => {
+    expect(dataMigration).toContain("signaldesk_add_watchlist");
+    expect(dataMigration).toContain("pg_advisory_xact_lock");
+    expect(dataMigration).toContain("v_count >= 40");
+    expect(dataMigration).toContain("signaldesk_remove_watchlist");
+    expect(dataMigration).toContain("delete from public.signals");
+    expect(dataMigration).toContain("delete from public.adaptive_weights");
+  });
+
   test("all application data tables deny direct anonymous/authenticated access", () => {
     expect(dataMigration).toContain("from anon, authenticated");
     expect(dataMigration).toContain("to service_role");
