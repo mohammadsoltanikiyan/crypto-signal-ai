@@ -119,7 +119,7 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 | B6 | Paper position execution | Add authenticated open/close APIs; validate linked signal and market scope; obtain live quote/funding inputs; reuse canonical sizing, portfolio-risk, concentration, entry-guard, and settlement engines; atomically write positions/fills and update balances; prevent overspending, duplicate closes, and cross-user access. | Verified by CI on PR #12 head (run #49880699251); PR remains draft/open and unmerged. Manual open/close implemented; automatic settlement is in B7. |
 | B7 | Paper ledger and lifecycle parity | Reconcile account cash/equity/margin, fills, fees, slippage, funding, realized/unrealized PnL, closed history, and restart/retry behavior; add idempotency and concurrency tests. Port scheduled/automatic settlement only after explicit design and tests. | CI verified on PR #13 head (run #49881535958); PR remains draft/open and unmerged. User-triggered TP/SL/TIME settlement, live marks, stats/summary, and fill-history reads implemented; scheduling and broader ledger parity remain. |
 | B8 | Frontend integration | Switch auth, watchlists, scans, history, paper accounts/positions, and market data to Node APIs behind explicit configuration; handle loading/error/session-expiry states; no silent demo fallback when production configuration is missing. | CI verified on PR #14 implementation commit by run #49882576461; PR remains draft/open/unmerged. Standalone Node-backed watchlist/scan/paper workspace added; original Convex Dashboard remains unchanged when configured. |
-| B9 | Convex retirement | Inventory every remaining Convex query/mutation/action, scheduler, auth dependency, and persisted dataset; provide migration/export/import and reconciliation checks; remove Convex only after parity, user-data migration, rollback plan, and owner sign-off. | Inventory PR #15 drafted; PR #16 feedback and PR #17 AI analysis/event slices CI-verified. PR #18 adds Node ML training/registry, CI pending. No export/import or retirement performed; full observability, historical import, and cutover remain. |
+| B9 | Convex retirement | Inventory every remaining Convex query/mutation/action, scheduler, auth dependency, and persisted dataset; provide migration/export/import and reconciliation checks; remove Convex only after parity, user-data migration, rollback plan, and owner sign-off. | PR #15 inventory drafted; PR #16–#18 adaptive feedback, AI analysis, and ML training CI-verified. PR #19 adds general Node action events and event summaries, CI pending. No export/import or retirement performed; historical import and cutover remain. |
 | B10 | Deployment and operational readiness | Document required environment variables, PostgreSQL provisioning, migration order, email provider, API hosting, CORS/origin policy, health checks, logs/metrics, backup/restore, rollback, and deployment verification. | Planned; no production deployment or secrets changes without owner approval. |
 
 ### Immediate next steps (B6)
@@ -195,6 +195,16 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 - API tests cover authentication, scope validation, insufficient-history rejection and failure-event recording; PostgreSQL smoke tests cover artifact persistence and training event.
 - CI run #49886260720 started for PR #18 head and was in progress at the last check. Do not mark B9 ML training parity verified until it completes.
 - PR #16 and #17 remain draft/open/unmerged and their CI runs passed. PR #18 is not merged. No Convex export/import, production data movement, deployment, or Convex retirement has occurred.
+
+
+### B9 feature-parity update (2026-12-16, observability)
+
+- PR #18 ML training/registry CI passed on head with run #49886825639.
+- PR #19: `feat/node-observability-parity`, draft/open, stacked on PR #18. Adds a shared fail-safe event writer, successful-event instrumentation for watchlist writes/scans/paper account and position actions/settlement, and the shared 24-hour event-summary engine through an authenticated Node API.
+- AI analysis, adaptive feedback, and model training retain their explicit success/failure event recording; generic middleware skips them to avoid duplicate events.
+- The standalone workspace displays per-user 24-hour event counts, error rates, average latency, and p95 latency.
+- CI run #49887664246 started for PR #19 and was in progress at the last check. Do not mark B9 observability parity verified until it completes.
+- Remaining B9 work is now chiefly historical Convex export/import, identity and anonymous-account policy, reconciliation, production backup/rollback rehearsal, and explicit owner-approved cutover. Convex remains in place.
 
 ### Dependencies and merge sequence
 - PRs #5–#9 are a dependency chain as described by their actual base branches; verify live GitHub metadata before changing any base or branch.
