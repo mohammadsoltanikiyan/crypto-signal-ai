@@ -8,6 +8,7 @@ const positionMigration = readFileSync(new URL("./migrations/004_paper_positions
 const settlementMigration = readFileSync(new URL("./migrations/005_paper_settlement.sql", import.meta.url), "utf8");
 const feedbackMigration = readFileSync(new URL("./migrations/006_adaptive_feedback.sql", import.meta.url), "utf8");
 const aiMigration = readFileSync(new URL("./migrations/007_ai_analysis_events.sql", import.meta.url), "utf8");
+const mlMigration = readFileSync(new URL("./migrations/008_ml_model_registry.sql", import.meta.url), "utf8");
 
 describe("PostgreSQL migration safety", () => {
   test("auth tables are protected by RLS and service-only RPC permissions", () => {
@@ -135,6 +136,14 @@ describe("PostgreSQL migration safety", () => {
     expect(aiMigration).toContain("offset 500");
     expect(aiMigration).toContain("from public, anon, authenticated");
     expect(aiMigration).toContain("to service_role");
+  });
+
+  test("ML model registry is append-only and service-role only", () => {
+    expect(mlMigration).toContain("signaldesk_record_ml_model");
+    expect(mlMigration).toContain("insert into public.ml_models");
+    expect(mlMigration).toContain("to service_role");
+    expect(mlMigration).toContain("from public, anon, authenticated");
+    expect(mlMigration).toContain("signaldesk_record_system_event");
   });
 
   test("all application data tables deny direct anonymous/authenticated access", () => {
