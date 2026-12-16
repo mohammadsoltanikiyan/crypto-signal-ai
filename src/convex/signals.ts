@@ -16,6 +16,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import {
   EXCHANGES,
+  FUTURES_EXCHANGES,
   TIMEFRAMES,
   ML_HARD_BLOCK_PROB,
   ML_WARN_PROB,
@@ -512,23 +513,47 @@ async function scanOne(
   const exchange = item.exchange as ExchangeName;
   const timeframe = item.timeframe as Timeframe;
 
+  const candidates = (marketType === "FUTURES" ? FUTURES_EXCHANGES : EXCHANGES) as readonly ExchangeName[];
+  const orderedExchanges = [exchange, ...candidates.filter((candidate) => candidate !== exchange)]
+    .filter((candidate) => candidates.includes(candidate));
+  const attempts: string[] = [];
+
   if (marketType === "FUTURES") {
-    const data = await fetchFuturesData(exchange, item.symbol, timeframe);
-    if (!data) {
-      throw new Error(
-        `No futures market data for ${item.symbol} on ${exchange} ${timeframe}. Futures is supported on binance, bybit, okx only.`,
-      );
+    let selected: {
+      exchange: ExchangeName;
+      data: Awaited<ReturnType<typeof fetchFuturesData>>;
+      dq: DataQualityReport;
+      features: FeatureSet | undefined;
+    } | null = null;
+    for (const candidate of orderedExchanges) {
+      try {
+        const data = await fetchFuturesData(candidate, item.symbol, timeframe);
+        if (!data || !isUsableTicker(data.ticker)) {
+          attempts.push(`${candidate}: no usable futures snapshot`);
+          continue;
+        }
+        const { dq, features } = vetData(data.klines, item, candidate);
+        selected = { exchange: candidate, data, dq, features };
+        break;
+      } catch (error) {
+        attempts.push(`${candidate}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
-    const { dq, features } = vetData(data.klines, item, exchange);
+    if (!selected?.data) {
+      throw new Error(`No valid futures data for ${item.symbol} ${timeframe}. Attempts: ${attempts.join("; ")}`);
+    }
+    const effectiveItem = { ...item, exchange: selected.exchange };
+    const { data, dq, features } = selected;
     const weights =
-      weightsOverride ??
-      (await ctx.runQuery(internal.signals.loadWeightsInternal, {
-        exchange: item.exchange,
-        marketType,
-      }));
+      selected.exchange === exchange && weightsOverride
+        ? weightsOverride
+        : await ctx.runQuery(internal.signals.loadWeightsInternal, {
+            exchange: selected.exchange,
+            marketType,
+          });
     const result = runFuturesScan({
       symbol: item.symbol,
-      exchange: item.exchange,
+      exchange: selected.exchange,
       timeframe: item.timeframe,
       candles: data.klines,
       price: data.ticker.price,
@@ -543,10 +568,10 @@ async function scanOne(
       weights,
       features,
     });
-    const gated = await applyLiveMlGate(ctx, { ...item, marketType }, result, features);
+    const gated = await applyLiveMlGate(ctx, { ...effectiveItem, marketType }, result, features);
     await ctx.runMutation(internal.signals.insertSignalInternal, {
       ...signalInsertFields(
-        { ...item, marketType },
+        { ...effectiveItem, marketType },
         gated,
         data.ticker.price,
         data.ticker.changePct24h,
@@ -558,22 +583,41 @@ async function scanOne(
     return gated;
   }
 
-  const data = await fetchSpotData(exchange, item.symbol, timeframe);
-  if (!data) {
-    throw new Error(
-      `No market data for ${item.symbol} on ${exchange} ${timeframe}. Check that the pair is listed on this exchange.`,
-    );
+  let selected: {
+    exchange: ExchangeName;
+    data: Awaited<ReturnType<typeof fetchSpotData>>;
+    dq: DataQualityReport;
+    features: FeatureSet | undefined;
+  } | null = null;
+  for (const candidate of orderedExchanges) {
+    try {
+      const data = await fetchSpotData(candidate, item.symbol, timeframe);
+      if (!data || !isUsableTicker(data.ticker)) {
+        attempts.push(`${candidate}: no usable spot snapshot`);
+        continue;
+      }
+      const { dq, features } = vetData(data.klines, item, candidate);
+      selected = { exchange: candidate, data, dq, features };
+      break;
+    } catch (error) {
+      attempts.push(`${candidate}: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
-  const { dq, features } = vetData(data.klines, item, exchange);
+  if (!selected?.data) {
+    throw new Error(`No valid spot data for ${item.symbol} ${timeframe}. Attempts: ${attempts.join("; ")}`);
+  }
+  const effectiveItem = { ...item, exchange: selected.exchange };
+  const { data, dq, features } = selected;
   const weights =
-    weightsOverride ??
-    (await ctx.runQuery(internal.signals.loadWeightsInternal, {
-      exchange: item.exchange,
-      marketType,
-    }));
+    selected.exchange === exchange && weightsOverride
+      ? weightsOverride
+      : await ctx.runQuery(internal.signals.loadWeightsInternal, {
+          exchange: selected.exchange,
+          marketType,
+        });
   const result = runSpotScan({
     symbol: item.symbol,
-    exchange: item.exchange,
+    exchange: selected.exchange,
     timeframe: item.timeframe,
     candles: data.klines,
     price: data.ticker.price,
@@ -581,10 +625,10 @@ async function scanOne(
     weights,
     features,
   });
-  const gated = await applyLiveMlGate(ctx, { ...item, marketType }, result, features);
+  const gated = await applyLiveMlGate(ctx, { ...effectiveItem, marketType }, result, features);
   await ctx.runMutation(internal.signals.insertSignalInternal, {
     ...signalInsertFields(
-      { ...item, marketType },
+      { ...effectiveItem, marketType },
       gated,
       data.ticker.price,
       data.ticker.changePct24h,
