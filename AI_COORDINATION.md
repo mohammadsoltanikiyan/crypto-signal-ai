@@ -53,8 +53,8 @@
 | A4. Release-readiness audit | Produce a checklist for security, configuration, migrations, data integrity, rollback, error handling, rate limits, observability, and operational readiness. | **Source review complete —** findings and release gates documented in PR #11; production verification remains outstanding. |
 | A5. Deployment readiness | Inspect deployment configuration and document required environment variables, build/start commands, health checks, migration order, rollback, and hosting prerequisites. | **Checklist documented —** real staging/deployment verification remains outstanding; no production deployment or secret changes. |
 | A6. Monitoring and operations review | Define useful health indicators, service availability, API latency/error rate, exchange-data freshness, job failures, database health, and alerting expectations. | **Design documented** in PR #11; dashboards, instrumentation, alert delivery, and runbooks remain unverified. |
-| A7. Documentation and handoff | Maintain this file, record decisions, test evidence, ownership boundaries, and unresolved blockers. | Owned by Agent A, with changes reflecting both agents' agreed status. |
-| A8. Independent final review | Review completed PRs for regressions, missing tests, unsafe defaults, migration hazards, and consistency with documented behavior. | Review only; do not modify the author's branch. |
+| A7. Documentation and handoff | Maintain this file, record decisions, test evidence, ownership boundaries, and unresolved blockers. | **In progress —** coordination and audit documents updated; continue tracking unresolved release gates. |
+| A8. Independent final review | Review completed PRs for regressions, missing tests, unsafe defaults, migration hazards, and consistency with documented behavior. | **Initial review complete —** signal-scan coverage, paper-ledger integrity, trusted-proxy IP, HTTP timeouts, and deployment gates documented in PR #11; repeat against later PR heads. |
 
 **Agent A explicitly does NOT own these implementation areas while Agent B is working on them:**
 - Node/Hono API routes, server runtime, API clients, and server bundling.
