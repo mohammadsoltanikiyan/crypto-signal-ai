@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowUpFromLine, BrainCircuit, CircleAlert, Loader2, LogOut, Plus, Radar, RefreshCw, ShieldCheck, Trash2, Wallet, X } from "lucide-react";
+import { Activity, ArrowUpFromLine, BrainCircuit, CircleAlert, Loader2, LogOut, Plus, Radar, RefreshCw, ShieldCheck, Trash2, Wallet, X } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -231,13 +231,12 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
               {watchlist.length === 0 && <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground lg:col-span-2">Your watchlist is empty. Add a pair to start scanning.</div>}
             </div>
 
-            <div className="grid gap-2 sm:grid-cols-2">{models.slice(0,6).map(model => <div key={model.id} className="rounded-xl border border-border/70 bg-card/50 p-3 text-xs"><div className="flex items-center justify-between gap-2"><span className="font-semibold">{model.symbol}</span><span className="rounded bg-muted px-2 py-0.5 text-[10px]">{model.validation_status ?? "—"}</span></div><p className="mt-1 text-muted-foreground">{model.exchange.toUpperCase()} · {model.timeframe} · {model.market_type}</p><p className="mt-1 truncate text-muted-foreground">{model.model_version} · {date(model.trained_at)}</p></div>)}{models.length===0 && <p className="rounded-xl border border-dashed border-border p-5 text-center text-sm text-muted-foreground sm:col-span-2">No trained model artifacts yet.</p>}</div>
             <div className="flex items-center justify-between gap-3"><div><h2 className="text-base font-semibold">Recent signals</h2><p className="text-xs text-muted-foreground">Only signals with LONG/SHORT direction can be sent to the paper engine.</p></div><Button variant="outline" size="sm" onClick={() => void runAction("signals-refresh", async () => { await refreshWorkspace(); })} disabled={!!busy}><RefreshCw className="mr-2 size-3.5" /> Refresh signals</Button></div>
             <div className="space-y-3">
               {signals.slice(0,20).map(signal => (
                 <Card key={signal.id} className="border-border/70 bg-card/60"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{signal.symbol}</span><span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${signal.side === "LONG" ? "bg-gate-pass/10 text-gate-pass" : signal.side === "SHORT" ? "bg-gate-block/10 text-gate-block" : "bg-muted text-muted-foreground"}`}>{signal.side}</span><span className="rounded bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">{signal.gate}</span><span className="text-[10px] text-muted-foreground">{signal.market_type}</span></div><p className="mt-1 text-xs text-muted-foreground">{signal.exchange.toUpperCase()} · {signal.timeframe} · score {money(signal.score)} · probability {money(signal.probability)}%</p><p className="mt-1 text-[11px] text-muted-foreground">Price {price(signal.price)} · SL {price(signal.stop_loss)} · TP {price(signal.take_profit)}</p></div>
-                  <div className="flex flex-wrap gap-1">undefined</div>
+                  <div className="flex flex-wrap gap-1">{signal.side === "LONG" || signal.side === "SHORT" ? <Button size="sm" onClick={() => void handleOpen(signal)} disabled={!!busy || signal.gate === "BLOCK" || signal.risk_verdict === "REJECTED" || !account || signal.market_type !== marketType}><ArrowUpFromLine className="mr-1.5 size-3.5" /> Paper {signal.side}</Button> : null}</div>
                 </CardContent></Card>
               ))}
               {signals.length === 0 && <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No signal history yet. Scan your watchlist.</div>}
