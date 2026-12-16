@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 
 const authMigration = readFileSync(new URL("./migrations/001_auth.sql", import.meta.url), "utf8");
 const dataMigration = readFileSync(new URL("./migrations/002_user_data.sql", import.meta.url), "utf8");
+const paperMigration = readFileSync(new URL("./migrations/003_paper_account.sql", import.meta.url), "utf8");
 
 describe("PostgreSQL migration safety", () => {
   test("auth tables are protected by RLS and service-only RPC permissions", () => {
@@ -71,6 +72,16 @@ describe("PostgreSQL migration safety", () => {
     expect(dataMigration).toContain("signaldesk_remove_watchlist");
     expect(dataMigration).toContain("delete from public.signals");
     expect(dataMigration).toContain("delete from public.adaptive_weights");
+  });
+
+  test("paper account reset is transactional and refuses open-position resets", () => {
+    expect(paperMigration).toContain("signaldesk_reset_paper_account");
+    expect(paperMigration).toContain("pg_advisory_xact_lock");
+    expect(paperMigration).toContain("for update");
+    expect(paperMigration).toContain("v_open_count > 0");
+    expect(paperMigration).toContain("'OPEN_POSITIONS'");
+    expect(paperMigration).toContain("from public, anon, authenticated");
+    expect(paperMigration).toContain("to service_role");
   });
 
   test("all application data tables deny direct anonymous/authenticated access", () => {
