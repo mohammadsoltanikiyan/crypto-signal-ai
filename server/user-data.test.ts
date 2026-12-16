@@ -137,6 +137,53 @@ describe("user-scoped watchlist API", () => {
     });
   });
 
+  test("returns an existing row idempotently for a duplicate watchlist add", async () => {
+    configureEnv();
+    mockSessionThen((url) => {
+      if (url.includes("/rpc/signaldesk_add_watchlist")) {
+        return Response.json({
+          item: { id: "8a6c7d80-2222-4222-8222-222222222222", symbol: "BTC/USDT" },
+          duplicate: true,
+        });
+      }
+      throw new Error("Unexpected database request");
+    });
+
+    const response = await app.request("/api/v1/user/watchlist", {
+      method: "POST",
+      headers: {
+        Cookie: "signaldesk_session=valid-session",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ symbol: "BTC/USDT", exchange: "mexc", timeframe: "1h" }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ duplicate: true });
+  });
+
+  test("enforces the 40-item watchlist limit returned by the database transaction", async () => {
+    configureEnv();
+    mockSessionThen((url) => {
+      if (url.includes("/rpc/signaldesk_add_watchlist")) {
+        return Response.json({ error: "WATCHLIST_LIMIT" });
+      }
+      throw new Error("Unexpected database request");
+    });
+
+    const response = await app.request("/api/v1/user/watchlist", {
+      method: "POST",
+      headers: {
+        Cookie: "signaldesk_session=valid-session",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ symbol: "BTC/USDT", exchange: "mexc", timeframe: "1h" }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "Watchlist is full (40 pairs maximum).",
+    });
+  });
+
   test("scopes deletion to the current user", async () => {
     configureEnv();
     let deleteUrl = "";
