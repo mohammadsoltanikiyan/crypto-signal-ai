@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import {
   EXCHANGES,
@@ -23,6 +22,7 @@ import {
   fundingPaidQuote,
 } from "../src/engine/portfolio";
 import { netReturnPctOf } from "../src/engine/labeling";
+import { STRATEGY_VERSION } from "../src/engine/weightConfig";
 import {
   MAX_LEVERAGE_FUTURES,
   RISK_PER_TRADE_PCT,
@@ -120,6 +120,7 @@ app.post("/open", async (c) => {
     return c.json({ error: "Invalid stop, target, or leverage." }, 400);
   }
   const signalId = typeof body.signalId === "string" ? body.signalId : undefined;
+  let signalMlModelVersion: string | null = null;
 
   try {
     const allowed = await reserveAction(session, "scan_all");
@@ -155,6 +156,7 @@ app.post("/open", async (c) => {
       if (!signalResponse.ok) return c.json({ error: "Could not validate origin signal." }, 503);
       const signalRows = await signalResponse.json() as Array<{ id: string; ml_model_version?: string | null }>;
       if (!signalRows[0]) return c.json({ error: "Origin signal not found or does not match this trade." }, 404);
+      signalMlModelVersion = signalRows[0].ml_model_version ?? null;
     }
 
     const openQuery = new URLSearchParams({
@@ -261,7 +263,7 @@ app.post("/open", async (c) => {
       entry_volume_ref_pct: adv ? plan.notional / adv : null,
       slippage_note: plan.slippageNote ?? fundingNote,
       funding_pct_per_8h: scope.marketType === "FUTURES" ? fundingPctPer8h : null,
-      strategy_version: null, ml_model_version: null,
+      strategy_version: STRATEGY_VERSION, ml_model_version: signalMlModelVersion,
       base_asset: fp.base, quote_asset: fp.quote, corr_version: CORR_VERSION,
       idempotency_key: idempotencyKey,
     };
