@@ -69,8 +69,17 @@ begin
      or (p_position->>'qty')::double precision in ('NaN'::double precision, 'Infinity'::double precision, '-Infinity'::double precision)
      or (p_position->>'entry_price')::double precision in ('NaN'::double precision, 'Infinity'::double precision, '-Infinity'::double precision)
      or (p_position->>'notional')::double precision in ('NaN'::double precision, 'Infinity'::double precision, '-Infinity'::double precision)
+     or (p_position->>'stop_loss')::double precision in ('NaN'::double precision, 'Infinity'::double precision, '-Infinity'::double precision)
+     or (p_position->>'take_profit')::double precision in ('NaN'::double precision, 'Infinity'::double precision, '-Infinity'::double precision)
      or (p_position->>'leverage')::double precision < 1
      or (p_position->>'leverage')::double precision > 20
+     or abs(v_margin - (p_position->>'notional')::double precision / (p_position->>'leverage')::double precision)
+          > greatest(0.0000001, v_margin * 0.000001)
+     or (p_position->>'max_holding_bars')::integer <= 0
+     or (p_position->>'bar_ms')::bigint <= 0
+     or (p_position->>'entry_time')::bigint <= 0
+     or (p_position->>'fees_pct')::double precision < 0
+     or (p_position->>'slippage_pct')::double precision < 0
      or (p_position->>'side' = 'LONG' and (p_position->>'stop_loss')::double precision >= (p_position->>'entry_price')::double precision)
      or (p_position->>'side' = 'SHORT' and (p_position->>'stop_loss')::double precision <= (p_position->>'entry_price')::double precision)
      or (p_position->>'side' = 'LONG' and (p_position->>'take_profit')::double precision <= (p_position->>'entry_price')::double precision)
