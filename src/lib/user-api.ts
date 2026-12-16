@@ -188,3 +188,11 @@ export async function submitSignalFeedback(signalId: string, outcome: "win" | "l
     { method: "POST", body: JSON.stringify({ outcome }) },
   );
 }
+
+export async function analyzeSignal(input: {
+  symbol: string; exchange: string; timeframe: string; marketType: MarketType;
+}) {
+  return request<{ summary: string; model: string }>("signals/analyze", {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
