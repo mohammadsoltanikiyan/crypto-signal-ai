@@ -117,7 +117,7 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 | B4 | Signal scanning API | Authenticated scan-one/scan-all routes; reuse existing SPOT/FUTURES scoring and ML gates; exchange/data-quality guards; persist scoped signal history; bounded sequential bulk scans. | PR #8 open; CI run previously reported successful. |
 | B5 | Paper account lifecycle | Safe account create/reset; reject reset with open positions; preserve closed history; enforce SPOT 1x and bounded FUTURES leverage. | PR #9 open; CI run previously reported successful. |
 | B6 | Paper position execution | Add authenticated open/close APIs; validate linked signal and market scope; obtain live quote/funding inputs; reuse canonical sizing, portfolio-risk, concentration, entry-guard, and settlement engines; atomically write positions/fills and update balances; prevent overspending, duplicate closes, and cross-user access. | In progress; PR #12 draft open, atomic manual open/close slice implemented; CI pending and automatic barrier settlement remains for B7. |
-| B7 | Paper ledger and lifecycle parity | Reconcile account cash/equity/margin, fills, fees, slippage, funding, realized/unrealized PnL, closed history, and restart/retry behavior; add idempotency and concurrency tests. Port scheduled/automatic settlement only after explicit design and tests. | Planned after B6. |
+| B7 | Paper ledger and lifecycle parity | Reconcile account cash/equity/margin, fills, fees, slippage, funding, realized/unrealized PnL, closed history, and restart/retry behavior; add idempotency and concurrency tests. Port scheduled/automatic settlement only after explicit design and tests. | In progress; PR #13 draft adds user-triggered TP/SL/TIME settlement and live marks; CI pending. Broader ledger/fill-history parity remains. |
 | B8 | Frontend integration | Switch auth, watchlists, scans, history, paper accounts/positions, and market data to Node APIs behind explicit configuration; handle loading/error/session-expiry states; no silent demo fallback when production configuration is missing. | Blocked on stable API/auth/data contracts from B2–B7. |
 | B9 | Convex retirement | Inventory every remaining Convex query/mutation/action, scheduler, auth dependency, and persisted dataset; provide migration/export/import and reconciliation checks; remove Convex only after parity, user-data migration, rollback plan, and owner sign-off. | Planned; do not remove Convex early. |
 | B10 | Deployment and operational readiness | Document required environment variables, PostgreSQL provisioning, migration order, email provider, API hosting, CORS/origin policy, health checks, logs/metrics, backup/restore, rollback, and deployment verification. | Planned; no production deployment or secrets changes without owner approval. |
@@ -140,6 +140,16 @@ These are coordination categories inferred from visible PR scopes. Agent B owns 
 - Migration 004 adds service-role-only PostgreSQL RPCs. Open locks the account, rechecks available cash/position/margin caps, inserts position + ENTRY fill, and debits margin in one transaction. Close locks account + position, prevents a second close, appends EXIT fill, releases margin, and realizes net PnL in one transaction. Open requests require an idempotency UUID.
 - Added migration structure tests, API validation tests, PostgreSQL lifecycle smoke coverage, CI migration application, and API docs.
 - Verification status: no GitHub Actions run or commit status was returned for PR #12's latest head at this update. Do not mark B6 verified until the workflow actually completes. No frontend cutover, automatic TP/SL/time-bar settlement port, or production deployment is included.
+
+
+### B7 implementation update (2026-12-16)
+
+- PR #13: `feat/node-paper-settlement-api`, stacked on PR #12; draft/open, not merged.
+- Added authenticated `POST /api/v1/user/paper/settle`, processing the current user's open positions sequentially and respecting the existing `scan_all` rate limit.
+- Reuses the canonical `settlePaperPosition` engine for pessimistic TP/SL barrier ordering, TIME exits, adverse exit slippage, fees, funding, MFE/MAE, and unrealized mark calculations. Missing candle history returns `NO_DATA`; positions are not force-closed.
+- Migration 005 adds account/position-locked, service-role-only RPCs for mark updates and TP/SL/TIME settlement. The settlement RPC checks the realized PnL identity, appends one EXIT fill, releases margin, and rejects repeated closes.
+- This is user-triggered settlement only; no scheduler/cron was added. Fill-history read API, comprehensive account-ledger reconciliation, concurrency tests, and operational scheduling remain outstanding.
+- Verification status: no GitHub Actions run or commit status was returned for PR #13's latest head at this update. Do not mark B7 verified. PR #13 depends on PR #12; PR #12 depends on PR #9.
 
 ### Dependencies and merge sequence
 - PRs #5–#9 are a dependency chain as described by their actual base branches; verify live GitHub metadata before changing any base or branch.
