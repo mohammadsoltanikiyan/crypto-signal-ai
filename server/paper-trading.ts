@@ -37,6 +37,10 @@ import {
 import {
   CORR_VERSION,
   assessConcentrationEntry,
+  concentrationReport,
+  MAX_BASE_CONCENTRATION_PCT,
+  MAX_GROUP_CONCENTRATION_PCT,
+  MAX_EFFECTIVE_OPEN_RISK_PCT,
   fingerprintOf,
 } from "../src/engine/correlation";
 import { resolveAuthSession, type AuthenticatedSession } from "./auth";
@@ -99,6 +103,144 @@ async function reserveAction(session: AuthenticatedSession, kind: "scan_one" | "
     p_now_ms: Date.now(),
   });
 }
+
+
+function requestedMarketType(value: string | undefined): MarketType | null {
+  const marketType = (value ?? "SPOT").toUpperCase();
+  return marketType === "SPOT" || marketType === "FUTURES" ? marketType : null;
+}
+
+app.get("/stats", async (c) => {
+  let session: AuthenticatedSession | null;
+  try { session = await requireSession(c.req.header("cookie")); }
+  catch { return c.json({ error: "Authentication service is unavailable." }, 503); }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  const marketType = requestedMarketType(c.req.query("marketType"));
+  if (!marketType) return c.json({ error: "marketType must be SPOT or FUTURES." }, 400);
+  try {
+    const aq = new URLSearchParams({ user_id: `eq.${session.user.id}`, market_type: `eq.${marketType}`, select: "*", limit: "1" });
+    const ar = await dbRequest(session, `paper_accounts?${aq}`);
+    if (!ar.ok) return c.json({ error: "Could not load paper account." }, 503);
+    const accounts = await ar.json() as Array<Record<string, unknown>>;
+    const account = accounts[0];
+    if (!account) return c.json({ stats: null });
+    const pq = new URLSearchParams({ user_id: `eq.${session.user.id}`, account_id: `eq.${account.id}`, select: "status,pnl_quote,unrealized_pnl_quote,margin_req,fees_quote,funding_paid" });
+    const pr = await dbRequest(session, `paper_positions?${pq}`);
+    if (!pr.ok) return c.json({ error: "Could not load paper history." }, 503);
+    const rows = await pr.json() as Array<Record<string, unknown>>;
+    const open = rows.filter(row => row.status === "OPEN");
+    const closed = rows.filter(row => row.status === "CLOSED");
+    const wins = closed.filter(row => Number(row.pnl_quote ?? 0) > 0);
+    const losses = closed.filter(row => Number(row.pnl_quote ?? 0) <= 0);
+    const grossWinQuote = wins.reduce((sum,row) => sum + Number(row.pnl_quote ?? 0),0);
+    const grossLossQuote = -losses.reduce((sum,row) => sum + Number(row.pnl_quote ?? 0),0);
+    return c.json({ stats: {
+      startingEquity: Number(account.starting_equity),
+      cashQuote: Number(account.cash_quote),
+      openCount: open.length,
+      openUnrealizedQuote: open.reduce((sum,row) => sum + Number(row.unrealized_pnl_quote ?? 0),0),
+      openMargin: open.reduce((sum,row) => sum + Number(row.margin_req ?? 0),0),
+      closedCount: closed.length,
+      winCount: wins.length,
+      lossCount: losses.length,
+      winRate: closed.length ? wins.length / closed.length : null,
+      grossWinQuote, grossLossQuote,
+      profitFactor: grossLossQuote > 0 ? grossWinQuote / grossLossQuote : null,
+      totalFeesQuote: closed.reduce((sum,row) => sum + Number(row.fees_quote ?? 0),0),
+      totalFundingQuote: closed.reduce((sum,row) => sum + Number(row.funding_paid ?? 0),0),
+      realizedPnlQuote: closed.reduce((sum,row) => sum + Number(row.pnl_quote ?? 0),0),
+    }});
+  } catch {
+    return c.json({ error: "Could not calculate paper statistics." }, 503);
+  }
+});
+
+app.get("/summary", async (c) => {
+  let session: AuthenticatedSession | null;
+  try { session = await requireSession(c.req.header("cookie")); }
+  catch { return c.json({ error: "Authentication service is unavailable." }, 503); }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  const marketType = requestedMarketType(c.req.query("marketType"));
+  if (!marketType) return c.json({ error: "marketType must be SPOT or FUTURES." }, 400);
+  try {
+    const aq = new URLSearchParams({ user_id: `eq.${session.user.id}`, market_type: `eq.${marketType}`, select: "*", limit: "1" });
+    const ar = await dbRequest(session, `paper_accounts?${aq}`);
+    if (!ar.ok) return c.json({ error: "Could not load paper account." }, 503);
+    const accounts = await ar.json() as Array<Record<string, unknown>>;
+    const account = accounts[0];
+    if (!account) return c.json({ summary: null });
+    const pq = new URLSearchParams({ user_id: `eq.${session.user.id}`, account_id: `eq.${account.id}`, select: "status,symbol,side,entry_price,stop_loss,qty,notional,margin_req,unrealized_pnl_quote,pnl_quote" });
+    const pr = await dbRequest(session, `paper_positions?${pq}`);
+    if (!pr.ok) return c.json({ error: "Could not load paper positions." }, 503);
+    const rows = await pr.json() as Array<Record<string, unknown>>;
+    const open = rows.filter(row => row.status === "OPEN");
+    const closed = rows.filter(row => row.status === "CLOSED");
+    const equity = Number(account.cash_quote);
+    const book = open.map(row => ({
+      symbol: String(row.symbol), side: String(row.side) as Side,
+      riskAmount: Math.abs(Number(row.entry_price) - Number(row.stop_loss)) * Number(row.qty),
+    }));
+    const report = concentrationReport(book, equity);
+    return c.json({ summary: {
+      equity,
+      marginUsed: open.reduce((sum,row) => sum + Number(row.margin_req ?? 0),0),
+      marginAvailable: Math.max(0,equity),
+      leverageInUse: open.length
+        ? open.reduce((sum,row) => sum + Number(row.notional ?? 0),0) /
+          Math.max(1e-9,open.reduce((sum,row) => sum + Number(row.margin_req ?? 0),0))
+        : 0,
+      openCount: open.length,
+      unrealizedPnlQuote: open.reduce((sum,row) => sum + Number(row.unrealized_pnl_quote ?? 0),0),
+      realizedPnlQuote: closed.reduce((sum,row) => sum + Number(row.pnl_quote ?? 0),0),
+      grossOpenRiskQuote: report.grossRiskQuote,
+      grossOpenRiskPct: equity > 0 ? report.grossRiskQuote / equity * 100 : 0,
+      effectiveOpenRiskQuote: report.effectiveRiskQuote,
+      effectiveOpenRiskPct: equity > 0 ? report.effectiveRiskQuote / equity * 100 : 0,
+      caps: {
+        maxBasePct: MAX_BASE_CONCENTRATION_PCT,
+        maxGroupPct: MAX_GROUP_CONCENTRATION_PCT,
+        maxEffectivePct: MAX_EFFECTIVE_OPEN_RISK_PCT,
+      },
+      hhiBase: report.hhiBase,
+      perBase: report.perBase.slice(0,8),
+      perTheme: report.perTheme.slice(0,8),
+      perQuote: report.perQuote.slice(0,8),
+      corrVersion: CORR_VERSION,
+    }});
+  } catch {
+    return c.json({ error: "Could not calculate paper portfolio summary." }, 503);
+  }
+});
+
+app.get("/:positionId/fills", async (c) => {
+  let session: AuthenticatedSession | null;
+  try { session = await requireSession(c.req.header("cookie")); }
+  catch { return c.json({ error: "Authentication service is unavailable." }, 503); }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  const positionId = c.req.param("positionId");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(positionId)) {
+    return c.json({ error: "Invalid position ID." }, 400);
+  }
+  try {
+    const positionQuery = new URLSearchParams({
+      id: `eq.${positionId}`, user_id: `eq.${session.user.id}`,
+      select: "id", limit: "1",
+    });
+    const positionResponse = await dbRequest(session, `paper_positions?${positionQuery}`);
+    if (!positionResponse.ok) return c.json({ error: "Could not load paper position." }, 503);
+    const positions = await positionResponse.json() as unknown[];
+    if (!positions[0]) return c.json({ error: "Paper position not found." }, 404);
+    const fillsQuery = new URLSearchParams({
+      position_id: `eq.${positionId}`, user_id: `eq.${session.user.id}`,
+      select: "*", order: "created_at.asc",
+    });
+    const fillsResponse = await dbRequest(session, `paper_fills?${fillsQuery}`);
+    if (!fillsResponse.ok) return c.json({ error: "Could not load paper fills." }, 503);
+    return c.json({ fills: await fillsResponse.json() });
+  } catch {
+    return c.json({ error: "Could not load paper fills." }, 503);
+  }
+});
 
 app.post("/open", async (c) => {
   let session: AuthenticatedSession | null;
