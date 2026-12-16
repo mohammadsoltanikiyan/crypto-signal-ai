@@ -98,6 +98,25 @@ begin
     where user_id = v_user_id and symbol = 'BTC/USDT' and exchange = 'mexc';
   if v_count <> 0 then raise exception 'removing watchlist should clear matching adaptive weights'; end if;
 
+  -- Cost-bearing action slots are reserved atomically and respect per-kind caps.
+  for v_i in 1..6 loop
+    if not public.signaldesk_reserve_action(v_user_id, 'scan_all', v_now_ms + v_i) then
+      raise exception 'scan_all reservation % should be accepted', v_i;
+    end if;
+  end loop;
+  if public.signaldesk_reserve_action(v_user_id, 'scan_all', v_now_ms + 7) then
+    raise exception 'scan_all reservation beyond the six-per-ten-minute cap should be rejected';
+  end if;
+
+  for v_i in 1..5 loop
+    if not public.signaldesk_reserve_action(v_user_id, 'train_model', v_now_ms + 100 + v_i) then
+      raise exception 'train_model reservation % should be accepted', v_i;
+    end if;
+  end loop;
+  if public.signaldesk_reserve_action(v_user_id, 'train_model', v_now_ms + 106) then
+    raise exception 'train_model reservation beyond the five-per-hour cap should be rejected';
+  end if;
+
   for v_i in 1..40 loop
     v_item := public.signaldesk_add_watchlist(
       v_user_id,
