@@ -4,9 +4,11 @@ import {
   FUTURES_EXCHANGES,
   TIMEFRAMES,
   fetchFundingRatePct,
+  fetchKlinesHistory,
   fetchTicker,
   isUsableTicker,
   LIVE_TICKER_CACHE_TTL_MS,
+  timeUnitFor,
   type ExchangeName,
   type Timeframe,
 } from "../src/convex/exchanges";
@@ -20,6 +22,8 @@ import {
   planPaperEntry,
   entryGuards,
   fundingPaidQuote,
+  settlePaperPosition,
+  type PaperPositionSpec,
 } from "../src/engine/portfolio";
 import { netReturnPctOf } from "../src/engine/labeling";
 import { STRATEGY_VERSION } from "../src/engine/weightConfig";
@@ -371,6 +375,147 @@ app.post("/:positionId/close", async (c) => {
     });
   } catch {
     return c.json({ error: "Could not close paper position." }, 503);
+  }
+});
+
+
+app.post("/settle", async (c) => {
+  let session: AuthenticatedSession | null;
+  try { session = await requireSession(c.req.header("cookie")); }
+  catch { return c.json({ error: "Authentication service is unavailable." }, 503); }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+
+  let body: { marketType?: unknown };
+  try { body = await c.req.json(); }
+  catch { return c.json({ error: "Invalid request body." }, 400); }
+  const marketType = typeof body.marketType === "string" ? body.marketType.toUpperCase() : "";
+  if (marketType !== "SPOT" && marketType !== "FUTURES") {
+    return c.json({ error: "marketType must be SPOT or FUTURES." }, 400);
+  }
+
+  try {
+    const allowed = await reserveAction(session, "scan_all");
+    if (!allowed) return c.json({ error: "Paper settlement rate limit reached." }, 429);
+    const query = new URLSearchParams({
+      user_id: `eq.${session.user.id}`,
+      market_type: `eq.${marketType}`,
+      status: "eq.OPEN",
+      select: "*",
+      order: "entry_time.asc",
+    });
+    const response = await dbRequest(session, `paper_positions?${query}`);
+    if (!response.ok) return c.json({ error: "Could not load open paper positions." }, 503);
+    const positions = await response.json() as Array<Record<string, unknown>>;
+    const results: Array<Record<string, unknown>> = [];
+
+    // Sequential exchange requests preserve the existing venue rate-limit discipline.
+    for (const pos of positions) {
+      const symbol = String(pos.symbol);
+      const exchange = String(pos.exchange) as ExchangeName;
+      try {
+        const requested = Math.min(PAPER_MAX_HOLDING_BARS + 10, exchange === "okx" ? 300 : 1000);
+        const raw = await fetchKlinesHistory(
+          exchange, symbol, String(pos.timeframe) as Timeframe,
+          String(pos.market_type) as MarketType, requested,
+        );
+        if (!raw?.length) {
+          results.push({ positionId: pos.id, symbol, outcome: "NO_DATA", pnlQuote: null });
+          continue;
+        }
+        const candles = timeUnitFor(exchange) === "s"
+          ? raw.map(k => ({ ...k, time: k.time * 1000 }))
+          : raw;
+        const spec: PaperPositionSpec = {
+          side: String(pos.side) as Side,
+          entryPrice: Number(pos.entry_price),
+          qty: Number(pos.qty),
+          notional: Number(pos.notional),
+          leverage: Number(pos.leverage),
+          tp: Number(pos.take_profit),
+          sl: Number(pos.stop_loss),
+          maxHoldingBars: Number(pos.max_holding_bars),
+          entryTime: Number(pos.entry_time),
+          feesPct: Number(pos.fees_pct),
+          slippagePct: Number(pos.slippage_pct),
+          fundingPctPer8h: Number(pos.funding_pct_per_8h ?? 0),
+          advQuote24h: pos.entry_volume_ref_pct != null && Number(pos.entry_volume_ref_pct) > 0
+            ? Number(pos.notional) / Number(pos.entry_volume_ref_pct)
+            : undefined,
+          barMs: Number(pos.bar_ms),
+        };
+        const settled = settlePaperPosition(candles, spec);
+        if (settled.outcome === "OPEN") {
+          if (settled.lastPrice != null) {
+            const marked = await dbRpc<{ error?: string }>(
+              session, "signaldesk_mark_paper_position",
+              {
+                p_user_id: session.user.id,
+                p_position_id: String(pos.id),
+                p_mark: {
+                  mark_price: settled.lastPrice,
+                  unrealized_pnl_quote: settled.unrealizedPnlQuote,
+                },
+              },
+            );
+            results.push({
+              positionId: pos.id, symbol,
+              outcome: marked.error ?? "OPEN",
+              pnlQuote: settled.unrealizedPnlQuote,
+              markPrice: settled.lastPrice,
+            });
+          } else {
+            results.push({ positionId: pos.id, symbol, outcome: "OPEN_NO_MARK", pnlQuote: null });
+          }
+          continue;
+        }
+
+        const exitPrice = settled.exitPrice!;
+        const exitNotional = Number(pos.qty) * exitPrice;
+        const feesPct = Number(pos.fees_pct);
+        const exitFeeQuote = feesPct * exitNotional;
+        const volumeRefPct = pos.entry_volume_ref_pct != null && Number(pos.entry_volume_ref_pct) > 0
+          ? exitNotional / (Number(pos.notional) / Number(pos.entry_volume_ref_pct))
+          : null;
+        const applied = await dbRpc<{
+          error?: string;
+          position?: Record<string, unknown>;
+          account?: Record<string, unknown>;
+          pnl_quote?: number;
+        }>(session, "signaldesk_settle_paper_position", {
+          p_user_id: session.user.id,
+          p_position_id: String(pos.id),
+          p_settlement: {
+            outcome: settled.outcome,
+            raw_exit_price: settled.rawExitPrice,
+            exit_price: exitPrice,
+            notional_quote: exitNotional,
+            exit_fee_quote: exitFeeQuote,
+            fees_quote: settled.feesQuote,
+            funding_paid: settled.fundingPaid,
+            pnl_quote: settled.pnlQuote,
+            gross_return_pct: settled.grossReturnPct,
+            net_return_pct: settled.netReturnPct,
+            mfe_pct: settled.mfePct,
+            mae_pct: settled.maePct,
+            bars_held: settled.barsHeld,
+            exit_slippage_pct: settled.exitSlippagePct,
+            volume_ref_pct: volumeRefPct,
+            exit_time: settled.exitTime,
+          },
+        });
+        results.push({
+          positionId: pos.id, symbol,
+          outcome: applied.error ?? settled.outcome,
+          pnlQuote: applied.pnl_quote ?? settled.pnlQuote,
+          position: applied.position,
+        });
+      } catch {
+        results.push({ positionId: pos.id, symbol, outcome: "SETTLEMENT_ERROR", pnlQuote: null });
+      }
+    }
+    return c.json({ marketType, processed: positions.length, results });
+  } catch {
+    return c.json({ error: "Could not settle paper positions." }, 503);
   }
 });
 
