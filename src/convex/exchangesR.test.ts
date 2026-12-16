@@ -11,6 +11,8 @@ import { describe, expect, test } from "bun:test";
 import {
   parseKlinesGeneric,
   normalizeClosedCandles,
+  isUsableTicker,
+  LIVE_TICKER_CACHE_TTL_MS,
   type KlineLayout,
 } from "./exchanges";
 import { checkCandleQuality, TF_MS } from "../engine/dataQuality";
@@ -222,5 +224,32 @@ describe("R: exact net accounting identity (mandate §17)", () => {
 
   test("funding absent → net = gross − fees (no hidden zero-policy)", () => {
     expect(netReturnPctOf({ grossReturn: 0.01, feeReturn: 0.0008 })).toBeCloseTo(0.01 - 0.0008, 12);
+  });
+});
+
+
+describe("Live ticker snapshot validation", () => {
+  test("accepts finite positive prices and finite market metrics", () => {
+    expect(isUsableTicker({ price: 65000, changePct24h: 1.25, quoteVolume24h: 2_000_000 })).toBe(true);
+    expect(isUsableTicker({ price: 0.00001, changePct24h: -2, quoteVolume24h: 0 })).toBe(true);
+  });
+
+  test("rejects missing, non-positive, or non-finite prices", () => {
+    expect(isUsableTicker(null)).toBe(false);
+    expect(isUsableTicker({ price: 0, changePct24h: 0, quoteVolume24h: 1 })).toBe(false);
+    expect(isUsableTicker({ price: -1, changePct24h: 0, quoteVolume24h: 1 })).toBe(false);
+    expect(isUsableTicker({ price: NaN, changePct24h: 0, quoteVolume24h: 1 })).toBe(false);
+    expect(isUsableTicker({ price: Infinity, changePct24h: 0, quoteVolume24h: 1 })).toBe(false);
+  });
+
+  test("rejects invalid change and volume fields", () => {
+    expect(isUsableTicker({ price: 1, changePct24h: NaN, quoteVolume24h: 1 })).toBe(false);
+    expect(isUsableTicker({ price: 1, changePct24h: 0, quoteVolume24h: Infinity })).toBe(false);
+    expect(isUsableTicker({ price: 1, changePct24h: 0, quoteVolume24h: -1 })).toBe(false);
+  });
+
+  test("uses a five-second live quote cache, shorter than scan cache", () => {
+    expect(LIVE_TICKER_CACHE_TTL_MS).toBe(5_000);
+    expect(LIVE_TICKER_CACHE_TTL_MS).toBeLessThan(2 * 60_000);
   });
 });

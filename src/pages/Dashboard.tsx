@@ -1,13 +1,13 @@
 // SignalDesk live terminal — produced by Mohammad Mahdi Soltani Kiyan
 // Reads and writes live data through Convex (watchlist, signals, adaptive
 // weights, paper trading, ML registry, observability ledger).
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useAction } from "convex/react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { EXCHANGES, TIMEFRAMES, supportsFutures } from "@/convex/exchanges";
+import { EXCHANGES, TIMEFRAMES, supportsFutures, type ExchangeName } from "@/convex/exchanges";
 import {
   adaptiveMultiplierInfo,
   shrunkWinRate,
@@ -76,6 +76,8 @@ type Signal = Doc<"signals">;
 type AdaptiveRow = Doc<"adaptiveWeights">;
 type Analysis = Doc<"aiAnalyses">;
 type MlModel = Doc<"mlModels">;
+
+type LiveQuoteView = { key: string; symbol: string; exchange: string; sourceExchange?: string; marketType: "SPOT" | "FUTURES"; available: boolean; price?: number; changePct24h?: number; observedAt?: number; };
 
 // Walk-forward outcome persisted as v.any() — read defensively (Phase 7).
 interface WalkForwardView {
@@ -2105,6 +2107,7 @@ export default function Dashboard() {
   const adaptive = useQuery(api.signals.getAdaptiveStats, {});
   const runScan = useAction(api.signals.runScanAction);
   const scanAll = useAction(api.signals.scanAllAction);
+  const fetchLiveQuotes = useAction(api.signals.getLiveQuotesAction);
   const analyze = useAction(api.signals.analyzeWithAI);
   const trainModel = useAction(api.ml.trainMetaModel);
   const feedback = useMutation(api.signals.giveFeedback);
@@ -2120,6 +2123,7 @@ export default function Dashboard() {
   const [trainingIds, setTrainingIds] = useState<Set<string>>(new Set());
   const [paperIds, setPaperIds] = useState<Set<string>>(new Set());
   const [bulkScanning, setBulkScanning] = useState(false);
+  const [liveQuotes, setLiveQuotes] = useState<LiveQuoteView[]>([]);
 
   const signalByKey = useMemo(() => {
     const map = new Map<string, Signal>();
@@ -2162,6 +2166,44 @@ export default function Dashboard() {
   }, [history]);
 
   const items = watchlist ?? [];
+  const quoteSubscriptions = useMemo(
+    () => items.map((item) => ({
+      symbol: item.symbol,
+      exchange: item.exchange as ExchangeName,
+      marketType: (item.marketType ?? "SPOT") as "SPOT" | "FUTURES",
+    })),
+    [items],
+  );
+
+  // Quotes refresh independently of scans. Failed refreshes clear the prior
+  // snapshot so stale values are never presented as live.
+  useEffect(() => {
+    if (!user || quoteSubscriptions.length === 0) {
+      setLiveQuotes([]);
+      return;
+    }
+    let cancelled = false;
+    let inFlight = false;
+    const refresh = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const result = await fetchLiveQuotes({ items: quoteSubscriptions });
+        if (!cancelled) setLiveQuotes(result as LiveQuoteView[]);
+      } catch {
+        if (!cancelled) setLiveQuotes([]);
+      } finally {
+        inFlight = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 15_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [user, quoteSubscriptions, fetchLiveQuotes]);
+
   const spotCount = items.filter((i) => (i.marketType ?? "SPOT") === "SPOT").length;
   const futuresCount = items.filter((i) => (i.marketType ?? "SPOT") === "FUTURES").length;
   const liveSignals = useMemo(
@@ -2531,6 +2573,54 @@ export default function Dashboard() {
                   </CardHeader>
                   <CardContent className="px-4 pb-4 sm:px-5">
                     <AddSymbolForm disabled={!watchlist} />
+                  </CardContent>
+                </Card>
+
+                <Card className="gap-0 border-border bg-card py-0">
+                  <CardHeader className="flex flex-row items-center justify-between gap-3 px-4 pb-3 pt-4 sm:px-5">
+                    <div>
+                      <CardTitle className="text-sm font-semibold tracking-tight">Live market prices</CardTitle>
+                      <p className="mt-1 text-xs text-muted-foreground">Independent 15-second quotes · scan snapshots remain unchanged.</p>
+                    </div>
+                    <span className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-[10px] font-medium text-emerald-500">LIVE POLL</span>
+                  </CardHeader>
+                  <CardContent className="grid gap-2 px-4 pb-4 sm:grid-cols-2 sm:px-5 xl:grid-cols-3">
+                    {items.map((item) => {
+                      const quoteKey = `${item.symbol}|${item.exchange}|${item.marketType ?? "SPOT"}`;
+                      const quote = liveQuotes.find((entry) => entry.key === quoteKey);
+                      const scanKey = `${item.symbol}|${item.exchange}|${item.timeframe}|${item.marketType ?? "SPOT"}`;
+                      const scan = signalByKey.get(scanKey);
+                      return (
+                        <div key={item._id} className="rounded-lg border border-border/70 bg-background/30 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-semibold">{item.symbol}</span>
+                            <span className="text-[10px] text-muted-foreground">{item.marketType ?? "SPOT"} · {item.exchange}</span>
+                          </div>
+                          <div className="mt-3 grid grid-cols-2 gap-3">
+                            <div>
+                              <div className="text-[10px] uppercase tracking-wide text-emerald-500">Live price</div>
+                              <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
+                                {quote?.available && quote.price != null ? fmtPrice(quote.price) : "Unavailable"}
+                              </div>
+                              <div className="mt-1 text-[10px] text-muted-foreground">
+                                {quote?.available ? `Source: ${quote.sourceExchange ?? item.exchange}` : "No fresh quote"}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Scan price</div>
+                              <div className="mt-1 font-mono text-sm tabular-nums">{scan ? fmtPrice(scan.price) : "—"}</div>
+                              <div className="mt-1 text-[10px] text-muted-foreground">Last scan snapshot</div>
+                            </div>
+                          </div>
+                          {quote?.available && quote.changePct24h != null && (
+                            <div className={`mt-2 text-[10px] tabular-nums ${quote.changePct24h >= 0 ? "text-gate-pass" : "text-gate-block"}`}>
+                              24h {quote.changePct24h >= 0 ? "+" : ""}{quote.changePct24h.toFixed(2)}%
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {items.length === 0 && <p className="py-4 text-xs text-muted-foreground">Add a pair to start receiving live quotes.</p>}
                   </CardContent>
                 </Card>
 
