@@ -13,6 +13,9 @@ describe("PostgreSQL migration safety", () => {
     expect(authMigration).toContain("to service_role");
     expect(authMigration).toContain("security definer");
     expect(authMigration).toContain("set search_path = public, pg_temp");
+    expect(authMigration.split("$function$").length - 1).toBe(6);
+    expect(authMigration).toContain("length(p_code_hash) <> 64");
+    expect(authMigration).toContain("p_code_hash ~ '[^0-9a-f]'");
   });
 
   test("OTP database functions enforce atomic limits and bounded verification attempts", () => {
@@ -42,6 +45,9 @@ describe("PostgreSQL migration safety", () => {
     }
     expect(dataMigration).toContain("legacy_convex_id text unique");
     expect(dataMigration).toContain("legacy_signal_id text");
+    expect(dataMigration.split("$function$").length - 1).toBe(4);
+    expect(dataMigration).toContain("length(p_symbol) <> length(v_base) + length(v_quote) + 1");
+    expect(dataMigration).toContain("p_symbol ~ '[^A-Z0-9/]'");
   });
 
   test("watchlist mutations are transactional and preserve legacy cleanup rules", () => {
