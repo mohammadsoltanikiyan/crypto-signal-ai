@@ -1,5 +1,5 @@
 // SignalDesk terminal — produced by Mohammad Mahdi Soltani Kiyan
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useAction } from "convex/react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router";
@@ -54,6 +54,12 @@ type Signal = Doc<"signals">;
 type AdaptiveRow = Doc<"adaptiveWeights">;
 type Analysis = Doc<"aiAnalyses">;
 type MlModel = Doc<"mlModels">;
+type LiveQuoteView = {
+  price: number;
+  changePct24h: number;
+  quoteVolume24h: number;
+  observedAt: number;
+};
 
 // Walk-forward outcome persisted as v.any() — read defensively (Phase 7).
 interface WalkForwardView {
@@ -234,6 +240,7 @@ function SignalCard({
   analysis,
   model,
   history,
+  liveQuote,
   scanning,
   analyzing,
   training,
@@ -251,6 +258,7 @@ function SignalCard({
   analysis?: Analysis;
   model?: MlModel;
   history?: { score: number; probability: number }[];
+  liveQuote?: LiveQuoteView;
   scanning: boolean;
   analyzing: boolean;
   training: boolean;
@@ -404,12 +412,15 @@ function SignalCard({
             )}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
               {[
-                { label: "PRICE", value: `$${fmtPrice(signal.price)}` },
+                {
+                  label: liveQuote ? "LIVE PRICE" : "SCAN PRICE",
+                  value: `${fmtPrice(liveQuote?.price ?? signal.price)}`,
+                },
                 {
                   label: "24H",
-                  value: `${signal.priceChangePct24h >= 0 ? "+" : ""}${signal.priceChangePct24h.toFixed(2)}%`,
+                  value: `${(liveQuote?.changePct24h ?? signal.priceChangePct24h) >= 0 ? "+" : ""}${(liveQuote?.changePct24h ?? signal.priceChangePct24h).toFixed(2)}%`,
                   cls:
-                    signal.priceChangePct24h >= 0 ? "text-gate-pass" : "text-gate-block",
+                    (liveQuote?.changePct24h ?? signal.priceChangePct24h) >= 0 ? "text-gate-pass" : "text-gate-block",
                 },
                 { label: "SCORE", value: signal.score.toFixed(1) },
                 {
@@ -692,6 +703,7 @@ function TerminalList({
   analyses,
   models,
   history,
+  liveQuotes,
   scanningIds,
   analyzingIds,
   trainingIds,
@@ -709,6 +721,7 @@ function TerminalList({
   analyses: Map<string, Analysis>;
   models: Map<string, MlModel>;
   history: Map<string, { score: number; probability: number }[]>;
+  liveQuotes: Map<string, LiveQuoteView>;
   scanningIds: Set<string>;
   analyzingIds: Set<string>;
   trainingIds: Set<string>;
@@ -795,6 +808,7 @@ function TerminalList({
               analysis={analyses.get(key)}
               model={models.get(key)}
               history={history.get(key)}
+              liveQuote={liveQuotes.get(`${item.symbol}|${item.exchange}|${item.marketType ?? "SPOT"}`)}
               scanning={scanningIds.has(item._id)}
               analyzing={analyzingIds.has(item._id)}
               training={trainingIds.has(item._id)}
@@ -1551,6 +1565,58 @@ export default function Dashboard() {
   // Phase 10: slim per-scope scan history for the terminal sparklines.
   const history = useQuery(api.signals.listSignalHistory, {});
   const adaptive = useQuery(api.signals.getAdaptiveStats, {});
+  const getLiveQuotes = useAction(api.signals.getLiveQuotesAction);
+  const [liveQuotes, setLiveQuotes] = useState<Map<string, LiveQuoteView>>(new Map());
+
+  // Poll public exchange tickers independently from signal scans. A single
+  // batched action covers the watchlist every 15 seconds; overlapping polls
+  // are suppressed and unmounts discard late responses.
+  useEffect(() => {
+    if (!watchlist || watchlist.length === 0) {
+      setLiveQuotes(new Map());
+      return;
+    }
+    let disposed = false;
+    let inFlight = false;
+    const poll = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const rows = await getLiveQuotes({
+          items: watchlist.map((item) => ({
+            symbol: item.symbol,
+            exchange: item.exchange as (typeof EXCHANGES)[number],
+            marketType: item.marketType ?? "SPOT",
+          })),
+        });
+        if (!disposed) {
+          const next = new Map<string, LiveQuoteView>();
+          for (const row of rows) {
+            if (row.available) {
+              next.set(row.key, {
+                price: row.price,
+                changePct24h: row.changePct24h,
+                quoteVolume24h: row.quoteVolume24h,
+                observedAt: row.observedAt,
+              });
+            }
+          }
+          setLiveQuotes(next);
+        }
+      } catch {
+        // Keep the last known successful snapshot; missing initial data falls
+        // back to the last scan price, explicitly labeled SCAN PRICE.
+      } finally {
+        inFlight = false;
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 15_000);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+    };
+  }, [watchlist, getLiveQuotes]);
   const runScan = useAction(api.signals.runScanAction);
   const scanAll = useAction(api.signals.scanAllAction);
   const analyze = useAction(api.signals.analyzeWithAI);
@@ -1861,6 +1927,7 @@ export default function Dashboard() {
               analyses={analysisByKey}
               models={modelByKey}
               history={historyByKey}
+              liveQuotes={liveQuotes}
               scanningIds={scanningIds}
               analyzingIds={analyzingIds}
               trainingIds={trainingIds}
@@ -1881,6 +1948,7 @@ export default function Dashboard() {
               analyses={analysisByKey}
               models={modelByKey}
               history={historyByKey}
+              liveQuotes={liveQuotes}
               scanningIds={scanningIds}
               analyzingIds={analyzingIds}
               trainingIds={trainingIds}
