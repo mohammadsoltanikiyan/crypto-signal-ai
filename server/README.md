@@ -1,6 +1,6 @@
 # SignalDesk API
 
-Independent Node.js HTTP API service with Hono routing. Bun is used only to bundle the TypeScript entrypoint for Node. This is the first migration slice: public
+Independent Node.js HTTP API service using Node's native HTTP server and Hono routing. Bun is used only to bundle the TypeScript entrypoint for Node. This is the first migration slice: public
 market data only. It deliberately reuses the existing exchange adapters and
 does not replace authentication, persistence, signal scans, ML, or paper
 trading yet.
