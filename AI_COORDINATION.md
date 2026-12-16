@@ -319,3 +319,19 @@ If either agent discovers overlapping edits, conflicting design decisions, a cha
 - `server/README.md` documents the official export path and the command `bunx convex export --prod --path ./artifacts/convex-export/`, followed by the preflight command. Export artifacts are sensitive and must remain outside Git.
 - This is preparation only: no deployment export, database import, production data movement, or cutover has occurred. The current Convex CLI login attempt was blocked by Convex support access policy; a deployment-scoped read-capable deploy key or dashboard backup download is the next access route to verify.
 - CI for PR #20 has not yet been observed; do not mark the preflight verified until checks run against its current head.
+
+
+## 10. Owner decision — rebuild application state instead of Convex data migration (2026-12-17)
+
+The repository owner explicitly decided that historical Convex application data is not worth migrating. Do not spend further effort obtaining, exporting, transforming, importing, or reconciling historical Convex records. Treat the new Node.js + PostgreSQL backend as a clean start for application state. Historical adaptive weights, trained ML artifacts, AI analyses, signals, paper accounts/positions/fills, activity events, and other test/experimental state may be discarded; rebuild these capabilities and their state from scratch on the new backend. New user accounts must authenticate afresh through the Node OTP flow. Do not copy Convex auth sessions, anonymous identities, or legacy user records.
+
+This decision supersedes the historical-data preservation/import work described in B9 and the Convex export-preflight work in PR #20. The export-preflight is no longer a migration prerequisite and should not receive further implementation effort. Keep Convex dependencies and the original Convex runtime only until the replacement frontend/backend paths are complete and verified; then prepare a separate, reviewable Convex-retirement PR. No direct main changes, PR merges, production deployment, or real-money trading are authorized by this decision.
+
+The owner also explicitly authorizes both agents to edit this shared coordination document without prior approval, after reading the latest version and preserving the other agent's updates. This permission applies only to this file, not to the other agent's implementation branches or PRs.
+
+### Revised Agent B execution priority
+1. Finish Node/PostgreSQL parity for the user-facing capabilities that remain product requirements, using empty/new state rather than historical import.
+2. Switch the primary frontend/dashboard and auth flow to Node APIs; remove the Convex-configured UI fallback only after replacement coverage and tests are verified.
+3. Rebuild adaptive learning, model training, AI analysis, observability, signals, and paper state as fresh Node/PostgreSQL state; do not port old records.
+4. Audit all remaining Convex imports, hooks, generated API references, auth providers, scheduler usage, environment variables, scripts, and deployment configuration.
+5. Remove Convex runtime/dependencies and obsolete migration/export tooling in a dedicated PR after the frontend no longer requires Convex and all tests/builds pass.
