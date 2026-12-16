@@ -659,6 +659,31 @@ describe("user-scoped watchlist API", () => {
     expect(failureEvent).toMatchObject({ p_user_id: userId, p_kind: "train_model", p_ok: false });
   });
 
+
+  test("system event summary is user-scoped and uses the shared 24h summarizer", async () => {
+    configureEnv();
+    const now = Date.now();
+    mockSessionThen((url) => {
+      expect(url).toContain(`user_id=eq.${userId}`);
+      return Response.json([
+        { kind: "scan_all", ok: true, duration_ms: 100, scope: "scope-a", detail: null, created_at: now - 1000 },
+        { kind: "scan_all", ok: false, duration_ms: 200, scope: "scope-a", detail: "one failed", created_at: now - 2000 },
+      ]);
+    });
+    const response = await app.request("/api/v1/user/events/summary", {
+      headers: { Cookie: "signaldesk_session=valid-session" },
+    });
+    expect(response.status).toBe(200);
+    const result = await response.json() as { version: string; summaries: Array<Record<string, unknown>> };
+    expect(result.version).toBe("obs-1.0.0");
+    expect(result.summaries).toEqual([
+      expect.objectContaining({
+        kind: "scan_all", count: 2, errorCount: 1, errorRate: 0.5,
+        avgMs: 150, p95Ms: 200, lastOk: true,
+      }),
+    ]);
+  });
+
   test("scopes deletion to the current user", async () => {
     configureEnv();
     let deleteUrl = "";
