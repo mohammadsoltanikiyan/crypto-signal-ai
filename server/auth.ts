@@ -14,6 +14,7 @@ function config() {
   const sessionSecret = process.env.AUTH_SESSION_SECRET;
   const emailKey = process.env.FREEBUFF_EMAIL_API_KEY;
   if (!url || !serviceKey || !otpSecret || !sessionSecret || !emailKey) return null;
+  if (otpSecret.length < 32 || sessionSecret.length < 32) return null;
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") return null;
