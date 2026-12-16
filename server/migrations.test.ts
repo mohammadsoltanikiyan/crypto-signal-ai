@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 const authMigration = readFileSync(new URL("./migrations/001_auth.sql", import.meta.url), "utf8");
 const dataMigration = readFileSync(new URL("./migrations/002_user_data.sql", import.meta.url), "utf8");
 const paperMigration = readFileSync(new URL("./migrations/003_paper_account.sql", import.meta.url), "utf8");
+const positionMigration = readFileSync(new URL("./migrations/004_paper_positions.sql", import.meta.url), "utf8");
 
 describe("PostgreSQL migration safety", () => {
   test("auth tables are protected by RLS and service-only RPC permissions", () => {
@@ -82,6 +83,19 @@ describe("PostgreSQL migration safety", () => {
     expect(paperMigration).toContain("'OPEN_POSITIONS'");
     expect(paperMigration).toContain("from public, anon, authenticated");
     expect(paperMigration).toContain("to service_role");
+  });
+
+  test("paper position lifecycle uses service-only atomic RPCs and account locks", () => {
+    expect(positionMigration).toContain("signaldesk_open_paper_position");
+    expect(positionMigration).toContain("signaldesk_close_paper_position");
+    expect(positionMigration).toContain("for update");
+    expect(positionMigration).toContain("pg_advisory_xact_lock");
+    expect(positionMigration).toContain("idempotency_key");
+    expect(positionMigration).toContain("v_open_count >= 5");
+    expect(positionMigration).toContain("v_margin_used + v_margin");
+    expect(positionMigration).toContain("POSITION_ALREADY_CLOSED");
+    expect(positionMigration).toContain("from public, anon, authenticated");
+    expect(positionMigration).toContain("to service_role");
   });
 
   test("all application data tables deny direct anonymous/authenticated access", () => {
