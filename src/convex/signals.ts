@@ -16,12 +16,16 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import {
   EXCHANGES,
+  FUTURES_EXCHANGES,
   TIMEFRAMES,
   ML_HARD_BLOCK_PROB,
   ML_WARN_PROB,
   fetchSpotData,
   fetchFuturesData,
   fetchKlinesHistory,
+  fetchTicker,
+  isUsableTicker,
+  LIVE_TICKER_CACHE_TTL_MS,
   supportsFutures,
   timeUnitFor,
   type ExchangeName,
@@ -509,14 +513,36 @@ async function scanOne(
   const exchange = item.exchange as ExchangeName;
   const timeframe = item.timeframe as Timeframe;
 
+  const candidates = (marketType === "FUTURES" ? FUTURES_EXCHANGES : EXCHANGES) as readonly ExchangeName[];
+  const orderedExchanges = [exchange, ...candidates.filter((candidate) => candidate !== exchange)]
+    .filter((candidate) => candidates.includes(candidate));
+  const attempts: string[] = [];
+
   if (marketType === "FUTURES") {
-    const data = await fetchFuturesData(exchange, item.symbol, timeframe);
-    if (!data) {
-      throw new Error(
-        `No futures market data for ${item.symbol} on ${exchange} ${timeframe}. Futures is supported on binance, bybit, okx only.`,
-      );
+    let selected: {
+      exchange: ExchangeName;
+      data: Awaited<ReturnType<typeof fetchFuturesData>>;
+      dq: DataQualityReport;
+      features: FeatureSet | undefined;
+    } | null = null;
+    for (const candidate of orderedExchanges) {
+      try {
+        const data = await fetchFuturesData(candidate, item.symbol, timeframe);
+        if (!data || !isUsableTicker(data.ticker)) {
+          attempts.push(`${candidate}: no usable futures snapshot`);
+          continue;
+        }
+        const { dq, features } = vetData(data.klines, item, candidate);
+        selected = { exchange: candidate, data, dq, features };
+        break;
+      } catch (error) {
+        attempts.push(`${candidate}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
-    const { dq, features } = vetData(data.klines, item, exchange);
+    if (!selected?.data) {
+      throw new Error(`No valid futures data for ${item.symbol} ${timeframe}. Attempts: ${attempts.join("; ")}`);
+    }
+    const { data, dq, features } = selected;
     const weights =
       weightsOverride ??
       (await ctx.runQuery(internal.signals.loadWeightsInternal, {
@@ -525,7 +551,7 @@ async function scanOne(
       }));
     const result = runFuturesScan({
       symbol: item.symbol,
-      exchange: item.exchange,
+      exchange: selected.exchange,
       timeframe: item.timeframe,
       candles: data.klines,
       price: data.ticker.price,
@@ -540,7 +566,11 @@ async function scanOne(
       weights,
       features,
     });
-    const gated = await applyLiveMlGate(ctx, { ...item, marketType }, result, features);
+    const sourcedResult =
+      selected.exchange === exchange
+        ? result
+        : { ...result, reasons: [...result.reasons, `Market data failover: source=${selected.exchange}, preferred=${exchange}`] };
+    const gated = await applyLiveMlGate(ctx, { ...item, marketType }, sourcedResult, features);
     await ctx.runMutation(internal.signals.insertSignalInternal, {
       ...signalInsertFields(
         { ...item, marketType },
@@ -555,13 +585,30 @@ async function scanOne(
     return gated;
   }
 
-  const data = await fetchSpotData(exchange, item.symbol, timeframe);
-  if (!data) {
-    throw new Error(
-      `No market data for ${item.symbol} on ${exchange} ${timeframe}. Check that the pair is listed on this exchange.`,
-    );
+  let selected: {
+    exchange: ExchangeName;
+    data: Awaited<ReturnType<typeof fetchSpotData>>;
+    dq: DataQualityReport;
+    features: FeatureSet | undefined;
+  } | null = null;
+  for (const candidate of orderedExchanges) {
+    try {
+      const data = await fetchSpotData(candidate, item.symbol, timeframe);
+      if (!data || !isUsableTicker(data.ticker)) {
+        attempts.push(`${candidate}: no usable spot snapshot`);
+        continue;
+      }
+      const { dq, features } = vetData(data.klines, item, candidate);
+      selected = { exchange: candidate, data, dq, features };
+      break;
+    } catch (error) {
+      attempts.push(`${candidate}: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
-  const { dq, features } = vetData(data.klines, item, exchange);
+  if (!selected?.data) {
+    throw new Error(`No valid spot data for ${item.symbol} ${timeframe}. Attempts: ${attempts.join("; ")}`);
+  }
+  const { data, dq, features } = selected;
   const weights =
     weightsOverride ??
     (await ctx.runQuery(internal.signals.loadWeightsInternal, {
@@ -570,7 +617,7 @@ async function scanOne(
     }));
   const result = runSpotScan({
     symbol: item.symbol,
-    exchange: item.exchange,
+    exchange: selected.exchange,
     timeframe: item.timeframe,
     candles: data.klines,
     price: data.ticker.price,
@@ -578,7 +625,11 @@ async function scanOne(
     weights,
     features,
   });
-  const gated = await applyLiveMlGate(ctx, { ...item, marketType }, result, features);
+  const sourcedResult =
+    selected.exchange === exchange
+      ? result
+      : { ...result, reasons: [...result.reasons, `Market data failover: source=${selected.exchange}, preferred=${exchange}`] };
+  const gated = await applyLiveMlGate(ctx, { ...item, marketType }, sourcedResult, features);
   await ctx.runMutation(internal.signals.insertSignalInternal, {
     ...signalInsertFields(
       { ...item, marketType },
@@ -815,6 +866,69 @@ export const listSignalHistory = query({
 // =========================
 // FEEDBACK — record win/loss, update adaptive weights
 // =========================
+
+
+/**
+ * Near-live public market snapshots for the terminal.
+ * Polling is deliberately separate from signal scans: it updates displayed
+ * prices only and never creates signals or places orders. Stale cache fallback
+ * is disabled so an outage is shown as missing live data, not mislabeled fresh.
+ */
+export const getLiveQuotesAction = action({
+  args: {
+    items: v.array(v.object({
+      symbol: v.string(),
+      exchange: exchangeArg,
+      marketType: marketTypeArg,
+    })),
+  },
+  handler: async (ctx, { items }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Not authenticated");
+    if (items.length > 40) throw new Error("At most 40 live quote subscriptions are allowed");
+    await enforceRateLimit(ctx, userId, "live_quotes");
+
+    const unique = new Map<string, { symbol: string; exchange: ExchangeName; marketType: "SPOT" | "FUTURES" }>();
+    for (const item of items) {
+      const symbol = item.symbol.trim().toUpperCase();
+      if (!/^[A-Z0-9]{2,20}\/[A-Z0-9]{2,10}$/.test(symbol)) continue;
+      if (item.marketType === "FUTURES" && !supportsFutures(item.exchange)) continue;
+      const key = `${symbol}|${item.exchange}|${item.marketType}`;
+      unique.set(key, { ...item, symbol });
+    }
+
+    return await Promise.all([...unique.entries()].map(async ([key, item]) => {
+      const venues = (item.marketType === "FUTURES" ? FUTURES_EXCHANGES : EXCHANGES) as readonly ExchangeName[];
+      const ordered = [item.exchange, ...venues.filter((venue) => venue !== item.exchange)]
+        .filter((venue) => venues.includes(venue));
+      for (const venue of ordered) {
+        const ticker = await fetchTicker(
+          venue,
+          item.symbol,
+          item.marketType,
+          LIVE_TICKER_CACHE_TTL_MS,
+          false,
+        );
+        if (!isUsableTicker(ticker)) continue;
+        return {
+          key,
+          symbol: item.symbol,
+          // Keep the requested watchlist key stable; sourceExchange records
+          // the venue that actually supplied the quote.
+          exchange: item.exchange,
+          sourceExchange: venue,
+          marketType: item.marketType,
+          available: true as const,
+          price: ticker.price,
+          changePct24h: ticker.changePct24h,
+          quoteVolume24h: ticker.quoteVolume24h,
+          observedAt: Date.now(),
+        };
+      }
+      return { key, symbol: item.symbol, exchange: item.exchange, marketType: item.marketType, available: false as const };
+    }));
+  },
+});
 
 /**
  * Master Phase 17: recent candles for the terminal chart. Auth-scoped,
