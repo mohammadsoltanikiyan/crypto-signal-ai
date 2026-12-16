@@ -59,7 +59,7 @@ describe("PostgreSQL action rate-limit client", () => {
   });
 
   test("sanitizes network failures", async () => {
-    globalThis.fetch = (async (_input, _init) => {
+    globalThis.fetch = (async (_input, _init): Promise<Response> => {
       throw new Error("private network configuration");
     }) as typeof fetch;
     await expect(reserveUserAction(session, "scan_all", 1_800_000_000_000))
