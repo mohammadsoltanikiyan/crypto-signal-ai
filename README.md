@@ -76,14 +76,14 @@ Telegram bot architecture to a full web experience on Vite + React + Convex.
 ## Tech Stack
 
 Vite 7 · TypeScript (strict) · React 19 · Tailwind CSS v4 · shadcn/ui · Framer Motion ·
-Convex (backend, database, auth) · Groq Cloud (AI narratives) · Bun (package manager,
-tests)
+Convex (current auth, database, and application actions) · Node.js market-data API (migration in progress) · Groq Cloud (AI narratives) · Bun (package manager, tests)
 
 ## Setup
 
 ```bash
 bun install
-bun convex dev --once   # push Convex functions + generate types
+bun convex dev --once   # current Convex services: auth, persistence, signals, paper trading
+bun run dev:api         # optional independent Node.js market-data API (second terminal)
 bun run dev             # start the Vite dev server
 bun test                # run the unit-test suite
 bun run lint            # run ESLint
@@ -100,6 +100,17 @@ Convex backend (set via `bun convex env set KEY value`):
 | `GROQ_MODEL` | optional | Defaults to `llama-3.3-70b-versatile` |
 
 Client env (`VITE_CONVEX_URL`, `CONVEX_DEPLOYMENT`) is provisioned by the platform.
+
+The independent market-data API is optional during migration:
+
+| Key | Required | Purpose |
+| --- | --- | --- |
+| `VITE_SIGNALDESK_API_URL` | optional | Base URL for the Node.js market-data API; when set, dashboard quotes and chart candles use this service instead of Convex market-data actions |
+| `API_PORT` | optional | Node API port (default `8787`) |
+| `API_HOST` | optional | Node API bind host (default `0.0.0.0`) |
+| `WEB_ORIGIN` | optional | Allowed frontend origin for CORS (default `http://localhost:5173`) |
+
+For local development, set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local`, start `bun run dev:api` in one terminal, and `bun run dev` in another. If the variable is absent, market data continues through the existing Convex actions. Convex remains required for sign-in and the rest of the dashboard until later migration phases are complete.
 
 ## Project Structure
 
