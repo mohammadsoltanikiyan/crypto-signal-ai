@@ -272,4 +272,111 @@ grant select, insert, update, delete on public.watchlist, public.signals,
   public.paper_positions, public.paper_fills, public.action_log,
   public.system_events, public.ai_analyses to service_role;
 
+
+-- Watchlist mutations are transactional and mirror the existing Convex rules:
+-- duplicate adds are idempotent, each user is capped at 40 entries, and
+-- removing an entry also clears its matching signals/adaptive weights.
+create or replace function public.signaldesk_add_watchlist(
+  p_user_id uuid,
+  p_symbol text,
+  p_exchange text,
+  p_timeframe text,
+  p_market_type text,
+  p_created_at bigint
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $
+declare
+  v_existing public.watchlist%rowtype;
+  v_inserted public.watchlist%rowtype;
+  v_count integer;
+begin
+  if p_user_id is null
+     or p_symbol !~ '^[A-Z0-9]{2,20}/[A-Z0-9]{2,10}
+
+     or p_exchange not in ('binance','mexc','bybit','kucoin','okx')
+     or p_timeframe not in ('15m','1h','4h','1d')
+     or p_market_type not in ('SPOT','FUTURES')
+     or (p_market_type = 'FUTURES' and p_exchange not in ('binance','bybit','okx'))
+     or p_created_at is null then
+    return jsonb_build_object('error','INVALID_INPUT');
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 2));
+
+  select * into v_existing from public.watchlist
+    where user_id = p_user_id
+      and symbol = p_symbol
+      and exchange = p_exchange
+      and timeframe = p_timeframe
+      and market_type = p_market_type
+    order by created_at asc
+    limit 1;
+
+  if found then
+    return jsonb_build_object('item',to_jsonb(v_existing),'duplicate',true);
+  end if;
+
+  select count(*) into v_count from public.watchlist where user_id = p_user_id;
+  if v_count >= 40 then
+    return jsonb_build_object('error','WATCHLIST_LIMIT');
+  end if;
+
+  insert into public.watchlist(
+    user_id, symbol, exchange, timeframe, market_type, created_at
+  ) values (
+    p_user_id, p_symbol, p_exchange, p_timeframe, p_market_type, p_created_at
+  ) returning * into v_inserted;
+
+  return jsonb_build_object('item',to_jsonb(v_inserted),'duplicate',false);
+end;
+$;
+
+create or replace function public.signaldesk_remove_watchlist(
+  p_user_id uuid,
+  p_item_id uuid
+) returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $
+declare
+  v_item public.watchlist%rowtype;
+begin
+  if p_user_id is null or p_item_id is null then
+    return false;
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 2));
+  select * into v_item from public.watchlist
+    where id = p_item_id and user_id = p_user_id
+    for update;
+  if not found then
+    return false;
+  end if;
+
+  delete from public.watchlist where id = p_item_id and user_id = p_user_id;
+  delete from public.signals
+    where user_id = p_user_id
+      and symbol = v_item.symbol
+      and exchange = v_item.exchange
+      and timeframe = v_item.timeframe
+      and market_type = coalesce(v_item.market_type,'SPOT');
+  delete from public.adaptive_weights
+    where user_id = p_user_id
+      and symbol = v_item.symbol
+      and exchange = v_item.exchange
+      and market_type = coalesce(v_item.market_type,'SPOT');
+
+  return true;
+end;
+$;
+
+revoke all on function public.signaldesk_add_watchlist(uuid, text, text, text, text, bigint) from public, anon, authenticated;
+revoke all on function public.signaldesk_remove_watchlist(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.signaldesk_add_watchlist(uuid, text, text, text, text, bigint) to service_role;
+grant execute on function public.signaldesk_remove_watchlist(uuid, uuid) to service_role;
+
 commit;
