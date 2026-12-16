@@ -10,7 +10,7 @@ Telegram bot architecture to a full web experience on Vite + React, backed by an
 
 ## Features
 
-### Signal engine
+### Signal engine (active Node workspace)
 - **Watchlist**: pairs across Binance, MEXC, Bybit, KuCoin, OKX — SPOT and FUTURES —
   with 15m / 1h / 4h / 1d timeframes
 - **Scan engine**: public klines + tickers (no exchange API keys), 2-minute cache with
@@ -24,16 +24,16 @@ Telegram bot architecture to a full web experience on Vite + React, backed by an
 
 ### Scoring, regime, and risk
 - **Modular scoring pipeline**: TREND / MOMENTUM / VOLATILITY / VOLUME category scores
-  (−100..+100) blended by adaptive weights, with regime context and explainability
+  (−100..+100) blended by the validated baseline configuration, with regime context and explainability; adaptive weights remain disabled pending rebuild
 - **Regime detection**: bounded market-state classification feeding score context
 - **Adaptive learning (rebuild pending)**: the previous Win/Loss weighting implementation is retained only as legacy reference. The active workspace does not expose it and does not load historical Convex weights; new adaptive state will be created from zero after redesign and validation.
 - **Risk management engine (M13)**: structure/ATR-based stops (never fixed percentages), TP1/TP2/TP3 partial-exit ladder, position sizing from equity × risk% ÷ stop distance, liquidation-before-stop protection on futures, deterministic drawdown guards (consecutive losses, daily loss, rolling drawdown, open-risk cap, volatility spike, bad data), cost-aware net R:R, and an explainable 7-dimension Risk Quality Score
-- **Risk engine (operational)**: reserve-style limits on every cost-bearing action (scans, AI notes, training, paper trades) per user
+- **Risk engine (operational)**: reserve-style limits on active cost-bearing actions (scans and paper trades) per user; AI/training quotas will be re-enabled with their rebuilt services
 
 ### ML rebuild (not currently exposed)
 The earlier triple-barrier, logistic, and walk-forward research code remains in the repository for reference. The active Node workspace does not expose model training or use legacy trained artifacts. Model registry and training behavior will be rebuilt and validated from an empty state before being re-enabled.
 
-### Paper trading & portfolio
+### Paper trading & portfolio (simulation only)
 - **Paper account** per user: cash balance, open positions, equity curve
 - **Open / settle / close** paper positions sized by the risk engine — paper ≠
   execution: no orders, no keys, no withdrawals
@@ -46,13 +46,13 @@ The earlier triple-barrier, logistic, and walk-forward research code remains in 
 - **Reproducibility stamps**: every position records strategy version, risk
   engine version, paper engine version, and the ML model version when the
   origin signal was ML-gated
-- **Terminal UI**: dedicated SPOT and FUTURES terminals, per-signal score sparklines,
-  data-quality (DQ) and basis (BASIS) chips, and an ADAPTIVE tab for feedback weights
+- **Terminal UI**: dedicated SPOT and FUTURES workspaces, per-signal score sparklines,
+  data-quality (DQ) and basis (BASIS) chips; the legacy adaptive controls are withheld
 
 ### Observability
 - **SYSTEM tab**: per-kind action ledger (runs, error rate, avg/p95 latency, last
-  outcome) over the last 24h plus a recent-events feed — scan_one, scan_all, ai_analysis,
-  train_model, paper_open, paper_settle, paper_close are all recorded, fail-safely
+  outcome) over the last 24h plus a recent-events feed — active scan and paper actions
+  are recorded fail-safely; AI/training event kinds remain reserved for rebuilt services
   (ledger failure can never alter the action it observes)
 - **Bounded ledgers**: systemEvents and the rate-limit actionLog are both pruned by
   their writers
