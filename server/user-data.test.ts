@@ -293,6 +293,80 @@ describe("user-scoped watchlist API", () => {
     });
   });
 
+  test("paper position opening requires an authenticated user", async () => {
+    configureEnv();
+    const response = await app.request("/api/v1/user/paper/open", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        exchange: "binance", symbol: "BTC/USDT", timeframe: "1h",
+        marketType: "SPOT", side: "LONG",
+        idempotencyKey: "d0000000-0000-4000-8000-000000000001",
+      }),
+    });
+    expect(response.status).toBe(401);
+  });
+
+  test("paper position opening rejects unsupported market scope before database access", async () => {
+    configureEnv();
+    let databaseAccessed = false;
+    mockSessionThen((url) => {
+      databaseAccessed = true;
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request("/api/v1/user/paper/open", {
+      method: "POST",
+      headers: {
+        Cookie: "signaldesk_session=valid-session",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        exchange: "unknown", symbol: "BTC/USDT", timeframe: "1h",
+        marketType: "SPOT", side: "LONG",
+        idempotencyKey: "d0000000-0000-4000-8000-000000000001",
+      }),
+    });
+    expect(response.status).toBe(400);
+    expect(databaseAccessed).toBe(false);
+  });
+
+  test("paper position opening requires an idempotency key", async () => {
+    configureEnv();
+    let databaseAccessed = false;
+    mockSessionThen((url) => {
+      databaseAccessed = true;
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request("/api/v1/user/paper/open", {
+      method: "POST",
+      headers: {
+        Cookie: "signaldesk_session=valid-session",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        exchange: "binance", symbol: "BTC/USDT", timeframe: "1h",
+        marketType: "SPOT", side: "LONG",
+      }),
+    });
+    expect(response.status).toBe(400);
+    expect(databaseAccessed).toBe(false);
+  });
+
+  test("paper position close rejects malformed IDs", async () => {
+    configureEnv();
+    let databaseAccessed = false;
+    mockSessionThen((url) => {
+      databaseAccessed = true;
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request("/api/v1/user/paper/not-a-uuid/close", {
+      method: "POST",
+      headers: { Cookie: "signaldesk_session=valid-session" },
+    });
+    expect(response.status).toBe(400);
+    expect(databaseAccessed).toBe(false);
+  });
+
   test("scopes deletion to the current user", async () => {
     configureEnv();
     let deleteUrl = "";
