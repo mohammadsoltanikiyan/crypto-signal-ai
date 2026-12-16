@@ -3,6 +3,8 @@ import {
   EXCHANGES,
   FUTURES_EXCHANGES,
   TIMEFRAMES,
+  ML_HARD_BLOCK_PROB,
+  ML_WARN_PROB,
   fetchSpotData,
   fetchFuturesData,
   isUsableTicker,
@@ -152,8 +154,8 @@ async function applyUserModel(
   const values: Record<string, number> = {};
   for (const name of FEATURE_NAMES) values[name] = features.values[name];
   return applyMlGateToResult(result, artifact, values, {
-    hardBlockPct: Number(process.env.ML_HARD_BLOCK_PROB ?? 35),
-    warnPct: Number(process.env.ML_WARN_PROB ?? 50),
+    hardBlockPct: ML_HARD_BLOCK_PROB,
+    warnPct: ML_WARN_PROB,
     validationStatus,
   });
 }
