@@ -109,3 +109,8 @@ The paper read API also exposes authenticated `GET /api/v1/user/paper/stats?mark
 ## ML model training
 
 `POST /api/v1/ml/train` accepts an authenticated market scope and uses the existing per-user `train_model` quota. It fetches up to 1,000 public candles (300 for OKX), requires at least 200, normalizes second-based timestamps, and runs the shared `runTrainingPipeline` with the same labeling, purged/embargo split, 3-fold walk-forward validation, threshold selection, calibration, and feature artifact used by Convex. Migration 008 appends the complete scoring artifact to `ml_models`; it never overwrites a previous model. The latest exact-scope artifact is then available to the existing Node signal scan gate and through `GET /api/v1/user/ml-models`. Success and failure are recorded through the bounded system-event writer.
+
+
+## System observability
+
+The Node API writes user-scoped events for successful watchlist mutations, scans, paper account/position actions, and settlement. AI analysis, adaptive feedback, and model training record both success and failure through their own fail-safe instrumentation. All writes use the service-role-only `signaldesk_record_system_event` RPC, truncate free-text fields, and retain at most 500 events per user. `GET /api/v1/user/events` returns recent events; `GET /api/v1/user/events/summary` reuses the shared 24-hour `summarizeEvents` engine for counts, error rates, average latency, and p95 latency. Instrumentation is best-effort and must never mask the underlying API result.
