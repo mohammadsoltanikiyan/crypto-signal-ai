@@ -18,6 +18,7 @@ declare
   v_cap double precision;
 begin
   if p_user_id is null
+     or p_market_type is null
      or p_market_type not in ('SPOT','FUTURES')
      or p_starting_equity is null
      or p_starting_equity < 100
