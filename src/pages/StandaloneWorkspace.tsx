@@ -11,10 +11,10 @@ import type { AuthUser } from "@/lib/auth-api";
 import type { MarketType } from "@/lib/market-api";
 import {
   addWatchlistItem, analyzeSignal, closePaperPosition, createPaperAccount, getPaperAccount,
-  getPaperFills, getPaperPositions, getPaperStats, getPaperSummary,
+  getModels, getPaperFills, getPaperPositions, getPaperStats, getPaperSummary,
   getSignals, getWatchlist, openPaperPosition, removeWatchlistItem,
-  scanAll, scanOne, settlePaperPositions, submitSignalFeedback,
-  type PaperAccount, type PaperPosition, type PaperStats, type PaperSummary,
+  scanAll, scanOne, settlePaperPositions, submitSignalFeedback, trainModel,
+  type MLModelRecord, type PaperAccount, type PaperPosition, type PaperStats, type PaperSummary,
   type SignalRecord, type WatchlistItem,
 } from "@/lib/user-api";
 
