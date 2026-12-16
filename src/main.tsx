@@ -15,6 +15,7 @@ import "./types/global.d.ts";
 const Landing = lazy(() => import("./pages/Landing.tsx"));
 const AuthPage = lazy(() => import("./pages/Auth.tsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.tsx"));
+const DemoTerminal = lazy(() => import("./pages/DemoTerminal.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 
 // Simple loading fallback for route transitions
@@ -26,9 +27,11 @@ function RouteLoading() {
   );
 }
 
-const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
-
-
+// No Convex deployment URL means no backend. In that case the app runs the
+// demo terminal, which computes everything client-side with the pure engine.
+const convexUrl = import.meta.env.VITE_CONVEX_URL as string | undefined;
+const isDemo = !convexUrl;
+const convex = convexUrl ? new ConvexReactClient(convexUrl) : null;
 
 function RouteSyncer() {
   const location = useLocation();
@@ -53,35 +56,59 @@ function RouteSyncer() {
   return null;
 }
 
+function RoutesTree() {
+  return (
+    <Suspense fallback={<RouteLoading />}>
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route
+          path="/auth"
+          element={
+            isDemo ? (
+              <DemoTerminal />
+            ) : (
+              <AuthPage redirectAfterAuth="/dashboard" />
+            )
+          }
+        />
+        <Route path="/demo" element={<DemoTerminal />} />
+        <Route
+          path="/dashboard"
+          element={
+            isDemo ? (
+              <DemoTerminal />
+            ) : (
+              <RequireAuth>
+                <Dashboard />
+              </RequireAuth>
+            )
+          }
+        />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </Suspense>
+  );
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <VlyToolbar />
     <InstrumentationProvider>
-      <ConvexAuthProvider client={convex}>
+      {convex ? (
+        <ConvexAuthProvider client={convex}>
+          <BrowserRouter>
+            <RouteSyncer />
+            <RoutesTree />
+          </BrowserRouter>
+          <Toaster />
+        </ConvexAuthProvider>
+      ) : (
         <BrowserRouter>
           <RouteSyncer />
-          <Suspense fallback={<RouteLoading />}>
-            <Routes>
-              <Route path="/" element={<Landing />} />
-              <Route
-                path="/auth"
-                element={<AuthPage redirectAfterAuth="/dashboard" />}
-              />
-              <Route
-                path="/dashboard"
-                element={
-                  <RequireAuth>
-                    <Dashboard />
-                  </RequireAuth>
-                }
-              />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </Suspense>
+          <RoutesTree />
+          <Toaster />
         </BrowserRouter>
-        <Toaster />
-      </ConvexAuthProvider>
+      )}
     </InstrumentationProvider>
   </StrictMode>,
 );
