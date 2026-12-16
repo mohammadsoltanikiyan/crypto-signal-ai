@@ -15,6 +15,7 @@ on:
       - feat/node-adaptive-feedback
       - feat/node-ai-analysis
       - feat/node-ml-training
+      - feat/node-observability-parity
   pull_request:
     branches:
       - main
@@ -27,6 +28,7 @@ on:
       - feat/standalone-paper-workspace
       - feat/node-adaptive-feedback
       - feat/node-ai-analysis
+      - feat/node-ml-training
   workflow_dispatch:
 
 permissions:
