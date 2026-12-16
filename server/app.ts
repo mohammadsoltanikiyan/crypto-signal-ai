@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { authRoutes } from "./auth";
 import { userDataRoutes } from "./user-data";
 import { signalRoutes } from "./signals";
+import { mlRoutes } from "./ml";
 import { cors } from "hono/cors";
 import {
   EXCHANGES,
