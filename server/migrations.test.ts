@@ -6,6 +6,7 @@ const dataMigration = readFileSync(new URL("./migrations/002_user_data.sql", imp
 const paperMigration = readFileSync(new URL("./migrations/003_paper_account.sql", import.meta.url), "utf8");
 const positionMigration = readFileSync(new URL("./migrations/004_paper_positions.sql", import.meta.url), "utf8");
 const settlementMigration = readFileSync(new URL("./migrations/005_paper_settlement.sql", import.meta.url), "utf8");
+const feedbackMigration = readFileSync(new URL("./migrations/006_adaptive_feedback.sql", import.meta.url), "utf8");
 
 describe("PostgreSQL migration safety", () => {
   test("auth tables are protected by RLS and service-only RPC permissions", () => {
@@ -109,6 +110,19 @@ describe("PostgreSQL migration safety", () => {
     expect(settlementMigration).toContain("cash_quote = cash_quote + v_position.margin_req + v_pnl");
     expect(settlementMigration).toContain("from public, anon, authenticated");
     expect(settlementMigration).toContain("to service_role");
+  });
+
+  test("adaptive feedback updates are atomic, user-scoped, and best-effort audited", () => {
+    expect(feedbackMigration).toContain("signaldesk_apply_signal_feedback");
+    expect(feedbackMigration).toContain("STALE_WEIGHTS");
+    expect(feedbackMigration).toContain("for update");
+    expect(feedbackMigration).toContain("pg_advisory_xact_lock");
+    expect(feedbackMigration).toContain("set feedback = p_outcome");
+    expect(feedbackMigration).toContain("insert into public.adaptive_weights");
+    expect(feedbackMigration).toContain("insert into public.system_events");
+    expect(feedbackMigration).toContain("exception when others");
+    expect(feedbackMigration).toContain("from public, anon, authenticated");
+    expect(feedbackMigration).toContain("to service_role");
   });
 
   test("all application data tables deny direct anonymous/authenticated access", () => {
