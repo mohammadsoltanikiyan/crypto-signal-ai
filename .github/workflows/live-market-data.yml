@@ -13,6 +13,7 @@ on:
       - feat/node-paper-settlement-api
       - feat/standalone-paper-workspace
       - feat/node-adaptive-feedback
+      - feat/node-ai-analysis
   pull_request:
     branches:
       - main
@@ -23,6 +24,7 @@ on:
       - feat/node-paper-position-api
       - feat/node-paper-settlement-api
       - feat/standalone-paper-workspace
+      - feat/node-adaptive-feedback
   workflow_dispatch:
 
 permissions:
@@ -74,6 +76,7 @@ jobs:
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/004_paper_positions.sql
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/005_paper_settlement.sql
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/006_adaptive_feedback.sql
+          docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/007_ai_analysis_events.sql
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/006_adaptive_feedback.sql
           docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations.smoke.sql
       - name: Verify concurrent PostgreSQL action reservations
