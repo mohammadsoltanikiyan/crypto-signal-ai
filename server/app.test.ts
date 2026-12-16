@@ -49,3 +49,29 @@ describe("SignalDesk API", () => {
     expect(response.status).toBe(404);
   });
 });
+
+  test("health endpoint returns credentialed CORS headers for the configured origin", async () => {
+    const response = await app.request("/health", {
+      headers: { Origin: "http://localhost:5173" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
+    expect(response.headers.get("access-control-allow-credentials")).toBe("true");
+  });
+
+  test("auth preflight is answered before authentication routes", async () => {
+    const response = await app.request("/api/v1/auth/request-code", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "http://localhost:5173",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+      },
+    });
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
+    expect(response.headers.get("access-control-allow-methods")).toContain("POST");
+  });
+});
