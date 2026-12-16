@@ -7,6 +7,7 @@ import {
   type Timeframe,
 } from "../src/convex/exchanges";
 import { resolveAuthSession, type AuthenticatedSession } from "./auth";
+import { OBS_VERSION, summarizeEvents, type EventRec } from "../src/engine/observability";
 import { paperTradingRoutes } from "./paper-trading";
 
 const app = new Hono();
@@ -411,6 +412,43 @@ app.get("/ml-models", async (c) => {
     return c.json({ items: await response.json() });
   } catch {
     return c.json({ error: "Could not load ML model history." }, 503);
+  }
+});
+
+
+app.get("/events/summary", async (c) => {
+  let session: AuthenticatedSession | null;
+  try { session = await resolveAuthSession(c.req.header("cookie")); }
+  catch { return c.json({ error: "Authentication service is unavailable." }, 503); }
+  if (!session) return c.json({ error: "Authentication required." }, 401);
+  try {
+    const query = new URLSearchParams({
+      user_id: `eq.${session.user.id}`,
+      select: "kind,ok,duration_ms,scope,detail,created_at",
+      order: "created_at.desc",
+      limit: "500",
+    });
+    const response = await databaseRequest(session, `system_events?${query.toString()}`);
+    if (!response.ok) return c.json({ error: "Could not summarize system events." }, 503);
+    const rows = await response.json() as Array<{
+      kind: string; ok: boolean; duration_ms: number | null;
+      scope: string | null; detail: string | null; created_at: number;
+    }>;
+    const events: EventRec[] = rows.map(row => ({
+      kind: row.kind,
+      ok: row.ok,
+      ...(row.duration_ms == null ? {} : { durationMs: Number(row.duration_ms) }),
+      ...(row.scope ? { scope: row.scope } : {}),
+      ...(row.detail ? { detail: row.detail } : {}),
+      createdAt: Number(row.created_at),
+    }));
+    return c.json({
+      version: OBS_VERSION,
+      windowMs: 24 * 3_600_000,
+      summaries: summarizeEvents(events, Date.now()),
+    });
+  } catch {
+    return c.json({ error: "Could not summarize system events." }, 503);
   }
 });
 
