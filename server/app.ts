@@ -8,7 +8,6 @@ import {
   fetchTicker,
   isUsableTicker,
   LIVE_TICKER_CACHE_TTL_MS,
-  supportsFutures,
   timeUnitFor,
   type ExchangeName,
   type Timeframe,
