@@ -20,7 +20,7 @@ The migration is being developed as stacked, unmerged PRs. At this snapshot:
 | #16 | Adaptive feedback and weight updates | Draft/open, CI passed | #14 |
 | #17 | Node AI analysis and event recording | Draft/open, CI passed | #16 |
 | #18 | Node ML model training/registry | Draft/open, CI passed | #17 |
-| #19 | Node action observability and event summaries | Draft/open, CI pending | #18 |
+| #19 | Node action observability and event summaries | Draft/open, CI passed | #18 |
 
 PR #10 is the shared coordination document; PR #11 is the independent CI/release-readiness audit. No PR in this chain is merged. A green check validates only the commit and checks that actually ran.
 
@@ -39,7 +39,7 @@ The application schema currently defines these user-owned tables:
 | `paperPositions` | `paper_positions` | Read, open, manual close, TP/SL/TIME settlement, mark update | Historical import, scheduler cadence, exhaustive parity for every legacy field |
 | `paperFills` | `paper_fills` | Entry/exit write and per-position read | Historical import and full ledger reconciliation |
 | `actionLog` | `action_log` | Atomic Node rate-limit reservations | Historical audit-log import and retention parity |
-| `systemEvents` | `system_events` | PR #16 adaptation events; PR #17 AI-analysis success/failure events; PR #18 training events; PR #19 adds generic watchlist/scan/paper action events and shared 24h summaries (CI pending) | Historical event import and full production observability/retention parity |
+| `systemEvents` | `system_events` | PR #16 adaptation events; PR #17 AI-analysis success/failure events; PR #18 training events; PR #19 generic watchlist/scan/paper action events and shared 24h summaries (CI passed) | Historical event import and full production observability/retention parity |
 | `aiAnalyses` | `ai_analyses` | Read history plus Groq/rule-based analysis generation and per-scope upsert (PR #17) | Historical import and long-term parity validation |
 
 The PostgreSQL destinations are additive. Migration 002 creates empty user-data tables; it does not export or import existing Convex records.
