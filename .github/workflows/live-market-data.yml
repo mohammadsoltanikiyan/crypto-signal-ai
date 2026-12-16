@@ -1,4 +1,4 @@
-name: Live market data validation
+name: Live market data, migration, and observability validation
 
 on:
   push:
