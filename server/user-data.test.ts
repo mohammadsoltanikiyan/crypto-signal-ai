@@ -89,6 +89,75 @@ describe("user-scoped watchlist API", () => {
     expect(await response.json()).toMatchObject({ items: [{ symbol: "BTC/USDT" }] });
   });
 
+  test("creates a paper account through the user-scoped atomic RPC", async () => {
+    configureEnv();
+    let payload: Record<string, unknown> | null = null;
+    mockSessionThen((url, init) => {
+      if (url.includes("/rpc/signaldesk_reset_paper_account")) {
+        payload = JSON.parse(String(init?.body));
+        return Response.json({
+          account: { id: "8a6c7d80-4444-4444-8444-444444444444", market_type: "FUTURES" },
+          reset: false,
+        });
+      }
+      throw new Error("Unexpected database request");
+    });
+    const response = await app.request("/api/v1/user/paper/account", {
+      method: "POST",
+      headers: {
+        Cookie: "signaldesk_session=valid-session",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ marketType: "FUTURES", startingEquity: 2500, leverageCap: 5 }),
+    });
+    expect(response.status).toBe(201);
+    expect(payload).toMatchObject({
+      p_user_id: userId,
+      p_market_type: "FUTURES",
+      p_starting_equity: 2500,
+      p_leverage_cap: 5,
+    });
+    expect(await response.json()).toMatchObject({ reset: false, account: { market_type: "FUTURES" } });
+  });
+
+  test("blocks paper account reset while open positions exist", async () => {
+    configureEnv();
+    mockSessionThen((url) => {
+      if (url.includes("/rpc/signaldesk_reset_paper_account")) {
+        return Response.json({ error: "OPEN_POSITIONS" });
+      }
+      throw new Error("Unexpected database request");
+    });
+    const response = await app.request("/api/v1/user/paper/account", {
+      method: "POST",
+      headers: {
+        Cookie: "signaldesk_session=valid-session",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ marketType: "SPOT", startingEquity: 1000 }),
+    });
+    expect(response.status).toBe(409);
+  });
+
+  test("rejects invalid paper account settings before database access", async () => {
+    configureEnv();
+    let called = false;
+    mockSessionThen((url) => {
+      called = true;
+      return Response.json({});
+    });
+    const response = await app.request("/api/v1/user/paper/account", {
+      method: "POST",
+      headers: {
+        Cookie: "signaldesk_session=valid-session",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ marketType: "SPOT", startingEquity: 1 }),
+    });
+    expect(response.status).toBe(400);
+    expect(called).toBe(false);
+  });
+
   test("loads paper positions only through the authenticated user's account", async () => {
     configureEnv();
     let positionsUrl = "";
