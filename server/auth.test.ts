@@ -52,8 +52,8 @@ describe("independent authentication API", () => {
   test("validates email before contacting storage or email delivery", async () => {
     process.env.SUPABASE_URL = "http://127.0.0.1:54321";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role";
-    process.env.AUTH_OTP_SECRET = "test-otp-secret";
-    process.env.AUTH_SESSION_SECRET = "test-session-secret";
+    process.env.AUTH_OTP_SECRET = "test-otp-secret-32-characters-minimum-value";
+    process.env.AUTH_SESSION_SECRET = "test-session-secret-32-characters-minimum-value";
     process.env.FREEBUFF_EMAIL_API_KEY = "test-email-key";
 
     const response = await app.request("/api/v1/auth/request-code", {
@@ -71,8 +71,8 @@ describe("independent authentication API", () => {
   test("validates six-digit OTP input", async () => {
     process.env.SUPABASE_URL = "http://127.0.0.1:54321";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role";
-    process.env.AUTH_OTP_SECRET = "test-otp-secret";
-    process.env.AUTH_SESSION_SECRET = "test-session-secret";
+    process.env.AUTH_OTP_SECRET = "test-otp-secret-32-characters-minimum-value";
+    process.env.AUTH_SESSION_SECRET = "test-session-secret-32-characters-minimum-value";
     process.env.FREEBUFF_EMAIL_API_KEY = "test-email-key";
 
     const response = await app.request("/api/v1/auth/verify-code", {
