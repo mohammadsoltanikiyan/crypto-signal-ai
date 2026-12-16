@@ -57,6 +57,24 @@ describe("SignalDesk API", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+  test("bulk signal scan route requires an authenticated backend", async () => {
+    const response = await app.request("/api/v1/signals/scan-all", {
+      method: "POST",
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: "Authentication service is unavailable.",
+    });
+  });
+
+  test("bulk signal scan route rejects cross-origin requests", async () => {
+    const response = await app.request("/api/v1/signals/scan-all", {
+      method: "POST",
+      headers: { Origin: "https://attacker.example" },
+    });
+    expect(response.status).toBe(403);
+  });
+
   test("signal scan route requires an available authenticated backend", async () => {
     const response = await app.request(
       "/api/v1/signals/scan/123e4567-e89b-42d3-a456-426614174000",
