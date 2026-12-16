@@ -1,6 +1,6 @@
 # SignalDesk API
 
-Independent Node.js HTTP API service using Node's native HTTP server and Hono routing. Bun is used only to bundle the TypeScript entrypoint for Node. The service now contains public market-data routes plus the first independent email-OTP authentication slice. User-owned application data, scans, ML, and paper trading are still on Convex during migration.
+Independent Node.js HTTP API service using Node's native HTTP server and Hono routing. Bun is used only to bundle the TypeScript entrypoint for Node. This is the primary authenticated backend for market data, email-OTP authentication, user data, signal scans, adaptive feedback, AI analysis, ML training, observability, and paper trading. New accounts and application state start empty; no historical Convex records are imported.
 
 ## Run locally
 
@@ -38,7 +38,7 @@ capability matrix.
 Responses identify the requested/source exchange and observation time. The
 API does not silently switch venues and does not return cached stale quotes.
 
-## Independent email authentication (migration phase 1)
+## Independent email authentication
 
 The API exposes `POST /api/v1/auth/request-code`, `POST /api/v1/auth/verify-code`, `GET /api/v1/auth/me`, and `POST /api/v1/auth/logout`. The first user-data slice adds `GET`/`POST /api/v1/user/watchlist`, `DELETE /api/v1/user/watchlist/:id`, `GET /api/v1/user/signals`, `GET /api/v1/user/signal-history`, `GET /api/v1/user/adaptive-weights`, `GET /api/v1/user/analyses`, `GET /api/v1/user/ml-models`, `GET /api/v1/user/events`, `GET /api/v1/user/paper/account`, and `GET /api/v1/user/paper/positions`. Every read/write is scoped to the validated session user; watchlist mutations run transactionally and preserve the 40-item cap, idempotent adds, and related signal/weight cleanup. It uses PostgreSQL through the Supabase PostgREST interface so the Node service does not need a database driver dependency. Apply `migrations/001_auth.sql` to the PostgreSQL database before enabling these routes. The additive `migrations/002_user_data.sql` creates the PostgreSQL equivalents for watchlists, signals, adaptive weights, ML model artifacts, paper accounts/positions/fills, action logs, system events, and AI analyses. The SQL functions atomically enforce email/IP request limits, expire codes, cap verification attempts, create users only after successful verification, and persist hashed session tokens. The browser receives only an HttpOnly, SameSite=Lax session cookie; raw session tokens and OTP hashes are never stored in the database.
 
@@ -48,14 +48,11 @@ The SQL migration also adds `signaldesk_reserve_action`, an atomic per-user rate
 
 The session cookie uses `HttpOnly; SameSite=Lax`. Host the frontend and API on the same site (for example, expose the API through a same-site `/api` reverse proxy) and set `WEB_ORIGIN` to the exact browser origin. A frontend and API on unrelated registrable domains will not share this Lax cookie; do not switch to `SameSite=None` without also designing and testing a CSRF protection policy. The API derives its rate-limit IP from the TCP peer and deliberately ignores client-supplied forwarding headers; when deploying behind a proxy, configure a trusted-proxy strategy before relying on per-client IP limits.
 
-When `VITE_CONVEX_URL` is absent and `VITE_SIGNALDESK_API_URL` is configured, the frontend uses the independent email-OTP auth and the standalone Node/PostgreSQL workspace. That workspace now supports watchlist management, signal scans/history, paper account creation, paper position open/manual close, user-triggered TP/SL/TIME settlement, fills, statistics, and portfolio summaries. When `VITE_CONVEX_URL` is configured, the original full Convex Dashboard remains active and unchanged. Migration 002 creates empty destination tables only; it does not copy user data. The independent API still lacks ML training, AI analysis generation, adaptive-weight writes, observability writes, background settlement scheduling, and remaining Convex mutations. The eventual import must map every legacy Convex document ID using the legacy_convex_id columns and preserve millisecond timestamps before switching any reads/writes. Do not remove Convex auth or route guards until that migration is verified.
+The authenticated frontend now uses the independent Node/PostgreSQL workspace whenever `VITE_SIGNALDESK_API_URL` is configured. The `VITE_CONVEX_URL` variable is ignored by the application entry point and cannot activate the legacy Convex dashboard or auth flow. The workspace supports watchlists, scans/history, adaptive feedback, AI analysis, ML model training, observability, and paper trading. PostgreSQL migrations create fresh empty application tables; users sign up again through email OTP and all adaptive weights, trained models, analyses, signals, paper accounts, positions, fills, and activity history are created anew. No historical Convex export/import, identity mapping, or session migration is planned.
 
 ## Scope and migration safety
 
-The existing Convex-backed application remains unchanged during this stage.
-Do not remove Convex dependencies or route/auth providers until the replacement
-auth, user data, scan, ML, observability, and paper-trading services have been
-implemented and verified.
+The Node/PostgreSQL API is the only authenticated application path. Keep real-money exchange execution disabled; paper trading is simulation-only. Convex source files and package dependencies are retained temporarily as an isolated legacy implementation while remaining references are audited, but the frontend must not route authenticated users to them. Remove the legacy runtime and dependencies only in a separate cleanup change after the Node-backed frontend and CI are verified.
 
 
 ## Signal scans
@@ -64,7 +61,7 @@ The authenticated endpoint `POST /api/v1/signals/scan-all` processes the current
 
 The authenticated endpoint `POST /api/v1/signals/scan/:watchlistId` runs the existing pure SPOT/FUTURES scoring engines in the Node API. It resolves the watchlist item under the current user, reserves the existing per-user `scan_one` quota in PostgreSQL, validates closed-candle data quality, loads scoped adaptive weights and the latest matching ML artifact, applies the live ML gate when an artifact is available, and stores the result in that user's PostgreSQL signal history. The history remains bounded to 40 rows per full market scope.
 
-The scan route is additive during migration: Convex scan actions remain available until the frontend is explicitly switched and parity has been verified. A failed quota store or signal persistence operation fails closed; the endpoint does not return a fabricated or partially stored signal.
+The scan route is served by the primary Node API. A failed quota store or signal persistence operation fails closed; the endpoint does not return a fabricated or partially stored signal.
 
 
 ## Paper account initialization
@@ -83,7 +80,7 @@ Both routes reuse the existing pure risk, portfolio, correlation, sizing, fill, 
 
 Migration 004 adds service-role-only PostgreSQL RPCs. Each open transaction locks the account, rechecks cash and portfolio limits, inserts the position and ENTRY fill, and reserves margin atomically. Each close transaction locks the account and position, refuses an already-closed position, appends one EXIT fill, releases margin, and realizes net PnL atomically. Entry idempotency keys prevent retries from creating duplicate positions or debiting margin twice. These APIs do not place, cancel, or modify real exchange orders.
 
-The paper API is additive: the existing Convex paper-trading implementation and frontend remain in place until the complete migration and parity checks are approved.
+The Node paper API is the authenticated workspace implementation. It only manages simulated capital and never places real exchange orders.
 
 
 ## Paper position settlement
@@ -103,12 +100,12 @@ The paper read API also exposes authenticated `GET /api/v1/user/paper/stats?mark
 
 ## AI signal analysis
 
-`POST /api/v1/signals/analyze` accepts a market scope and requires a recent signal for that exact user/symbol/exchange/timeframe/market. It reserves the existing per-user `ai_analysis` quota before generating the note. With `GROQ_API_KEY` configured it calls the configured Groq model (default `llama-3.3-70b-versatile)); without a key it produces the same deterministic rule-based desk note fallback as the Convex implementation. The note is upserted by user and market scope through migration 007. Success and failure events are recorded best-effort in the bounded `system_events` ledger.
+`POST /api/v1/signals/analyze` accepts a market scope and requires a recent signal for that exact user/symbol/exchange/timeframe/market. It reserves the existing per-user `ai_analysis` quota before generating the note. With `GROQ_API_KEY` configured it calls the configured Groq model (default `llama-3.3-70b-versatile)); without a key it produces the deterministic rule-based desk note fallback. The note is upserted by user and market scope through migration 007. Success and failure events are recorded best-effort in the bounded `system_events` ledger.
 
 
 ## ML model training
 
-`POST /api/v1/ml/train` accepts an authenticated market scope and uses the existing per-user `train_model` quota. It fetches up to 1,000 public candles (300 for OKX), requires at least 200, normalizes second-based timestamps, and runs the shared `runTrainingPipeline` with the same labeling, purged/embargo split, 3-fold walk-forward validation, threshold selection, calibration, and feature artifact used by Convex. Migration 008 appends the complete scoring artifact to `ml_models`; it never overwrites a previous model. The latest exact-scope artifact is then available to the existing Node signal scan gate and through `GET /api/v1/user/ml-models`. Success and failure are recorded through the bounded system-event writer.
+`POST /api/v1/ml/train` accepts an authenticated market scope and uses the existing per-user `train_model` quota. It fetches up to 1,000 public candles (300 for OKX), requires at least 200, normalizes second-based timestamps, and runs the shared `runTrainingPipeline` with the same labeling, purged/embargo split, 3-fold walk-forward validation, threshold selection, calibration, and feature artifact used by the Node signal scan gate. Migration 008 appends the complete scoring artifact to `ml_models`; it never overwrites a previous model. The latest exact-scope artifact is then available to the existing Node signal scan gate and through `GET /api/v1/user/ml-models`. Success and failure are recorded through the bounded system-event writer.
 
 
 ## System observability
