@@ -1604,8 +1604,8 @@ export default function Dashboard() {
           setLiveQuotes(next);
         }
       } catch {
-        // Keep the last known successful snapshot; missing initial data falls
-        // back to the last scan price, explicitly labeled SCAN PRICE.
+        // Never keep a quote marked live after a failed refresh.
+        if (!disposed) setLiveQuotes(new Map());
       } finally {
         inFlight = false;
       }
