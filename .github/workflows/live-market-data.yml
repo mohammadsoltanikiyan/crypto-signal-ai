@@ -18,6 +18,19 @@ permissions:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: signaldesk_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d signaldesk_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -33,7 +46,19 @@ jobs:
         run: bun run build
       - name: Build Node.js API bundle
         run: bun run build:api
-      - name: Node.js API smoke test
+      - name: Apply PostgreSQL migrations and execute database smoke tests
+        run: |
+          pg_container=$(docker ps --filter "ancestor=postgres:16" --format '{{.ID}}' | head -n 1)
+          if [ -z "$pg_container" ]; then
+            echo "PostgreSQL service container was not found"
+            exit 1
+          fi
+          docker exec "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;"
+          docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/001_auth.sql
+          docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations/002_user_data.sql
+          docker exec -i "$pg_container" psql -U postgres -d signaldesk_test -v ON_ERROR_STOP=1 < server/migrations.smoke.sql
+      - name: Node.js API and HTTP smoke tests
         run: |
           API_PORT=8787 \
           SUPABASE_URL=http://127.0.0.1:54321 \
@@ -63,9 +88,12 @@ jobs:
             --data '{"email":"invalid-email"}')
           if [ "$auth_status" != "400" ]; then
             cat /tmp/signaldesk-auth-response
-          # A valid JSON body must reach the auth handler. With the deliberately
-          # unavailable CI PostgREST endpoint, parsed input proceeds to storage
-          # and returns 503; an empty/unforwarded body would incorrectly return 400.
+            echo "Expected auth validation HTTP 400, received $auth_status"
+            exit 1
+          fi
+          cat /tmp/signaldesk-auth-response
+          # A valid JSON body must reach storage; CI points to an intentionally
+          # unavailable PostgREST endpoint, so parsed input must return 503.
           valid_email_status=$(curl --silent --output /tmp/signaldesk-valid-auth-response --write-out '%{http_code}' \
             -X POST http://127.0.0.1:8787/api/v1/auth/request-code \
             -H 'Content-Type: application/json' \
@@ -76,7 +104,3 @@ jobs:
             exit 1
           fi
           cat /tmp/signaldesk-valid-auth-response
-            echo "Expected auth validation HTTP 400, received $auth_status"
-            exit 1
-          fi
-          cat /tmp/signaldesk-auth-response
