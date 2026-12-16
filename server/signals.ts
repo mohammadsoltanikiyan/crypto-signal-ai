@@ -20,7 +20,8 @@ import { rsi, macd, ema } from "../src/engine/indicators";
 import { applyMlGateToResult } from "../src/engine/ml/gate";
 import type { StoredModelArtifact } from "../src/engine/ml/logistic";
 import { validationStatusOf } from "../src/engine/ml/pipeline";
-import { categoriesFor, planAdaptation, type AdaptiveWeights, type Category } from "../src/engine/adaptive";
+import { planAdaptation, type AdaptiveWeights } from "../src/engine/adaptive";
+import { categoriesFor, type Category } from "../src/engine/weightConfig";
 import { resolveAuthSession, type AuthenticatedSession } from "./auth";
 import { reserveUserAction } from "./rate-limit";
 
