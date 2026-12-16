@@ -6,7 +6,7 @@ A quantitative crypto signal terminal: multi-exchange market scanning across SPO
 FUTURES, a modular multi-factor scoring pipeline with regime detection, an honest ML
 meta-label gate trained on triple-barrier labels, risk-aware position sizing, a full
 paper-trading portfolio loop, and a structured system-event ledger — ported from a
-Telegram bot architecture to a full web experience on Vite + React + Convex.
+Telegram bot architecture to a full web experience on Vite + React, backed by an independent Node.js API and PostgreSQL.
 
 ## Features
 
@@ -39,7 +39,7 @@ Telegram bot architecture to a full web experience on Vite + React + Convex.
   are printed as **EDGE NOT DEMONSTRATED** — the ML gate suppresses signals only when a
   validated model is live, otherwise the label says so
 - **Reproducibility scripts**: `scripts/train-model.ts` and `scripts/walkforward.ts`
-  run the same shared pipeline as the Convex action (identical inputs + versions ⇒
+  run the shared quantitative pipeline (identical inputs + versions ⇒
   identical model)
 
 ### Paper trading & portfolio
@@ -68,22 +68,22 @@ Telegram bot architecture to a full web experience on Vite + React + Convex.
 
 ### Platform
 - **Auth**: email OTP + guest sign-in, protected terminal route with returnTo preservation
-- **Security**: every public Convex function is auth-scoped to the calling user; input
-  clamping on list reads; Convex schema validation is ON (typo'd fields are rejected)
+- **Security**: every authenticated Node API operation is scoped to the verified session user; input validation and database-side ownership checks reject cross-user access
 - **AI notes**: Groq (Llama 3.3 70B) narrative trading-desk briefs with a rule-based
   fallback when no key is set
 
 ## Tech Stack
 
 Vite 7 · TypeScript (strict) · React 19 · Tailwind CSS v4 · shadcn/ui · Framer Motion ·
-Convex (current auth, database, and application actions) · Node.js market-data API (migration in progress) · Groq Cloud (AI narratives) · Bun (package manager, tests)
+Node.js + Hono API · PostgreSQL (Supabase) · email OTP · Groq Cloud (optional AI provider) · Bun (package manager, tests)
 
 ## Setup
 
 ```bash
 bun install
-bun convex dev --once   # current Convex services: auth, persistence, signals, paper trading
-bun run dev:api         # optional independent Node.js market-data API (second terminal)
+bun run dev:api         # Node.js API (requires server environment variables and PostgreSQL)
+# In another terminal:
+bun run dev             # Vite frontend
 bun run dev             # start the Vite dev server
 bun test                # run the unit-test suite
 bun run lint            # run ESLint
@@ -92,7 +92,7 @@ bun run build           # type-check and create the production build
 
 ## Environment Variables
 
-Convex backend (set via `bun convex env set KEY value`):
+Server-side environment (configure in the API host; never expose secrets through VITE_*):
 
 | Key | Required | Purpose |
 | --- | --- | --- |
@@ -101,27 +101,26 @@ Convex backend (set via `bun convex env set KEY value`):
 
 Client env (`VITE_CONVEX_URL`, `CONVEX_DEPLOYMENT`) is provisioned by the platform.
 
-The independent market-data API is optional during migration:
+Node.js API configuration:
 
 | Key | Required | Purpose |
 | --- | --- | --- |
-| `VITE_SIGNALDESK_API_URL` | optional | Base URL for the Node.js market-data API; when set, dashboard quotes and chart candles use this service instead of Convex market-data actions |
+| `VITE_SIGNALDESK_API_URL` | required for authenticated routes | Base URL for the Node.js API |
 | `API_PORT` | optional | Node API port (default `8787`) |
 | `API_HOST` | optional | Node API bind host (default `0.0.0.0`) |
 | `WEB_ORIGIN` | optional | Allowed frontend origin for CORS (default `http://localhost:5173`) |
 
-For local development, set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local`, start `bun run dev:api` in one terminal, and `bun run dev` in another. If the variable is absent, market data continues through the existing Convex actions. Convex remains required for the active dashboard session and user data while the independent auth API is being validated.
+For local development, set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local`, configure the server-only variables shown in `.env.server.example`, apply the SQL migrations to a fresh PostgreSQL project, then start `bun run dev:api` and `bun run dev` in separate terminals. If the API URL or server configuration is absent, authenticated routes fail closed and the public demo remains available at `/demo`. New users register again through email OTP; no historical Convex accounts, sessions, signals, adaptive weights, trained models, analyses, paper accounts, or activity records are imported.
 
-The independent email-auth backend uses a managed PostgreSQL database through the Supabase REST interface. Apply `server/migrations/001_auth.sql` and configure these server-only variables before testing it: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_OTP_SECRET`, `AUTH_SESSION_SECRET`, and `FREEBUFF_EMAIL_API_KEY`. Never add these secrets to `VITE_*` variables or commit them. The backend exposes `/api/v1/auth/request-code`, `/api/v1/auth/verify-code`, `/api/v1/auth/me`, and `/api/v1/auth/logout`; missing configuration fails closed. When `VITE_CONVEX_URL` is absent and `VITE_SIGNALDESK_API_URL` is set, `/auth` uses the independent email-OTP flow and `/dashboard` shows the verified account state rather than a fake demo session. When Convex is configured, the existing Convex-backed workspace remains active. The full standalone dashboard is intentionally gated until its user-scoped data services are migrated.
+The email-auth backend uses PostgreSQL through the Supabase REST interface. Apply migrations in `server/migrations/` in numeric order and configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_OTP_SECRET`, `AUTH_SESSION_SECRET`, and `FREEBUFF_EMAIL_API_KEY` on the server. Never add these secrets to `VITE_*` variables or commit them. The backend exposes `/api/v1/auth/request-code`, `/api/v1/auth/verify-code`, `/api/v1/auth/me`, and `/api/v1/auth/logout`; missing configuration fails closed. The authenticated frontend always uses this Node API, regardless of any stale `VITE_CONVEX_URL`. The legacy Convex source and dependencies are retained temporarily only where still referenced by shared exchange adapters; they are not the active auth or application-state backend.
 
 ## Project Structure
 
 ```
 src/
 ├── convex/
-│   ├── schema.ts         # watchlist, signals, adaptiveWeights, aiAnalyses, mlModels,
-│   │                     # paperAccounts, paperPositions, paperFills, actionLog, systemEvents
-│   ├── exchanges.ts      # market-data fetchers, cache, FIFO rate limiter, scan driver
+│   ├── schema.ts         # retained legacy schema; not used by the active workspace
+│   ├── exchanges.ts      # shared exchange adapters used by the Node API
 │   ├── signals.ts        # watchlist CRUD, scan actions, feedback, AI notes (auth-scoped)
 │   ├── ml.ts             # model training / registry (self-scoped reads)
 │   ├── paper.ts          # paper open / settle / close (S2-limited)
