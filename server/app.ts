@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { authRoutes } from "./auth";
+import { userDataRoutes } from "./user-data";
 import { cors } from "hono/cors";
 import {
   EXCHANGES,
@@ -28,12 +29,23 @@ app.use("/api/v1/auth/*", async (c, next) => {
   await next();
 });
 
+app.use("/api/v1/user/*", async (c, next) => {
+  if (c.req.method === "POST" || c.req.method === "DELETE") {
+    const origin = c.req.header("origin");
+    if (origin && origin !== allowedOrigin) {
+      return c.json({ error: "Origin is not allowed." }, 403);
+    }
+  }
+  await next();
+});
+
 app.route("/api/v1/auth", authRoutes);
+app.route("/api/v1/user", userDataRoutes);
 app.use(
   "*",
   cors({
     origin: allowedOrigin,
-    allowMethods: ["GET", "POST", "OPTIONS"],
+    allowMethods: ["GET", "POST", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type"],
     credentials: true,
     maxAge: 600,
