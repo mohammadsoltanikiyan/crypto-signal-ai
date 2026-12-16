@@ -398,4 +398,65 @@ revoke all on function public.signaldesk_remove_watchlist(uuid, uuid) from publi
 grant execute on function public.signaldesk_add_watchlist(uuid, text, text, text, text, bigint) to service_role;
 grant execute on function public.signaldesk_remove_watchlist(uuid, uuid) to service_role;
 
+
+-- Reserve a cost-bearing action slot atomically, matching the Convex limits.
+-- A per-user/per-kind advisory lock prevents concurrent requests from racing
+-- past the cap. The timestamp is supplied by the trusted API server in ms.
+create or replace function public.signaldesk_reserve_action(
+  p_user_id uuid,
+  p_kind text,
+  p_now_ms bigint
+) returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_cap integer;
+  v_window_ms bigint;
+  v_count integer;
+begin
+  if p_user_id is null or p_now_ms is null or p_now_ms <= 0 then
+    return false;
+  end if;
+
+  case p_kind
+    when 'scan_one' then v_cap := 60; v_window_ms := 600000;
+    when 'scan_all' then v_cap := 6; v_window_ms := 600000;
+    when 'live_quotes' then v_cap := 45; v_window_ms := 600000;
+    when 'ai_analysis' then v_cap := 10; v_window_ms := 3600000;
+    when 'train_model' then v_cap := 5; v_window_ms := 3600000;
+    else return false;
+  end case;
+
+  perform pg_advisory_xact_lock(
+    hashtextextended(p_user_id::text || ':' || p_kind, 3)
+  );
+
+  select count(*) into v_count
+    from public.action_log
+    where user_id = p_user_id
+      and kind = p_kind
+      and created_at > p_now_ms - v_window_ms;
+
+  if v_count >= v_cap then
+    return false;
+  end if;
+
+  insert into public.action_log(user_id, kind, created_at)
+    values (p_user_id, p_kind, p_now_ms);
+
+  -- Keep a small audit tail while bounding the rate-limit ledger.
+  delete from public.action_log
+    where user_id = p_user_id
+      and kind = p_kind
+      and created_at < p_now_ms - (v_window_ms * 2);
+
+  return true;
+end;
+$function$;
+
+revoke all on function public.signaldesk_reserve_action(uuid, text, bigint) from public, anon, authenticated;
+grant execute on function public.signaldesk_reserve_action(uuid, text, bigint) to service_role;
+
 commit;
