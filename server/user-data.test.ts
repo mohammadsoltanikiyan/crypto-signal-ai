@@ -367,6 +367,35 @@ describe("user-scoped watchlist API", () => {
     expect(databaseAccessed).toBe(false);
   });
 
+  test("paper settlement requires an authenticated user", async () => {
+    configureEnv();
+    const response = await app.request("/api/v1/user/paper/settle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ marketType: "SPOT" }),
+    });
+    expect(response.status).toBe(401);
+  });
+
+  test("paper settlement validates market type before database access", async () => {
+    configureEnv();
+    let databaseAccessed = false;
+    mockSessionThen((url) => {
+      databaseAccessed = true;
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request("/api/v1/user/paper/settle", {
+      method: "POST",
+      headers: {
+        Cookie: "signaldesk_session=valid-session",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ marketType: "MARGIN" }),
+    });
+    expect(response.status).toBe(400);
+    expect(databaseAccessed).toBe(false);
+  });
+
   test("scopes deletion to the current user", async () => {
     configureEnv();
     let deleteUrl = "";
