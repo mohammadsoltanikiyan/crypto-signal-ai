@@ -13,7 +13,7 @@ import {
   addWatchlistItem, closePaperPosition, createPaperAccount, getPaperAccount,
   getPaperFills, getPaperPositions, getPaperStats, getPaperSummary,
   getSignals, getWatchlist, openPaperPosition, removeWatchlistItem,
-  scanAll, scanOne, settlePaperPositions,
+  scanAll, scanOne, settlePaperPositions, submitSignalFeedback,
   type PaperAccount, type PaperPosition, type PaperStats, type PaperSummary,
   type SignalRecord, type WatchlistItem,
 } from "@/lib/user-api";
@@ -138,6 +138,12 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
     toast.success(`${marketType} paper account created.`);
   });
 
+  const handleFeedback = (signal: SignalRecord, outcome: "win" | "loss") => runAction(`feedback-${signal.id}`, async () => {
+    const result = await submitSignalFeedback(signal.id, outcome);
+    await refreshWorkspace();
+    toast.success(result.duplicate ? "Feedback was already recorded." : `Feedback saved; ${result.updated} adaptive category weight(s) updated.`);
+  });
+
   const handleOpen = (signal: SignalRecord) => runAction(`open-${signal.id}`, async () => {
     const result = await openPaperPosition({
       symbol: signal.symbol,
@@ -232,7 +238,7 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
               {signals.slice(0,20).map(signal => (
                 <Card key={signal.id} className="border-border/70 bg-card/60"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{signal.symbol}</span><span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${signal.side === "LONG" ? "bg-gate-pass/10 text-gate-pass" : signal.side === "SHORT" ? "bg-gate-block/10 text-gate-block" : "bg-muted text-muted-foreground"}`}>{signal.side}</span><span className="rounded bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">{signal.gate}</span><span className="text-[10px] text-muted-foreground">{signal.market_type}</span></div><p className="mt-1 text-xs text-muted-foreground">{signal.exchange.toUpperCase()} · {signal.timeframe} · score {money(signal.score)} · probability {money(signal.probability)}%</p><p className="mt-1 text-[11px] text-muted-foreground">Price {price(signal.price)} · SL {price(signal.stop_loss)} · TP {price(signal.take_profit)}</p></div>
-                  {signal.side === "LONG" || signal.side === "SHORT" ? <Button size="sm" onClick={() => void handleOpen(signal)} disabled={!!busy || signal.gate === "BLOCK" || signal.risk_verdict === "REJECTED" || !account || signal.market_type !== marketType}><ArrowUpFromLine className="mr-1.5 size-3.5" /> Paper {signal.side}</Button> : null}
+                  {signal.feedback ? <span className="rounded bg-muted px-2 py-1 text-[10px] text-muted-foreground">Feedback: {signal.feedback}</span> : signal.side === "LONG" || signal.side === "SHORT" ? <div className="flex flex-wrap gap-1"><Button variant="outline" size="sm" onClick={() => void handleFeedback(signal, "win")} disabled={!!busy}>Win</Button><Button variant="outline" size="sm" onClick={() => void handleFeedback(signal, "loss")} disabled={!!busy}>Loss</Button><Button size="sm" onClick={() => void handleOpen(signal)} disabled={!!busy || signal.gate === "BLOCK" || signal.risk_verdict === "REJECTED" || !account || signal.market_type !== marketType}><ArrowUpFromLine className="mr-1.5 size-3.5" /> Paper {signal.side}</Button></div> : null}
                 </CardContent></Card>
               ))}
               {signals.length === 0 && <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No signal history yet. Scan your watchlist.</div>}
