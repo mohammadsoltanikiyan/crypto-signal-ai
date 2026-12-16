@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Activity, ArrowDownToLine, ArrowUpFromLine, BrainCircuit, Check, ChevronDown, CircleAlert, Loader2, LogOut, Plus, Radar, RefreshCw, ShieldCheck, Trash2, Wallet, X } from "lucide-react";
+import { Activity, ArrowUpFromLine, CircleAlert, Loader2, LogOut, Plus, Radar, RefreshCw, ShieldCheck, Trash2, Wallet, X } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +25,6 @@ interface Props {
 
 const exchanges = ["binance", "mexc", "bybit", "kucoin", "okx"];
 const timeframes = ["15m", "1h", "4h", "1d"];
-const futuresExchanges = new Set(["binance", "bybit", "okx"]);
 
 function money(value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return "—";
@@ -184,7 +183,7 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
       <header className="sticky top-0 z-20 border-b border-border/70 bg-background/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-4"><Brand /><span className="hidden rounded-full border border-gate-pass/25 bg-gate-pass/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-gate-pass sm:inline-flex"><ShieldCheck className="mr-1 size-3" /> Independent API</span></div>
-          <div className="flex items-center gap-3"><span className="hidden max-w-48 truncate text-xs text-muted-foreground sm:inline">{user.email}</span><Button variant="outline" size="sm" onClick={() => void onSignOut()} disabled={busy === "signout"}><LogOut className="mr-2 size-3.5" /> Sign out</Button></div>
+          <div className="flex items-center gap-3"><span className="hidden max-w-48 truncate text-xs text-muted-foreground sm:inline">{user.email}</span><Button variant="outline" size="sm" onClick={() => void runAction("signout", onSignOut)} disabled={busy === "signout"}><LogOut className="mr-2 size-3.5" /> Sign out</Button></div>
         </div>
       </header>
 
@@ -207,9 +206,9 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
               <CardHeader className="flex flex-row items-center justify-between space-y-0"><CardTitle className="text-sm">Add a market pair</CardTitle><span className="text-xs text-muted-foreground">{watchlist.length}/40 pairs</span></CardHeader>
               <CardContent className="grid gap-3 sm:grid-cols-5">
                 <Input value={symbol} onChange={event => setSymbol(event.target.value)} placeholder="BTC/USDT" aria-label="Market symbol" />
-                <Select value={exchange} onValueChange={setExchange}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{exchanges.map(value => <SelectItem key={value} value={value}>{value.toUpperCase()}</SelectItem>)}</SelectContent></Select>
+                <Select value={exchange} onValueChange={value => { setExchange(value); if (addMarketType === "FUTURES" && !["binance", "bybit", "okx"].includes(value)) setAddMarketType("SPOT"); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{exchanges.map(value => <SelectItem key={value} value={value}>{value.toUpperCase()}</SelectItem>)}</SelectContent></Select>
                 <Select value={timeframe} onValueChange={setTimeframe}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{timeframes.map(value => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
-                <Select value={addMarketType} onValueChange={value => setAddMarketType(value as MarketType)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="SPOT">SPOT</SelectItem><SelectItem value="FUTURES">FUTURES</SelectItem></SelectContent></Select>
+                <Select value={addMarketType} onValueChange={value => setAddMarketType(value as MarketType)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="SPOT">SPOT</SelectItem><SelectItem value="FUTURES" disabled={!["binance", "bybit", "okx"].includes(exchange)}>FUTURES</SelectItem></SelectContent></Select>
                 <Button onClick={() => void handleAdd()} disabled={!!busy || !symbol.trim() || watchlist.length >= 40}><Plus className="mr-2 size-4" /> Add pair</Button>
               </CardContent>
             </Card>
@@ -233,7 +232,7 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
               {signals.slice(0,20).map(signal => (
                 <Card key={signal.id} className="border-border/70 bg-card/60"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{signal.symbol}</span><span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${signal.side === "LONG" ? "bg-gate-pass/10 text-gate-pass" : signal.side === "SHORT" ? "bg-gate-block/10 text-gate-block" : "bg-muted text-muted-foreground"}`}>{signal.side}</span><span className="rounded bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">{signal.gate}</span><span className="text-[10px] text-muted-foreground">{signal.market_type}</span></div><p className="mt-1 text-xs text-muted-foreground">{signal.exchange.toUpperCase()} · {signal.timeframe} · score {money(signal.score)} · probability {money(signal.probability)}%</p><p className="mt-1 text-[11px] text-muted-foreground">Price {price(signal.price)} · SL {price(signal.stop_loss)} · TP {price(signal.take_profit)}</p></div>
-                  {signal.side === "LONG" || signal.side === "SHORT" ? <Button size="sm" onClick={() => void handleOpen(signal)} disabled={!!busy || signal.gate === "BLOCK" || signal.risk_verdict === "REJECTED" || !account && signal.market_type === marketType}><ArrowUpFromLine className="mr-1.5 size-3.5" /> Paper {signal.side}</Button> : null}
+                  {signal.side === "LONG" || signal.side === "SHORT" ? <Button size="sm" onClick={() => void handleOpen(signal)} disabled={!!busy || signal.gate === "BLOCK" || signal.risk_verdict === "REJECTED" || !account || signal.market_type !== marketType}><ArrowUpFromLine className="mr-1.5 size-3.5" /> Paper {signal.side}</Button> : null}
                 </CardContent></Card>
               ))}
               {signals.length === 0 && <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No signal history yet. Scan your watchlist.</div>}
@@ -241,7 +240,7 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
           </TabsContent>
 
           <TabsContent value="paper" className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-semibold">Paper account</h2><p className="text-xs text-muted-foreground">Simulated execution, fees, slippage and funding. No exchange orders.</p></div><div className="flex items-center gap-2"><Select value={marketType} onValueChange={value => setMarketType(value as MarketType)}><SelectTrigger className="w-32"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="SPOT">SPOT</SelectItem><SelectItem value="FUTURES">FUTURES</SelectItem></SelectContent></Select><Button variant="outline" size="sm" onClick={() => void refreshPaper()} disabled={!!busy}><RefreshCw className="mr-2 size-3.5" /> Refresh</Button></div></div>
+            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-semibold">Paper account</h2><p className="text-xs text-muted-foreground">Simulated execution, fees, slippage and funding. No exchange orders. {paperSignals.length} eligible signal(s) in this market.</p></div><div className="flex items-center gap-2"><Select value={marketType} onValueChange={value => setMarketType(value as MarketType)}><SelectTrigger className="w-32"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="SPOT">SPOT</SelectItem><SelectItem value="FUTURES">FUTURES</SelectItem></SelectContent></Select><Button variant="outline" size="sm" onClick={() => void refreshPaper()} disabled={!!busy}><RefreshCw className="mr-2 size-3.5" /> Refresh</Button></div></div>
 
             {!account ? <Card className="border-border/70"><CardContent className="flex flex-col items-center gap-3 p-8 text-center"><Wallet className="size-8 text-primary" /><h3 className="font-semibold">No {marketType} paper account</h3><p className="max-w-md text-sm text-muted-foreground">Create a simulated account with 10,000 quote units. You can reset it later only when no positions are open.</p><Button onClick={() => void handleCreateAccount()} disabled={!!busy}><Plus className="mr-2 size-4" /> Create paper account</Button></CardContent></Card> : <>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
