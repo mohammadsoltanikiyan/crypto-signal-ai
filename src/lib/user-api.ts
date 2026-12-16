@@ -28,6 +28,18 @@ export interface SignalRecord {
   created_at: number;
 }
 
+export interface MLModelRecord {
+  id: string;
+  symbol: string;
+  exchange: string;
+  timeframe: string;
+  market_type: MarketType;
+  model_version: string;
+  trained_at: number;
+  validation_status?: "NOT_VALIDATED" | "ADVISORY" | "VALIDATED" | null;
+  metrics: Record<string, number>;
+}
+
 export interface PaperAccount {
   id: string;
   market_type: MarketType;
@@ -121,6 +133,16 @@ export async function addWatchlistItem(input: {
 }
 export async function removeWatchlistItem(id: string) {
   return request<{ ok: boolean }>(`user/watchlist/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+export async function getModels(limit = 20) {
+  return (await request<{ items: MLModelRecord[] }>(`user/ml-models?limit=${limit}`)).items;
+}
+export async function trainModel(input: {
+  symbol: string; exchange: string; timeframe: string; marketType: MarketType;
+}) {
+  return request<{ modelId: string; pipelineVersion: string; split: { train: number; validation: number; purged: number }; metrics: Record<string, number>; validationStatus: string }>("ml/train", {
+    method: "POST", body: JSON.stringify(input),
+  });
 }
 export async function getSignals(limit = 40) {
   return (await request<{ items: SignalRecord[] }>(`user/signals?limit=${limit}`)).items;
