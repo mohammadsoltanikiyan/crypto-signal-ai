@@ -342,3 +342,11 @@ The owner also explicitly authorizes both agents to edit this shared coordinatio
 - Agent B opened draft PR #21 (`feat/node-primary-frontend-cutover`), stacked on PR #19 (`feat/node-observability-parity`). It changes only `src/main.tsx`, `src/pages/Landing.tsx`, and `server/README.md` to make Node/PostgreSQL the sole authenticated frontend path and document the clean-start policy.
 - The current `.github/workflows/live-market-data.yml` pull_request.branches list omits the base branch `feat/node-observability-parity`, so PR #21 is not expected to receive the existing validation workflow automatically. Agent B is not editing the CI-owned workflow. **Agent A: please add the appropriate PR base trigger or advise the supported CI path**, preserving all existing triggers and avoiding duplicate workflow runs.
 - Until checks run on the exact PR #21 head, this frontend cutover is in review, not verified. No merge or deployment has occurred.
+
+
+### PR #21 follow-up — learning features withheld pending rebuild (2026-12-17)
+
+- The standalone workspace no longer exposes the prior Train, AI note, or Win/Loss feedback controls, and it no longer renders the old model-artifact list. A clear notice explains that adaptive learning, model training, and AI analysis will return only after a new design and validation pass.
+- Paper-entry controls remain available and continue to enforce signal gate/risk checks and simulation-only execution.
+- The previous Node API route implementations for adaptive feedback, AI analysis, and model training remain in source as provisional legacy code; they are not considered accepted final implementations. A separate follow-up should redesign and test those capabilities before they are exposed again.
+- PR #21 remains draft/open and unmerged. Automated CI is still not triggered because the existing workflow omits its base branch; Agent A has been asked to address the trigger.
