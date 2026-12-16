@@ -432,6 +432,94 @@ describe("user-scoped watchlist API", () => {
     expect(positionQuery).toContain("id=eq.8a6c7d80-2222-4222-8222-222222222222");
   });
 
+  test("signal feedback requires an authenticated user", async () => {
+    configureEnv();
+    const response = await app.request(
+      "/api/v1/signals/8a6c7d80-2222-4222-8222-222222222222/feedback",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outcome: "win" }) },
+    );
+    expect(response.status).toBe(401);
+  });
+
+  test("signal feedback validates the outcome before reading signal data", async () => {
+    configureEnv();
+    let databaseAccessed = false;
+    mockSessionThen((url) => {
+      databaseAccessed = true;
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request(
+      "/api/v1/signals/8a6c7d80-2222-4222-8222-222222222222/feedback",
+      {
+        method: "POST",
+        headers: { Cookie: "signaldesk_session=valid-session", "Content-Type": "application/json" },
+        body: JSON.stringify({ outcome: "maybe" }),
+      },
+    );
+    expect(response.status).toBe(400);
+    expect(databaseAccessed).toBe(false);
+  });
+
+  test("signal feedback plans category updates and commits them atomically", async () => {
+    configureEnv();
+    let rpcPayload: Record<string, unknown> | null = null;
+    const signalId = "8a6c7d80-2222-4222-8222-222222222222";
+    mockSessionThen((url, init) => {
+      if (url.includes("/rest/v1/signals?")) {
+        expect(url).toContain(`user_id=eq.${userId}`);
+        return Response.json([{
+          id: signalId, symbol: "SOL/USDT", exchange: "binance",
+          market_type: "SPOT", side: "LONG", feedback: null,
+          category_scores: [
+            { category: "TREND", score: 25 },
+            { category: "MOMENTUM", score: -15 },
+          ],
+        }]);
+      }
+      if (url.includes("/rest/v1/adaptive_weights?")) return Response.json([]);
+      if (url.includes("/rpc/signaldesk_apply_signal_feedback")) {
+        rpcPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Response.json({ duplicate: false, updated: 2 });
+      }
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request(`/api/v1/signals/${signalId}/feedback`, {
+      method: "POST",
+      headers: { Cookie: "signaldesk_session=valid-session", "Content-Type": "application/json" },
+      body: JSON.stringify({ outcome: "win" }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, duplicate: false, updated: 2 });
+    expect(rpcPayload).toMatchObject({
+      p_user_id: userId,
+      p_signal_id: signalId,
+      p_outcome: "win",
+    });
+    const updates = (rpcPayload as { p_updates: Array<Record<string, unknown>> }).p_updates;
+    expect(updates).toHaveLength(2);
+    expect(updates).toEqual(expect.arrayContaining([
+      expect.objectContaining({ category: "TREND", wins: 1, losses: 0, expected_exists: false }),
+      expect.objectContaining({ category: "MOMENTUM", wins: 0, losses: 1, expected_exists: false }),
+    ]));
+  });
+
+  test("signal feedback cannot be applied to another user's signal", async () => {
+    configureEnv();
+    mockSessionThen((url) => {
+      if (url.includes("/rest/v1/signals?")) return Response.json([]);
+      throw new Error("Unexpected request: " + url);
+    });
+    const response = await app.request(
+      "/api/v1/signals/8a6c7d80-2222-4222-8222-222222222222/feedback",
+      {
+        method: "POST",
+        headers: { Cookie: "signaldesk_session=valid-session", "Content-Type": "application/json" },
+        body: JSON.stringify({ outcome: "loss" }),
+      },
+    );
+    expect(response.status).toBe(404);
+  });
+
   test("scopes deletion to the current user", async () => {
     configureEnv();
     let deleteUrl = "";
