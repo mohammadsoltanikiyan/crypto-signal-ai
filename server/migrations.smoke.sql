@@ -1,4 +1,4 @@
--- Executable PostgreSQL integration checks for migrations 001 through 004.
+-- Executable PostgreSQL integration checks for migrations 001 through 005.
 do $smoke$
 declare
   v_accepted boolean;
@@ -250,7 +250,55 @@ begin
   select count(*) into v_count from public.paper_fills where position_id = v_item_id and kind = 'EXIT';
   if v_count <> 1 then raise exception 'repeat close must not append a second EXIT fill'; end if;
 
+  -- Automatic TP/SL/TIME settlement reuses the same account/position ledger locks.
+  select id into v_item_id from public.paper_positions
+    where user_id = v_user_id and symbol = 'BTC/USDT' and status = 'OPEN'
+    order by entry_time asc limit 1;
+  v_duplicate := public.signaldesk_mark_paper_position(
+    v_user_id, v_item_id,
+    jsonb_build_object('mark_price',102,'unrealized_pnl_quote',2)
+  );
+  if v_duplicate->>'error' is not null
+     or (v_duplicate->'position'->>'mark_price')::double precision <> 102 then
+    raise exception 'open paper position should accept a live mark without changing cash';
+  end if;
+
+  v_account_result := public.signaldesk_settle_paper_position(
+    v_user_id, v_item_id,
+    jsonb_build_object(
+      'outcome','TP','raw_exit_price',103,'exit_price',103,
+      'notional_quote',103,'exit_fee_quote',0.103,'fees_quote',0.203,
+      'funding_paid',0,'pnl_quote',2.797,
+      'gross_return_pct',0.03,'net_return_pct',0.02797,
+      'mfe_pct',0.04,'mae_pct',0.01,'bars_held',2,
+      'exit_slippage_pct',0.0005,'volume_ref_pct',null,
+      'exit_time',v_now_ms + 3000
+    )
+  );
+  if v_account_result->>'error' is not null then
+    raise exception 'automatic TP settlement should succeed';
+  end if;
+  if (v_account_result->'position'->>'outcome') <> 'TP'
+     or (v_account_result->'account'->>'cash_quote')::double precision < 2612.6 then
+    raise exception 'automatic settlement should close the position and realize PnL';
+  end if;
+
+  v_duplicate := public.signaldesk_settle_paper_position(
+    v_user_id, v_item_id,
+    jsonb_build_object(
+      'outcome','TP','raw_exit_price',103,'exit_price',103,
+      'notional_quote',103,'fees_quote',0.203,'funding_paid',0,
+      'pnl_quote',2.797,'exit_time',v_now_ms + 4000
+    )
+  );
+  if v_duplicate->>'error' <> 'POSITION_ALREADY_CLOSED' then
+    raise exception 'automatic settlement retry must not credit the account twice';
+  end if;
+  select count(*) into v_count from public.paper_fills
+    where position_id = v_item_id and kind = 'EXIT';
+  if v_count <> 1 then raise exception 'automatic settlement must append exactly one EXIT fill'; end if;
+
 end;
 $smoke$;
 
-select 'postgres migrations, auth/watchlist, and paper-position lifecycle smoke checks passed' as status;
+select 'postgres migrations, auth/watchlist, paper-position, and automatic-settlement smoke checks passed' as status;
