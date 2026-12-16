@@ -11,10 +11,10 @@ import type { AuthUser } from "@/lib/auth-api";
 import type { MarketType } from "@/lib/market-api";
 import {
   addWatchlistItem, analyzeSignal, closePaperPosition, createPaperAccount, getPaperAccount,
-  getModels, getPaperFills, getPaperPositions, getPaperStats, getPaperSummary,
+  getEventSummary, getModels, getPaperFills, getPaperPositions, getPaperStats, getPaperSummary,
   getSignals, getWatchlist, openPaperPosition, removeWatchlistItem,
   scanAll, scanOne, settlePaperPositions, submitSignalFeedback, trainModel,
-  type MLModelRecord, type PaperAccount, type PaperPosition, type PaperStats, type PaperSummary,
+  type EventKindSummary, type MLModelRecord, type PaperAccount, type PaperPosition, type PaperStats, type PaperSummary,
   type SignalRecord, type WatchlistItem,
 } from "@/lib/user-api";
 
@@ -48,6 +48,7 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
   const [signals, setSignals] = useState<SignalRecord[]>([]);
   const [models, setModels] = useState<MLModelRecord[]>([]);
+  const [eventSummaries, setEventSummaries] = useState<EventKindSummary[]>([]);
   const [marketType, setMarketType] = useState<MarketType>("SPOT");
   const [account, setAccount] = useState<PaperAccount | null>(null);
   const [positions, setPositions] = useState<{ open: PaperPosition[]; closed: PaperPosition[] }>({ open: [], closed: [] });
@@ -259,6 +260,8 @@ export function StandaloneWorkspace({ user, onSignOut }: Props) {
 
             <div className="flex items-center justify-between gap-3"><div><h2 className="text-base font-semibold">Recent ML models</h2><p className="text-xs text-muted-foreground">Training runs append a new artifact; the latest scoped artifact is used by the signal gate.</p></div><span className="text-xs text-muted-foreground">{models.length} stored</span></div>
             <div className="grid gap-2 sm:grid-cols-2">{models.slice(0,6).map(model => <div key={model.id} className="rounded-xl border border-border/70 bg-card/50 p-3 text-xs"><div className="flex items-center justify-between gap-2"><span className="font-semibold">{model.symbol}</span><span className="rounded bg-muted px-2 py-0.5 text-[10px]">{model.validation_status ?? "—"}</span></div><p className="mt-1 text-muted-foreground">{model.exchange.toUpperCase()} · {model.timeframe} · {model.market_type}</p><p className="mt-1 truncate text-muted-foreground">{model.model_version} · {date(model.trained_at)}</p></div>)}{models.length===0 && <p className="rounded-xl border border-dashed border-border p-5 text-center text-sm text-muted-foreground sm:col-span-2">No trained model artifacts yet.</p>}</div>
+            <div className="flex items-center justify-between gap-3"><div><h2 className="text-base font-semibold">System activity · 24h</h2><p className="text-xs text-muted-foreground">Per-user event counts, failure rates and measured latency.</p></div><span className="text-xs text-muted-foreground">{eventSummaries.length} action types</span></div>
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{eventSummaries.slice(0,8).map(item => <div key={item.kind} className="rounded-xl border border-border/70 bg-card/50 p-3 text-xs"><div className="flex items-center justify-between gap-2"><span className="font-semibold">{item.kind.replaceAll("_"," ")}</span><span className={`rounded px-2 py-0.5 text-[10px] ${item.errorCount ? "bg-gate-warn/10 text-gate-warn" : "bg-gate-pass/10 text-gate-pass"}`}>{(item.errorRate*100).toFixed(1)}% errors</span></div><p className="mt-2 text-lg font-semibold tabular-nums">{item.count} <span className="text-[10px] font-normal text-muted-foreground">events</span></p><p className="mt-1 text-muted-foreground">Avg {item.avgMs == null ? "—" : Math.round(item.avgMs)+"ms"} · P95 {item.p95Ms == null ? "—" : Math.round(item.p95Ms)+"ms"}</p></div>)}{eventSummaries.length===0 && <p className="rounded-xl border border-dashed border-border p-5 text-center text-sm text-muted-foreground sm:col-span-2 xl:col-span-4">No system events recorded in the last 24 hours.</p>}</div>
             <div className="flex items-center justify-between gap-3"><div><h2 className="text-base font-semibold">Recent signals</h2><p className="text-xs text-muted-foreground">Only signals with LONG/SHORT direction can be sent to the paper engine.</p></div><Button variant="outline" size="sm" onClick={() => void runAction("signals-refresh", async () => { await refreshWorkspace(); })} disabled={!!busy}><RefreshCw className="mr-2 size-3.5" /> Refresh signals</Button></div>
             <div className="space-y-3">
               {signals.slice(0,20).map(signal => (
