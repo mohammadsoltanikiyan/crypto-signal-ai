@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { app } from "./app";
 
 const env = {
@@ -11,7 +11,7 @@ const env = {
 const savedEnv = Object.fromEntries(
   [...Object.keys(env), "NODE_ENV"].map((key) => [key, process.env[key]]),
 );
-let fetchSpy: ReturnType<typeof spyOn> | undefined;
+const originalFetch = globalThis.fetch;
 
 function configureEnv() {
   Object.entries(env).forEach(([key, value]) => {
@@ -21,8 +21,7 @@ function configureEnv() {
 }
 
 afterEach(() => {
-  fetchSpy?.mockRestore();
-  fetchSpy = undefined;
+  globalThis.fetch = originalFetch;
   for (const [key, value] of Object.entries(savedEnv)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -36,7 +35,7 @@ describe("email OTP and session lifecycle", () => {
     let issuedHash = "";
     let sessionHash = "";
 
-    fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    globalThis.fetch = (async (input, init) => {
       const url = String(input);
       if (url.includes("/rpc/signaldesk_issue_email_otp")) {
         const payload = JSON.parse(String(init?.body));
@@ -58,7 +57,7 @@ describe("email OTP and session lifecycle", () => {
         });
       }
       throw new Error(`Unexpected outbound request: ${url}`);
-    });
+    }) as typeof fetch;
 
     const requestResponse = await app.request("/api/v1/auth/request-code", {
       method: "POST",
@@ -87,12 +86,12 @@ describe("email OTP and session lifecycle", () => {
   test("returns the current user without exposing the raw session token to storage", async () => {
     configureEnv();
     let requestedUrl = "";
-    fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    globalThis.fetch = (async (input) => {
       requestedUrl = String(input);
       return Response.json([{
         user: { id: "8a6c7d80-1111-4111-8111-111111111111", email: "trader@example.com", name: null },
       }]);
-    });
+    }) as typeof fetch;
 
     const response = await app.request("/api/v1/auth/me", {
       headers: { Cookie: "signaldesk_session=raw-session-token" },
@@ -111,7 +110,7 @@ describe("email OTP and session lifecycle", () => {
     fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       deletedUrl = String(input);
       return new Response(null, { status: 204 });
-    });
+    }) as typeof fetch;
 
     const response = await app.request("/api/v1/auth/logout", {
       method: "POST",
