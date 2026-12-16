@@ -3,7 +3,7 @@ import { authRoutes } from "./auth";
 import { userDataRoutes } from "./user-data";
 import { signalRoutes } from "./signals";
 import { mlRoutes } from "./ml";
-import { resolveAuthSession } from "./auth";
+import { resolveAuthSession, type AuthenticatedSession } from "./auth";
 import { recordSystemEvent } from "./observability";
 import { cors } from "hono/cors";
 import {
@@ -87,7 +87,7 @@ app.use("/api/v1/*", async (c, next) => {
     await next();
     return;
   }
-  let session = null;
+  let session: AuthenticatedSession | null = null;
   try { session = await resolveAuthSession(c.req.header("cookie")); }
   catch { /* the route will return its own auth/service error */ }
   const startedAt = Date.now();
