@@ -287,18 +287,28 @@ create or replace function public.signaldesk_add_watchlist(
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $
+as $function$
 declare
   v_existing public.watchlist%rowtype;
   v_inserted public.watchlist%rowtype;
   v_count integer;
+  v_base text;
+  v_quote text;
 begin
-  if p_user_id is null
-     or p_symbol !~ '^[A-Z0-9]{2,20}/[A-Z0-9]{2,10}
+  if p_symbol is not null then
+    v_base := split_part(p_symbol, '/', 1);
+    v_quote := split_part(p_symbol, '/', 2);
+  end if;
 
-     or p_exchange not in ('binance','mexc','bybit','kucoin','okx')
-     or p_timeframe not in ('15m','1h','4h','1d')
-     or p_market_type not in ('SPOT','FUTURES')
+  if p_user_id is null or p_symbol is null
+     or position('/' in p_symbol) = 0
+     or length(v_base) not between 2 and 20
+     or length(v_quote) not between 2 and 10
+     or length(p_symbol) <> length(v_base) + length(v_quote) + 1
+     or p_symbol ~ '[^A-Z0-9/]'
+     or p_exchange is null or p_exchange not in ('binance','mexc','bybit','kucoin','okx')
+     or p_timeframe is null or p_timeframe not in ('15m','1h','4h','1d')
+     or p_market_type is null or p_market_type not in ('SPOT','FUTURES')
      or (p_market_type = 'FUTURES' and p_exchange not in ('binance','bybit','okx'))
      or p_created_at is null then
     return jsonb_build_object('error','INVALID_INPUT');
@@ -332,7 +342,7 @@ begin
 
   return jsonb_build_object('item',to_jsonb(v_inserted),'duplicate',false);
 end;
-$;
+$function$;
 
 create or replace function public.signaldesk_remove_watchlist(
   p_user_id uuid,
@@ -341,7 +351,7 @@ create or replace function public.signaldesk_remove_watchlist(
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $
+as $function$
 declare
   v_item public.watchlist%rowtype;
 begin
@@ -372,7 +382,7 @@ begin
 
   return true;
 end;
-$;
+$function$;
 
 revoke all on function public.signaldesk_add_watchlist(uuid, text, text, text, text, bigint) from public, anon, authenticated;
 revoke all on function public.signaldesk_remove_watchlist(uuid, uuid) from public, anon, authenticated;
