@@ -23,9 +23,26 @@ const server = createServer(async (incoming, outgoing) => {
       }
     }
 
+    // Use the TCP peer address for rate limiting; never trust a client-supplied
+    // X-Forwarded-For header at this boundary.
+    if (incoming.socket.remoteAddress) {
+      headers.set("x-signaldesk-client-ip", incoming.socket.remoteAddress);
+    }
+
+    const method = incoming.method ?? "GET";
+    let body: Buffer | undefined;
+    if (method !== "GET" && method !== "HEAD") {
+      const chunks: Buffer[] = [];
+      for await (const chunk of incoming) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      body = Buffer.concat(chunks);
+    }
+
     const request = new Request(requestUrl, {
-      method: incoming.method ?? "GET",
+      method,
       headers,
+      ...(body ? { body, duplex: "half" as const } : {}),
     });
     const response = await app.fetch(request);
     const responseHeaders: Record<string, string> = {};
