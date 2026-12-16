@@ -21,6 +21,7 @@ export interface SignalRecord {
   probability: number;
   gate: "PASS" | "WARN" | "BLOCK";
   risk_verdict?: "APPROVED" | "REJECTED" | null;
+  feedback?: "win" | "loss" | null;
   stop_loss?: number | null;
   take_profit?: number | null;
   reasons?: unknown;
@@ -179,4 +180,11 @@ export async function getPaperFills(positionId: string) {
   return (await request<{ fills: Array<Record<string, unknown>> }>(
     `user/paper/${encodeURIComponent(positionId)}/fills`,
   )).fills;
+}
+
+export async function submitSignalFeedback(signalId: string, outcome: "win" | "loss") {
+  return request<{ ok: boolean; duplicate: boolean; updated: number }>(
+    `signals/${encodeURIComponent(signalId)}/feedback`,
+    { method: "POST", body: JSON.stringify({ outcome }) },
+  );
 }
