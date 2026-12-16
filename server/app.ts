@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { authRoutes } from "./auth";
 import { userDataRoutes } from "./user-data";
+import { signalRoutes } from "./signals";
 import { cors } from "hono/cors";
 import {
   EXCHANGES,
@@ -45,6 +46,7 @@ app.use("/api/v1/user/*", async (c, next) => {
 
 app.route("/api/v1/auth", authRoutes);
 app.route("/api/v1/user", userDataRoutes);
+app.route("/api/v1/signals", signalRoutes);
 app.use(
   "*",
   cors({
