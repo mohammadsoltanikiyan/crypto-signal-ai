@@ -68,7 +68,7 @@ function boundedText(value: unknown, max = 500): value is string {
 export function validateGroundedSignalContext(
   value: GroundedSignalContext,
 ): GroundedSignalContext {
-  if (!value || !boundedText(value.signalId, 128) ||
+  if (!value || !/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(value.signalId) ||
       !/^[A-Z0-9]{2,20}\/[A-Z0-9]{2,10}$/.test(value.symbol) ||
       !boundedText(value.preferredExchange, 32) ||
       !boundedText(value.sourceExchange, 32) ||
