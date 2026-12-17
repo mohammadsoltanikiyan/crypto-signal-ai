@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./http";
 import type { AuthenticatedSession } from "./auth";
 
 export type CostActionKind =
@@ -23,7 +24,7 @@ export async function reserveUserAction(
 
   let response: Response;
   try {
-    response = await fetch(
+    response = await fetchWithTimeout(
       `${session.database.url}/rest/v1/rpc/signaldesk_reserve_action`,
       {
         method: "POST",
