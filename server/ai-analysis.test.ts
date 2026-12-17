@@ -30,9 +30,9 @@ const context: GroundedSignalContext = {
 
 const good = JSON.stringify({
   summary: "The stored signal has bullish trend evidence, with venue provenance caveat.",
-  supportingEvidence: [{ field: "emaStack", observation: "EMA stack is BULL." }],
-  counterEvidence: [{ field: "atrPct", observation: "ATR is 1.4%." }],
-  risks: [{ field: "sourceExchange", observation: "Actual source is bybit, not preferred binance." }],
+  supportingEvidence: [{ field: "emaStack", interpretation: "This supports positive directional alignment." }],
+  counterEvidence: [{ field: "atrPct", interpretation: "This indicates non-zero volatility exposure." }],
+  risks: [{ field: "sourceExchange", interpretation: "The actual source venue differs from the preferred venue." }],
   dataQualityCaveats: ["Venue differs from preference."],
   invalidationConditions: ["Reassess if trend evidence reverses."],
   uncertainty: "This is a snapshot, not a forecast.",
@@ -58,7 +58,7 @@ describe("grounded AI analysis", () => {
 
   test("accepts only structured evidence with allowlisted fact references", () => {
     expect(parseGroundedAiAnalysis(good).supportingEvidence[0]?.field).toBe("emaStack");
-    const bad = JSON.stringify({ ...JSON.parse(good), risks: [{ field: "futurePrice", observation: "Price will rise." }] });
+    const bad = JSON.stringify({ ...JSON.parse(good), risks: [{ field: "futurePrice", interpretation: "Price will rise." }] });
     expect(() => parseGroundedAiAnalysis(bad)).toThrow("INVALID_AI_ANALYSIS_SCHEMA");
   });
 
