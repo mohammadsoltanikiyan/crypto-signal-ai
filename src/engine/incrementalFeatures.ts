@@ -143,7 +143,7 @@ export class IncrementalFeatureEngine {
     const atrPct=price>0?this.atrValue/price*100:0;
     const bb=tail.slice(-20).map(x=>x.close),mid=bb.reduce((a,v)=>a+v,0)/20;
     const sd=Math.sqrt(bb.reduce((a,v)=>a+(v-mid)**2,0)/20), upper=mid+2*sd;
-    const bbWidthPct=mid!==0?4*sd/mid*100:0,bbPosZ=upper!==mid?(price-mid)/(upper-mid):0;
+    const lower=mid-2*sd;const bbWidthPct=mid!==0?((upper-lower)/mid)*100:0,bbPosZ=upper!==mid?(price-mid)/(upper-mid):0;
     const ret:number[]=[];const cls=tail.slice(-31).map(x=>x.close);
     for(let i=1;i<cls.length;i++)if(cls[i-1]!>0&&cls[i]!>0)ret.push(Math.log(cls[i]!/cls[i-1]!));
     const rm=ret.length?ret.reduce((a,v)=>a+v,0)/ret.length:0;
