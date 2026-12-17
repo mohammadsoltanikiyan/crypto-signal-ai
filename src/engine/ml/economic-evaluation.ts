@@ -1,3 +1,7 @@
+import type { Candle } from "../indicators";
+import type { DatasetRow } from "./dataset";
+import { foldIsLeakFree, type WalkForwardResult } from "./walkforward";
+
 export type MarketRegime = "BULL" | "BEAR" | "NEUTRAL";
 export type TradeSide = "LONG" | "SHORT";
 
@@ -140,4 +144,64 @@ export function evaluateOutOfSampleEconomics(
       leakageFree: true,
     },
   };
+}
+
+
+/** Convert purged walk-forward OOF predictions into a conservative, single-position OOS portfolio. */
+export function buildOutOfSampleTradesFromWalkForward(
+  candles: ReadonlyArray<Candle>,
+  rows: ReadonlyArray<DatasetRow>,
+  result: WalkForwardResult,
+  regimeLookback = 20,
+): OutOfSampleTrade[] {
+  if (!Number.isInteger(regimeLookback) || regimeLookback < 2 ||
+      !foldIsLeakFree(rows, result)) throw new Error("WALK_FORWARD_LEAKAGE_AUDIT_FAILED");
+  const byIndex = new Map(rows.map(row => [row.signalIndex, row]));
+  const trades: OutOfSampleTrade[] = [];
+  let previousExitAt = -Infinity;
+  for (const fold of result.folds) {
+    const validationStartAt = candles[fold.testStartIndex]?.time;
+    const validationEndAt = candles[fold.testEndIndex]?.time;
+    if (!Number.isFinite(validationStartAt) || !Number.isFinite(validationEndAt)) {
+      throw new Error("INVALID_WALK_FORWARD_CANDLE_RANGE");
+    }
+    const embargoFrom = fold.testStartIndex - result.config.embargoBars;
+    const trainRows = rows.filter(row => row.signalIndex < fold.testStartIndex && row.exitIndex < embargoFrom);
+    if (!trainRows.length) throw new Error("WALK_FORWARD_TRAIN_CUTOFF_UNAVAILABLE");
+    const trainEndIndex = Math.max(...trainRows.map(row => row.exitIndex));
+    const trainEndAt = candles[trainEndIndex]?.time;
+    if (!Number.isFinite(trainEndAt) || trainEndAt >= validationStartAt!) {
+      throw new Error("WALK_FORWARD_TRAIN_CUTOFF_LEAKAGE");
+    }
+    const oof = result.oof.filter(item => item.fold === fold.fold && item.p >= fold.threshold);
+    for (const prediction of oof) {
+      const row = byIndex.get(prediction.signalIndex);
+      if (!row || row.entryIndex == null || row.entryPrice == null || row.exitPrice == null ||
+          row.exitIndex > fold.testEndIndex || row.entryIndex >= candles.length ||
+          row.exitIndex >= candles.length) continue;
+      const entry = candles[row.entryIndex]!;
+      const exit = candles[row.exitIndex]!;
+      const prior = candles[row.signalIndex - regimeLookback];
+      if (!prior || prior.close <= 0 || entry.open <= 0 || row.entryPrice <= 0 || row.exitPrice <= 0) continue;
+      const trend = candles[row.signalIndex]!.close / prior.close - 1;
+      const regime: MarketRegime = trend > 0.01 ? "BULL" : trend < -0.01 ? "BEAR" : "NEUTRAL";
+      // Single-position portfolio rule: skip signals while a prior OOS position is open.
+      if (entry.time <= previousExitAt) continue;
+      trades.push({
+        id: `wf${fold.fold}-signal${row.signalIndex}`,
+        fold: fold.fold,
+        trainEndAt: trainEndAt!,
+        validationStartAt: validationStartAt!,
+        validationEndAt: validationEndAt!,
+        entryAt: entry.time,
+        exitAt: exit.time,
+        entryPrice: row.entryPrice,
+        exitPrice: row.exitPrice,
+        side: row.side,
+        regime,
+      });
+      previousExitAt = exit.time;
+    }
+  }
+  return trades;
 }
