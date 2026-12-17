@@ -1,8 +1,8 @@
 // Shared meta-label training pipeline — Phase 6.
 //
 // ONE orchestration used by BOTH entry points (spec §48 reproducibility):
-//   • the Convex action (src/convex/ml.ts) — persists to the model registry
-//   • scripts/train-model.ts — runnable, prints the full artifact JSON
+//   • the isolated research CLI — emits a non-promotable candidate report
+//   • the legacy HTTP training route remains disabled (HTTP 410)
 //
 // Stages (all documented, all pure):
 //   1. candidates   — the REAL spot/futures engines run over history
@@ -153,17 +153,32 @@ export function quoteVolume24h(candles: ReadonlyArray<Candle>, i: number, barMs:
   return sum;
 }
 
+/** Precompute trailing quote-volume in one pass instead of re-summing 24h per bar. */
+export function buildQuoteVolume24hSeries(candles: ReadonlyArray<Candle>, barMs: number): Float64Array {
+  if (!Number.isInteger(barMs) || barMs <= 0) throw new Error("INVALID_BAR_INTERVAL");
+  const span = Math.max(1, Math.round(86_400_000 / barMs));
+  const result = new Float64Array(candles.length);
+  let rolling = 0;
+  for (let i = 0; i < candles.length; i++) {
+    rolling += candles[i]!.close * candles[i]!.volume;
+    if (i >= span) rolling -= candles[i - span]!.close * candles[i - span]!.volume;
+    result[i] = rolling;
+  }
+  return result;
+}
+
 /** Generate candidate signals by running the real engine over history. */
 export function historicalCandidates(
   opts: PipelineOptions,
   candles: Candle[],
 ): StrategySignal[] {
   const out: StrategySignal[] = [];
+  const quoteVolumeSeries = buildQuoteVolume24hSeries(candles, opts.barMs);
   const start = Math.max(opts.warmupBars ?? 60, 0);
   for (let i = start; i < candles.length - 1; i++) {
     const prefix = candles.slice(0, i + 1);
     const last = prefix[prefix.length - 1]!;
-    const qv = quoteVolume24h(candles, i, opts.barMs);
+    const qv = quoteVolumeSeries[i]!;
     if (opts.marketType === "SPOT") {
       const res = runSpotScan({
         symbol: opts.symbol, exchange: opts.exchange, timeframe: opts.timeframe,
