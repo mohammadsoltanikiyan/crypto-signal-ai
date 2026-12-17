@@ -8,6 +8,11 @@ import {
   type PipelineOptions,
   type TrainingArtifacts,
 } from "./pipeline";
+import {
+  buildOutOfSampleTradesFromWalkForward,
+  evaluateOutOfSampleEconomics,
+  type EconomicEvaluation,
+} from "./economic-evaluation";
 
 export interface ResearchScope {
   exchange: string;
@@ -60,6 +65,7 @@ export interface IsolatedMlCandidate {
       pooledBrier: number | null;
       pooledRows: number;
     };
+    economicEvaluation: EconomicEvaluation | null;
   };
   artifact: {
     algorithm: string;
@@ -156,6 +162,17 @@ export function runIsolatedMlResearch(
     walkForward: { nFolds: 3, embargoBars: 25 },
   };
   const result = runTrainingPipeline(candles, options);
+  const economicTrades = result.walkForward.status === "APPLIED"
+    ? buildOutOfSampleTradesFromWalkForward(candles, result.dataset.rows, result.walkForward.result)
+    : [];
+  const economicEvaluation = economicTrades.length
+    ? evaluateOutOfSampleEconomics(economicTrades, {
+        feeRatePerSide: 0.0004,
+        slippageRatePerSide: 0.0002,
+        initialEquity: 10_000,
+        pricesIncludeSlippage: true,
+      })
+    : null;
   const walkForward = result.walkForward.status === "APPLIED"
     ? {
         leakFree: foldIsLeakFree(result.dataset.rows, result.walkForward.result),
@@ -191,6 +208,7 @@ export function runIsolatedMlResearch(
       selectedFeatures: result.selectedFeatures,
       threshold: result.threshold.threshold,
       walkForward,
+      economicEvaluation,
     },
     artifact: {
       algorithm: result.model.algorithm,

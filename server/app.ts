@@ -3,6 +3,7 @@ import { authRoutes } from "./auth";
 import { userDataRoutes } from "./user-data";
 import { signalRoutes } from "./signals";
 import { mlRoutes } from "./ml";
+import { researchRoutes } from "./research";
 import { resolveAuthSession, type AuthenticatedSession } from "./auth";
 import { recordSystemEvent } from "./observability";
 import { cors } from "hono/cors";
@@ -132,6 +133,7 @@ app.route("/api/v1/auth", authRoutes);
 app.route("/api/v1/user", userDataRoutes);
 app.route("/api/v1/signals", signalRoutes);
 app.route("/api/v1/ml", mlRoutes);
+app.route("/api/v1/research", researchRoutes);
 app.use(
   "*",
   cors({
