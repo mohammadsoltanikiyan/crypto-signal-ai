@@ -608,6 +608,18 @@ begin
       and candidate #>> '{restrictions,promoted}' = 'false';
   if v_count <> 1 then raise exception 'ML candidate must persist with promotion disabled'; end if;
 
+  v_candidate := jsonb_set(v_candidate,'{promotionEligible}','true'::jsonb);
+  v_result := public.signaldesk_record_ml_research_candidate(v_user_id,v_candidate,v_now_ms+1);
+  if v_result->>'error' <> 'INVALID_RESEARCH_CANDIDATE' then
+    raise exception 'candidate promotion flag must be rejected';
+  end if;
+  v_candidate := jsonb_set(v_candidate,'{promotionEligible}','false'::jsonb);
+  v_candidate := jsonb_set(v_candidate,'{scope,marketType}','"FUTURES"'::jsonb);
+  v_result := public.signaldesk_record_ml_research_candidate(v_user_id,v_candidate,v_now_ms+2);
+  if v_result->>'error' <> 'RESEARCH_CANDIDATE_GATE_REJECTED' then
+    raise exception 'futures candidate without historical funding must be rejected';
+  end if;
+
   insert into public.signals(
     user_id,symbol,exchange,source_exchange,timeframe,market_type,side,score,price,
     price_change_pct_24h,rsi,macd_hist,atr_pct,ema_stack,probability,gate,
