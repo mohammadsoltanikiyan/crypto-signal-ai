@@ -594,6 +594,6 @@ Latest main at the time of this note is `8eff069557fe439ef2f44188770cccb3023174c
 - PR #33 `docs: clarify gated adaptive ledger status` merged as `81638b1e537015954bed7d2826a1ee250d93a70d` after exact-head CI run #351 (`49942004370`) passed.
 - README and server README now distinguish between (a) immutable closed-paper outcome capture, (b) a database processor protected by owner + per-user gates, and (c) active signal scoring. The processor is not exposed or read by the scan path.
 - Main push CI runs #348 (`49941700653`), #349 (`49941755165`), and #350 (`49941804470`) all completed successfully after the preceding code/documentation merges.
-- Latest main before this coordination-only append: `81638b1e537015954bed7d2826a1ee250d93a70d`. A final push workflow run is expected for this append; verify it before closing the work.
+- Latest main coordination commit: `81aa629aa3d5a9b537d7d0d0d97f64436022583b`. Final push CI run #353 (`49942231569`) completed successfully with all workflow steps green.
 - Active scan behavior on main: no query of legacy `adaptive_weights` or `ml_models`; deterministic baseline scoring with neutral weights; no AI analysis or feedback handler in the signal router; app-level HTTP 410 guards remain.
 - Adaptive evidence processor remains database-only and globally disabled; per-user settings default false. No ML training, model inference, AI analysis, or real-money trading is enabled.
