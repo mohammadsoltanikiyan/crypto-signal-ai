@@ -169,7 +169,7 @@ export function runIsolatedMlResearch(
       model: result.model.modelVersion,
       feature: result.model.featureVersion,
       labeling: "triple-barrier-1.0.0",
-      walkForward: walkForward ? result.walkForward.result.walkforwardVersion : null,
+      walkForward: result.walkForward.status === "APPLIED" ? result.walkForward.result.walkforwardVersion : null,
     },
     candleAudit,
     training: {
