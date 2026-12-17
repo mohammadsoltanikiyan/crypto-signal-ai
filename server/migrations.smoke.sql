@@ -1,4 +1,4 @@
--- Executable PostgreSQL integration checks for migrations 001 through 009.
+-- Executable PostgreSQL integration checks for migrations 001 through 010.
 do $smoke$
 declare
   v_accepted boolean;
@@ -568,7 +568,7 @@ begin
 end;
 $adaptive_smoke$;
 
-select 'postgres migrations, auth/watchlist, paper-position, automatic-settlement, legacy-feedback, AI-analysis/event, ML-registry, and closed-paper adaptive smoke checks passed' as status;
+select 'postgres migrations, auth/watchlist, paper-position, automatic-settlement, legacy-feedback, AI-analysis/event, ML-registry, closed-paper adaptive, append-only ML candidate, and grounded AI run smoke checks passed' as status;
 
 
 -- Isolated ML candidate storage and grounded AI run storage: append-only,
