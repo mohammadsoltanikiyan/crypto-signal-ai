@@ -11,6 +11,7 @@ import { describe, expect, test } from "bun:test";
 import {
   parseKlinesGeneric,
   nextHistoricalKlineCursor,
+  historicalKlineStartTime,
   normalizeClosedCandles,
   isUsableTicker,
   LIVE_TICKER_CACHE_TTL_MS,
@@ -93,6 +94,8 @@ describe("R: closed-candle policy (normalizeClosedCandles)", () => {
     expect(nextHistoricalKlineCursor(NOW - HOUR, HOUR)).toBe(NOW);
     expect(() => nextHistoricalKlineCursor(0, HOUR)).toThrow("INVALID_HISTORICAL_KLINE_CURSOR");
     expect(() => nextHistoricalKlineCursor(NOW, 0)).toThrow("INVALID_HISTORICAL_KLINE_CURSOR");
+    expect(historicalKlineStartTime(NOW - 1, HOUR, 3)).toBe(NOW - 3 * HOUR);
+    expect(() => historicalKlineStartTime(NOW, HOUR, 0)).toThrow("INVALID_HISTORICAL_KLINE_RANGE");
   });
 
   test("dedupes by open time keeping the LAST row", () => {
