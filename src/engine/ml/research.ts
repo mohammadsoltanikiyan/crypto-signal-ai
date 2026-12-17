@@ -136,6 +136,9 @@ export function runIsolatedMlResearch(
   if (!/^[a-z0-9-]{2,32}$/.test(scope.exchange) || scope.exchange !== scope.sourceExchange) {
     throw new Error("SOURCE_EXCHANGE_MISMATCH");
   }
+  if (!["15m", "1h", "4h", "1d"].includes(scope.timeframe) || (scope.marketType !== "SPOT" && scope.marketType !== "FUTURES")) {
+    throw new Error("INVALID_RESEARCH_SCOPE");
+  }
   if (!/^[A-Z0-9]{2,20}\/[A-Z0-9]{2,10}$/.test(scope.symbol)) {
     throw new Error("INVALID_SYMBOL");
   }
