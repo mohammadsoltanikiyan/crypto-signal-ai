@@ -32,7 +32,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Collect three million closed candles
-        run: bun run ml:collect -- 3000000 15m BTC/USDT,ETH/USDT,BNB/USDT,SOL/USDT,XRP/USDT,ADA/USDT,DOGE/USDT,LTC/USDT,LINK/USDT,TRX/USDT,BCH/USDT,ETC/USDT,XLM/USDT,EOS/USDT,DOT/USDT
+        run: bun run ml:collect -- 3000000 15m BTC/USDT,ETH/USDT,BNB/USDT,SOL/USDT,XRP/USDT,ADA/USDT,DOGE/USDT,LTC/USDT,LINK/USDT,TRX/USDT,BCH/USDT,ETC/USDT,XLM/USDT,DOT/USDT,AVAX/USDT
       - name: Audit and evaluate independent segments
         run: bun scripts/ml-one-million-eval.ts
         env:
