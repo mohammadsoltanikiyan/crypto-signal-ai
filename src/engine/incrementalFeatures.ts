@@ -112,7 +112,7 @@ export class IncrementalFeatureEngine {
     }
     structure=clamp(structure);
 
-    const cats:Array<[number,number]>=[[trend,1],[momentum,.9],[volatility,.7],[volume,marketType==="SPOT"?.8:.7],[structure,.8]];
+    const cats:Array<[number,number]>=[[trend,1],[momentum,.9],[volatility,.7],[volumeScore,marketType==="SPOT"?.8:.7],[structure,.8]];
     if(marketType==="SPOT"){
       const vw=this.recent.slice(-30);const total=vw.reduce((a,x)=>a+x.volume,0);
       let liquidity=0;
@@ -122,7 +122,7 @@ export class IncrementalFeatureEngine {
       cats.push([clamp(liquidity),.6]);
     } else cats.push([0,.6],[0,.7],[0,.5]);
     const score=cats.reduce((a,[v,w])=>a+v*w,0)/cats.reduce((a,[,w])=>a+w,0);
-    if(this.count===88)console.log("incremental scorer debug",{trend,momentum,volatility,volumeScore,structure,cats,score,ema9:e9,ema21:e21,ema50:e50,swingsHigh:this.swingsHigh,swingsLow:this.swingsLow});
+
     if(marketType==="SPOT")return score>=25?"LONG":score<=-25?"EXIT":"HOLD";
     return score>=25?"LONG":score<=-25?"SHORT":"NEUTRAL";
   }
