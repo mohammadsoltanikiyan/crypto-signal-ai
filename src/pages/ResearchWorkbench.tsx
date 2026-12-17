@@ -1,0 +1,89 @@
+import { useEffect, useState } from "react";
+import { AppShell } from "@/components/layout/AppShell";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+type Row = Record<string, unknown>;
+const api = import.meta.env.VITE_SIGNALDESK_API_URL?.replace(/\/+$/, "");
+
+async function load(path: string): Promise<Row[]> {
+  if (!api) throw new Error("Research API is not configured.");
+  const response = await fetch(`${api}/api/v1/research/${path}`, { credentials: "include" });
+  if (!response.ok) throw new Error(response.status === 401 ? "Sign in to view private research records." : "Research records are unavailable.");
+  const payload = await response.json() as { items?: Row[] };
+  return payload.items ?? [];
+}
+
+function date(value: unknown) {
+  const n = Number(value);
+  return Number.isFinite(n) ? new Date(n).toLocaleString() : "—";
+}
+
+export default function ResearchWorkbench() {
+  const [candidates, setCandidates] = useState<Row[]>([]);
+  const [runs, setRuns] = useState<Row[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    Promise.all([load("candidates"), load("ai-runs")]).then(([a, b]) => {
+      if (!active) return;
+      setCandidates(a); setRuns(b);
+    }).catch(e => { if (active) setError(e instanceof Error ? e.message : "Unable to load research."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+  return (
+    <AppShell>
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 text-foreground sm:px-6">
+        <header>
+          <p className="text-xs font-medium uppercase tracking-[0.16em] text-primary">Isolated workspace</p>
+          <h1 className="mt-2 text-2xl font-semibold">Research workbench</h1>
+          <p className="mt-2 max-w-3xl text-sm text-muted-foreground">Read-only view of your saved ML candidates and grounded AI analysis history. Nothing here changes live scoring or trading.</p>
+        </header>
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
+          Research-only · Read-only · Promotion disabled · Signal scoring integration disabled · Live trading authority disabled
+        </div>
+        {loading && <p className="text-sm text-muted-foreground">Loading private research records…</p>}
+        {error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
+        <section className="grid gap-5 lg:grid-cols-2">
+          <Card>
+            <CardHeader><CardTitle>ML candidates ({candidates.length})</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              {candidates.length === 0 && !loading && <p className="text-sm text-muted-foreground">No persisted candidates yet.</p>}
+              {candidates.map(row => {
+                const candidate = row.candidate as Record<string, unknown> | undefined;
+                const training = candidate?.training as Record<string, unknown> | undefined;
+                const wf = training?.walkForward as Record<string, unknown> | null | undefined;
+                return <article key={String(row.id)} className="rounded-lg border p-3">
+                  <div className="flex flex-wrap justify-between gap-2"><strong>{String(row.symbol)} · {String(row.timeframe)}</strong><span className="text-xs text-muted-foreground">{date(row.created_at)}</span></div>
+                  <p className="mt-1 text-xs text-muted-foreground">{String(row.exchange)} · {String(row.model_version)} · {String(row.validation_status)}</p>
+                  <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                    <div><span className="text-muted-foreground">Candles</span><p className="font-semibold">{String(row.candle_count)}</p></div>
+                    <div><span className="text-muted-foreground">Dataset</span><p className="font-semibold">{String(row.dataset_rows)}</p></div>
+                    <div><span className="text-muted-foreground">WF folds</span><p className="font-semibold">{Array.isArray(wf?.folds) ? wf!.folds.length : "—"}</p></div>
+                  </div>
+                  {wf && <p className="mt-2 text-xs text-muted-foreground">Pooled AUC: {String(wf.pooledAuc ?? "—")} · PR-AUC: {String(wf.pooledPrAuc ?? "—")} · Brier: {String(wf.pooledBrier ?? "—")}</p>}
+                </article>;
+              })}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle>AI analysis history ({runs.length})</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              {runs.length === 0 && !loading && <p className="text-sm text-muted-foreground">No saved AI analysis runs yet.</p>}
+              {runs.map(row => {
+                const analysis = row.analysis as Record<string, unknown> | undefined;
+                return <article key={String(row.id)} className="rounded-lg border p-3">
+                  <div className="flex flex-wrap justify-between gap-2"><strong>{String(row.symbol)} · {String(row.timeframe)}</strong><span className="text-xs text-muted-foreground">{date(row.created_at)}</span></div>
+                  <p className="mt-1 text-xs text-muted-foreground">{String(row.provider)} / {String(row.model)} · {String(row.prompt_version)}</p>
+                  <p className="mt-2 text-sm">{String(analysis?.summary ?? "No summary")}</p>
+                  <p className="mt-2 text-xs text-muted-foreground">Duration: {String(row.duration_ms)} ms · Signal: {String(row.signal_id)}</p>
+                </article>;
+              })}
+            </CardContent>
+          </Card>
+        </section>
+      </main>
+    </AppShell>
+  );
+}

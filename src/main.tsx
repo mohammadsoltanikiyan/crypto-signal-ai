@@ -19,6 +19,7 @@ const apiBaseUrl = getMarketApiBaseUrl();
 const Landing = lazy(() => import("./pages/Landing.tsx"));
 const DemoTerminal = lazy(() => import("./pages/DemoTerminal.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
+const ResearchWorkbench = lazy(() => import("./pages/ResearchWorkbench.tsx"));
 
 function RouteLoading() {
   return (
@@ -79,6 +80,7 @@ function RoutesTree() {
           element={apiBaseUrl ? <StandaloneAuthPage /> : <BackendUnavailable />}
         />
         <Route path="/demo" element={<DemoTerminal />} />
+        <Route path="/research" element={apiBaseUrl ? <ResearchWorkbench /> : <BackendUnavailable />} />
         <Route
           path="/dashboard"
           element={apiBaseUrl ? <StandaloneAccountPage /> : <BackendUnavailable />}

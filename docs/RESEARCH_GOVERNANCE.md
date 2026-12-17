@@ -1,0 +1,51 @@
+# Research evaluation and activation governance
+
+## Stage 1 — Economic ML evaluation
+
+The economic evaluator consumes only trades emitted by a walk-forward/out-of-sample fold.
+Every trade carries its training cutoff and validation interval. Training must end strictly
+before validation begins; entry and exit must both be inside that validation interval.
+Overlapping positions are rejected to avoid accidental compounding of simultaneous exposure.
+
+Returns are directional (LONG/SHORT), compounded against starting equity, and charged
+round-trip fees and slippage (both configured per side). Reports include gross/net return,
+fee and slippage drag, maximum peak-to-trough drawdown, profit factor, and BULL/BEAR/NEUTRAL
+subsets. No profitability claim is valid without real, timestamped OOS predictions and
+market prices. Missing data must not be replaced with synthetic performance.
+
+## Stage 2 — AI quality evaluation
+
+The deterministic audit checks evidence-field references against the persisted signal schema,
+flags numeric claims not present in the signal facts, records latency, estimates provider cost
+when token counts and pricing are supplied, and compares repeated outputs with a token-set
+similarity score. This is a screening metric, not proof of semantic truth: human review is
+still required for qualitative interpretations and fabricated non-numeric statements.
+
+## Stage 3 — Independent research workbench
+
+The workbench is read-only and scoped to the authenticated user. It may display persisted
+research candidates, walk-forward summaries, AI audit records, and model/prompt versions.
+It must not expose write, promotion, scoring, or live-trading controls. Research records
+must never be queried by the live signal scoring path.
+
+## Stage 4 — Three independent activation decisions
+
+All decisions default to DENIED and are deliberately independent:
+
+1. **Research API availability** — whether authenticated research endpoints may be exposed.
+2. **ML scoring integration** — whether a separately reviewed ML artifact may influence signal scoring.
+3. **AI analysis activation** — whether the AI provider may be called and its output shown.
+
+Granting one decision never grants either of the others. Each requires explicit owner approval,
+a documented change, tests, and a separate review. Until then, all three remain DENIED.
+No secret, deployment variable, or model artifact alone constitutes approval.
+
+## Current approval state
+
+| Decision | State |
+|---|---|
+| Research API availability | DENIED |
+| ML scoring integration | DENIED |
+| AI analysis activation | DENIED |
+
+This document is a governance record, not a production activation switch.
