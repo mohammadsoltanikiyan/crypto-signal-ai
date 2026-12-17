@@ -80,6 +80,7 @@ export interface IsolatedMlCandidate {
 export function auditResearchCandles(
   candles: ReadonlyArray<Candle>,
   barMs: number,
+  asOf = Date.now(),
 ): CandleAudit {
   if (!Number.isInteger(barMs) || barMs <= 0) {
     throw new Error("INVALID_BAR_INTERVAL");
@@ -101,7 +102,7 @@ export function auditResearchCandles(
       candle.low <= 0 || candle.close <= 0 || candle.volume < 0 ||
       candle.high < Math.max(candle.open, candle.close, candle.low) ||
       candle.low > Math.min(candle.open, candle.close, candle.high) ||
-      candle.time % barMs !== 0
+      candle.time % barMs !== 0 || candle.time + barMs > asOf
     ) {
       malformedBars++;
     }
