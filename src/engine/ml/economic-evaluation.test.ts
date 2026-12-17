@@ -72,6 +72,38 @@ describe("out-of-sample economic evaluation", () => {
     expect(report.byRegime.BULL.trades).toBeGreaterThan(0);
   });
 
+
+  test("applies slippage directionally for LONG and SHORT when fill prices are raw", () => {
+    const long = evaluateOutOfSampleEconomics([trade({
+      entryPrice: 100, exitPrice: 110, side: "LONG",
+    })], {
+      feeRatePerSide: 0, slippageRatePerSide: 0.01, initialEquity: 10_000,
+    });
+    const expectedLong = (110 * 0.99) / (100 * 1.01) - 1;
+    expect(long.overall.netReturnPct).toBeCloseTo(expectedLong * 100, 10);
+
+    const short = evaluateOutOfSampleEconomics([trade({
+      entryPrice: 100, exitPrice: 90, side: "SHORT",
+    })], {
+      feeRatePerSide: 0, slippageRatePerSide: 0.01, initialEquity: 10_000,
+    });
+    const expectedShort = 1 - (90 * 1.01) / (100 * 0.99);
+    expect(short.overall.netReturnPct).toBeCloseTo(expectedShort * 100, 10);
+  });
+
+  test("charges fees on both actual fill notionals and does not reapply embedded slippage", () => {
+    const result = evaluateOutOfSampleEconomics([trade({
+      entryPrice: 100, exitPrice: 110, side: "LONG",
+    })], {
+      feeRatePerSide: 0.001, slippageRatePerSide: 0.01,
+      initialEquity: 10_000, pricesIncludeSlippage: true,
+    });
+    // The prices are already fills; only the two fee legs affect net return.
+    expect(result.overall.netReturnPct).toBeCloseTo(
+      (1.1 * (1 - 0.001) - (1 + 0.001)) * 100, 10,
+    );
+  });
+
   test("rejects a trade whose label/exit window reaches beyond validation", () => {
     expect(() => evaluateOutOfSampleEconomics([
       trade({ trainEndAt: 250, validationStartAt: 200 }),
