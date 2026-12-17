@@ -56,19 +56,24 @@ Do not replace them with a truncated lookback or approximate sampling without pa
 
 ## 4. One-million-candle collection evidence
 
-Workflow run `50059672786` completed the network fetch for all five symbols but failed the exact-count gate:
-- BTC/USDT: 199,941 (59 gaps)
-- ETH/USDT: 199,941 (59 gaps)
-- BNB/USDT: 199,941 (59 gaps)
-- SOL/USDT: 199,941 (59 gaps)
-- XRP/USDT: 199,941 (59 gaps)
-- Total: **999,705 / 1,000,000**.
+The first collection run `50059672786` failed the exact-count gate at 999,705 rows (199,941 per symbol), because the collector stopped on short pages. No artifact was uploaded from that run.
 
-The collector had treated a short historical page as end-of-history. No artifact was uploaded; this corpus is not accepted. PR #43 is now merged with regression coverage and a fresh collection run is in progress (run `50062601492`); acceptance still waits for the manifest and uploaded artifact.
+PR #43 fixed pagination and was merged after its complete CI passed. The replacement run `50062601492` succeeded:
+- Exactly 1,000,000 closed candles: 200,000 each for BTC/USDT, ETH/USDT, BNB/USDT, SOL/USDT, and XRP/USDT.
+- Five separate JSONL files plus one manifest; no cross-symbol concatenation.
+- Artifact ID `17119873701`, size 26,761,692 bytes, SHA-256 `8c183999fd65583f5b8d7de7779d4b053802586e3522e27c8c20e28586a4bd33`.
+- Independent file-level inspection confirmed 200,000 rows per file, aligned timestamps, closed bars, zero duplicate timestamps, zero out-of-order timestamps, and zero malformed OHLCV rows.
 
-PR #43 (`Fix historical Binance pagination when pages contain candle gaps`) over-fetches one additional page, continues until an empty page, normalizes closed candles, and retains the latest exact target count without fabricating missing observations. Its regression test initially failed TypeScript compilation because `Array.at` is outside the configured target library. That compatibility issue was fixed in commit `74e4c8df38b985579673df8025ee764bab420397`. PR #43 was merged after its complete CI passed (unit tests, architecture audit, TypeScript build, API bundle, PostgreSQL 16 migrations/smoke, concurrency, and HTTP smoke). A fresh collection run is triggered by the merge; exact manifest verification and artifact upload are still pending.
+**Remaining data-quality issue:** every symbol has the same 59 missing 15m intervals, grouped into five identical exchange-wide windows:
+- 2021-04-20 02:00–04:15 UTC (10 missing bars)
+- 2021-04-25 04:15–08:30 UTC (18 missing bars)
+- 2021-08-13 02:00–06:15 UTC (18 missing bars)
+- 2021-09-29 07:00–08:45 UTC (8 missing bars)
+- 2023-03-24 12:45–13:45 UTC (5 missing bars)
 
-Even after exact count is recovered, the manifest's gap counts must be reviewed. Exact row count is necessary, not sufficient, for accepting the research corpus.
+These gaps are reported, not synthetically filled. The corpus is **count-verified and uploaded, but not yet approved for model training**. PR #50 adds a fail-closed research/storage gate so a gapped series cannot be trained or persisted as a candidate; the longer-term solution is to document the exchange-outage policy or implement gap-aware segmentation and label windows with differential tests.
+
+The per-symbol audit CLI added by PR #46 is `bun run ml:audit-data -- <symbol-file.jsonl> <BASE/USDT> [timeframe] [expected-count]`. It checks one symbol per invocation, exact row count, OHLCV validity, timestamp order/alignment, and reports missing intervals without running the quadratic trainer.
 
 ## 5. Acceptance gates / next actions
 
