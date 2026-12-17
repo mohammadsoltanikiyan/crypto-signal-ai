@@ -35,7 +35,7 @@ export interface GroundedSignalContext {
 
 export interface GroundedEvidence {
   field: string;
-  observation: string;
+  interpretation: string;
 }
 
 export interface GroundedAiAnalysis {
@@ -114,10 +114,10 @@ function safeEvidence(value: unknown): GroundedEvidence[] {
     if (!item || typeof item !== "object") throw new Error("INVALID_AI_ANALYSIS_SCHEMA");
     const evidence = item as Record<string, unknown>;
     if (typeof evidence.field !== "string" || !ALLOWED_FIELDS.has(evidence.field) ||
-        !boundedText(evidence.observation, 300)) {
+        !boundedText(evidence.interpretation, 300)) {
       throw new Error("INVALID_AI_ANALYSIS_SCHEMA");
     }
-    return { field: evidence.field, observation: evidence.observation.trim() };
+    return { field: evidence.field, interpretation: evidence.interpretation.trim() };
   });
 }
 
@@ -176,7 +176,7 @@ export function buildGroundedAiPrompt(context: GroundedSignalContext): string {
     "Every supporting, counter, and risk observation must cite one allowed field key from the facts.",
     "Do not infer future returns or claim certainty. Distinguish observed facts from hypotheses.",
     "Return JSON only with keys: summary, supportingEvidence, counterEvidence, risks, dataQualityCaveats, invalidationConditions, uncertainty.",
-    "Evidence items must be objects {field, observation}; field must be an exact top-level fact key or risk.<field>/dataQuality.<field>.",
+    "Evidence items must be objects {field, interpretation}; field must be an exact top-level fact key or risk.<field>/dataQuality.<field>. Do not restate numeric values; the application displays the referenced source value separately.",
     "All lists must have at most 6 short items. If evidence is absent, use an empty list.",
     JSON.stringify({
       scope: {
