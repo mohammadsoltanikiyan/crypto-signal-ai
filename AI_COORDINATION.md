@@ -502,3 +502,31 @@ The repository owner explicitly instructed the active assistant to apply the pre
 2. Complete Phase 2 adaptive processing only after review: signed category-direction semantics for LONG/SHORT × WIN/LOSS, timeframe + source-venue scope, idempotency, locks, bounded/decayed evidence, cooldown holds, and immutable before/after audit.
 3. Build fresh ML and AI implementations as separate reviewable slices; preserve disabled-by-default gates and add PostgreSQL 16 + HTTP integration coverage.
 4. Continue Agent B application/backend work after verifying current main, open PRs, and exact Actions status. Do not deploy or enable real trading.
+
+
+## 19. Follow-up implementation and verification — 2026-12-17
+
+### PR #28 adaptive processor completion
+- PR #28 branch `feat/closed-paper-adaptive-v2` now includes the gated Phase 2 processor, not just event capture.
+- Exact head: `32956fd6043934c505fcf7d19277f04821a2fa10`.
+- GitHub Actions run #335 (`49940176206`) passed all workflow steps, including Bun tests, TypeScript/Vite build, Node bundle, PostgreSQL 16 migrations + executable smoke tests, concurrent quota checks, and HTTP smoke.
+- Smoke tests verify the global gate rejects processing while false; after enabling it only inside the disposable CI database, a LONG WIN reinforces a positive LONG-aligned category and penalizes an opposing negative category; a SHORT LOSS penalizes a negative SHORT-aligned category and reinforces an opposing positive category; repeated processing is idempotent.
+- Processor safeguards: full user/symbol/source-venue/timeframe/market/category key, deterministic order, per-user advisory lock, row locks, 14-day evidence decay, neutral prior, n/(n+8) evidence ramp, multiplier [0.5,1.5], ±0.05 per-event step cap, and 60-second all-or-nothing cooldown hold.
+- No route/UI calls the processor. Global owner gate and per-user setting default false. New weights are not read by active signal scoring. PR #28 remains Draft and unmerged pending separate approval for scoring integration and activation.
+
+### Owner-directed application hardening
+- PR #30: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/30 — `fix: keep adaptive and ML inference out of active scans`, branch `fix/disable-legacy-signal-model-hooks`.
+- It removes reads of the legacy `adaptive_weights` table and `ml_models` registry from active signal scans; scans use neutral category weights and deterministic baseline scoring only.
+- It removes legacy AI-analysis and signal-feedback handlers from `server/signals.ts`; the app-level HTTP 410 guards remain and are covered by `server/app.test.ts`.
+- PR #30 exact head `dd39c63ddc0d1f358bcbdeb205b690a06320588a`; Actions run #338 (`49940561310`) was in progress at handoff. Do not merge until exact-head CI succeeds.
+
+### Documentation accuracy
+- PR #29: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/29 — `docs: clarify disabled clean-start capabilities`.
+- Updates README and server README to accurately describe the active deterministic Node/PostgreSQL workspace, no direct Convex packages/runtime, disabled adaptive/ML/AI routes, and no use of historical model artifacts.
+- PR #29 exact head `ab067f82d298f899305814f7548c1391b74b2c13`; Actions run #337 (`49940538996`) was in progress at handoff. Do not merge until exact-head CI succeeds.
+
+### Main verification
+- Post-merge main head remains `5d250028eb28b3845b59fd3b04fb7b00e4110bcc`.
+- Main push run #326 (`49939139678`) passed.
+- The active source tree no longer contains `src/convex`; direct Convex dependencies are absent from `package.json`. GitHub code search for Convex runtime imports returned no matches.
+- PR #26 remains open/draft/unmerged and must not be merged; PR #28 is the replacement implementation branch. No production deployment, historical data migration, real-order execution, or feature activation occurred.
