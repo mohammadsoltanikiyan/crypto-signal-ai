@@ -3,10 +3,10 @@
 **Produced by Mohammad Mahdi Soltani Kiyan**
 
 A quantitative crypto signal terminal: multi-exchange market scanning across SPOT and
-FUTURES, a modular multi-factor scoring pipeline with regime detection, an honest ML
-meta-label gate trained on triple-barrier labels, risk-aware position sizing, a full
-paper-trading portfolio loop, and a structured system-event ledger — ported from a
-Telegram bot architecture to a full web experience on Vite + React, backed by an independent Node.js API and PostgreSQL.
+FUTURES, a deterministic multi-factor scoring pipeline with regime detection, risk-aware
+position sizing, a paper-trading portfolio loop, and a structured system-event ledger —
+backed by an independent Node.js API and PostgreSQL. Adaptive learning, ML inference /
+training, and AI analysis are currently withheld while their clean-start rebuilds are reviewed.
 
 ## Features
 
@@ -31,7 +31,7 @@ Telegram bot architecture to a full web experience on Vite + React, backed by an
 - **Risk engine (operational)**: reserve-style limits on active cost-bearing actions (scans and paper trades) per user; AI/training quotas will be re-enabled with their rebuilt services
 
 ### ML rebuild (not currently exposed)
-The earlier triple-barrier, logistic, and walk-forward research code remains in the repository for reference. The active Node workspace does not expose model training or use legacy trained artifacts. Model registry and training behavior will be rebuilt and validated from an empty state before being re-enabled.
+The earlier triple-barrier, logistic, and walk-forward research code remains in the repository for offline research reference only. The active Node workspace does not expose model training or use legacy trained artifacts. Model registry and training behavior will be rebuilt and validated from an empty state before being re-enabled.
 
 ### Paper trading & portfolio (simulation only)
 - **Paper account** per user: cash balance, open positions, equity curve
@@ -44,8 +44,8 @@ The earlier triple-barrier, logistic, and walk-forward research code remains in 
   append-only **fill ledger** (ENTRY/EXIT with raw vs slipped price, fees,
   volume reference) behind the position
 - **Reproducibility stamps**: every position records strategy version, risk
-  engine version, paper engine version, and the ML model version when the
-  origin signal was ML-gated
+  engine version, and paper engine version. The optional ML model-version field
+  is reserved and currently unused.
 - **Terminal UI**: dedicated SPOT and FUTURES workspaces, per-signal score sparklines,
   data-quality (DQ) and basis (BASIS) chips; the legacy adaptive controls are withheld
 
@@ -65,7 +65,7 @@ The earlier triple-barrier, logistic, and walk-forward research code remains in 
 ## Tech Stack
 
 Vite 7 · TypeScript (strict) · React 19 · Tailwind CSS v4 · shadcn/ui · Framer Motion ·
-Node.js + Hono API · PostgreSQL (Supabase) · email OTP · Groq Cloud (optional AI provider) · Bun (package manager, tests)
+Node.js + Hono API · PostgreSQL (Supabase) · email OTP · Bun (package manager, tests). AI provider integration is not active.
 
 ## Setup
 
@@ -85,8 +85,8 @@ Server-side environment (configure in the API host; never expose secrets through
 
 | Key | Required | Purpose |
 | --- | --- | --- |
-| `GROQ_API_KEY` | optional | Enables LLM narrative AI notes (rule-based fallback without it) |
-| `GROQ_MODEL` | optional | Defaults to `llama-3.3-70b-versatile` |
+| `GROQ_API_KEY` | reserved / unused | AI analysis is currently disabled; this key is not consumed by the active API |
+| `GROQ_MODEL` | reserved / unused | AI analysis is currently disabled |
 
 Client env: set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local` for the authenticated Node-backed workspace. `VITE_CONVEX_URL` is ignored by the application entry point.
 
@@ -101,7 +101,7 @@ Node.js API configuration:
 
 For local development, set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local`, configure the server-only variables shown in `.env.server.example`, apply the SQL migrations to a fresh PostgreSQL project, then start `bun run dev:api` and `bun run dev` in separate terminals. If the API URL or server configuration is absent, authenticated routes fail closed and the public demo remains available at `/demo`. New users register again through email OTP; no historical Convex accounts, sessions, signals, adaptive weights, trained models, analyses, paper accounts, or activity records are imported.
 
-The email-auth backend uses PostgreSQL through the Supabase REST interface. Apply migrations in `server/migrations/` in numeric order and configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_OTP_SECRET`, `AUTH_SESSION_SECRET`, and `FREEBUFF_EMAIL_API_KEY` on the server. Never add these secrets to `VITE_*` variables or commit them. The backend exposes `/api/v1/auth/request-code`, `/api/v1/auth/verify-code`, `/api/v1/auth/me`, and `/api/v1/auth/logout`; missing configuration fails closed. The authenticated frontend always uses this Node API, regardless of any stale `VITE_CONVEX_URL`. The legacy Convex runtime, schema, auth, and dashboard source have been removed from the application tree. The `convex` and `@convex-dev/auth` package entries remain temporarily until a dedicated Bun lockfile regeneration and CI-verified dependency cleanup.
+The email-auth backend uses PostgreSQL through the Supabase REST interface. Apply migrations in `server/migrations/` in numeric order and configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_OTP_SECRET`, `AUTH_SESSION_SECRET`, and `FREEBUFF_EMAIL_API_KEY` on the server. Never add these secrets to `VITE_*` variables or commit them. The backend exposes `/api/v1/auth/request-code`, `/api/v1/auth/verify-code`, `/api/v1/auth/me`, and `/api/v1/auth/logout`; missing configuration fails closed. The authenticated frontend always uses this Node API, regardless of any stale `VITE_CONVEX_URL`. The legacy Convex runtime, schema, auth, and dashboard source have been removed from the application tree. The direct `convex` and `@convex-dev/auth` dependencies have been removed from the application manifest and workspace lockfile. No Convex runtime or historical Convex data is used.
 
 ## Project Structure
 
@@ -151,26 +151,25 @@ git; see `.gitignore`.
 
 ## Signal Flow
 
-1. Add a pair (e.g. BTC/USDT · binance · 1h · SPOT) to the watchlist
+1. Add a pair (e.g. BTC/USDT · binance · 1h · SPOT) to the watchlist.
 2. **Scan** pulls candles + ticker through the cache, checks data quality, computes
-   normalized features, blends category scores under regime context, and applies the
-   adaptive weights
-3. If a validated ML model exists for that scope it gates the result; otherwise the
-   heuristic score stands and the card says so honestly
-4. **Signal Detail** expands the WHY: what supports the direction, what contradicts it,
-   why the gate passed/warned/blocked, the audit chain, and the market chart (candles +
-   EMA21 + VWAP + volume with the risk plan's SL/TP marked)
-4. Take the idea on paper: **open → settle → close** a paper position sized by the
-   portfolio engine
-5. Grade outcomes **Win/Loss** — feedback drives the decayed, shrunk adaptive weights
-6. The SYSTEM tab shows what every scan, AI call, training run, and paper trade cost
-   and how long it took
+   normalized features, and blends deterministic category scores under regime context.
+   Adaptive weights and ML inference are currently disabled.
+3. **Signal Detail** expands the WHY: supporting and contradicting observations, the
+   baseline gate result, data-quality caveats, and the market chart (candles + EMA21 +
+   VWAP + volume with the risk plan's SL/TP marked).
+4. Take the idea on paper: **open → settle → close** a simulated position sized by the
+   portfolio engine. No real exchange orders are submitted.
+5. Review paper-position outcomes and portfolio statistics. Adaptive feedback is not
+   currently collected or applied.
+6. The SYSTEM tab shows scan and paper-trading events; AI/training events are reserved
+   for future rebuilt services.
 
 ## Engineering Guarantees
 
 - **435 unit tests** over the pure engine (indicators, features, labeling, backtest,
-  walk-forward, adaptive weights, portfolio + execution realism, risk, regime,
-  correlation/concentration, terminal, observability, ML)
+  walk-forward, portfolio + execution realism, risk, regime,
+  correlation/concentration, terminal, observability; ML/AI/adaptive rebuilds are pending)
 - No look-ahead anywhere: features use only past bars; walk-forward folds are purged and
   embargoed; missing exchange data renders as `unavailable`, never `0`
 - Unvalidated results are labeled **EDGE NOT DEMONSTRATED** rather than dressed up
