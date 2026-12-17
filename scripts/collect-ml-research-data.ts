@@ -28,9 +28,9 @@ function parseArgs() {
     throw new Error("TARGET_TOTAL_MUST_BE_2000_TO_3000000");
   }
   if (!TIMEFRAMES.includes(timeframe)) throw new Error("UNSUPPORTED_TIMEFRAME");
-  if (!(symbols.length === 5 || symbols.length === 10) || new Set(symbols).size !== symbols.length ||
+  if (![5, 10, 15].includes(symbols.length) || new Set(symbols).size !== symbols.length ||
       symbols.some((s) => !/^[A-Z0-9]{2,20}\/USDT$/.test(s))) {
-    throw new Error("USE_FIVE_OR_TEN_UNIQUE_USDT_SYMBOLS");
+    throw new Error("USE_FIVE_TEN_OR_FIFTEEN_UNIQUE_USDT_SYMBOLS");
   }
   if (Math.floor(targetTotal / symbols.length) < 200) {
     throw new Error("EACH_SYMBOL_NEEDS_AT_LEAST_200_CANDLES");
