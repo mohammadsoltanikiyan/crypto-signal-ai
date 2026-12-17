@@ -19,7 +19,7 @@ function candles(count = 220): Candle[] {
 describe("isolated ML research boundary", () => {
   test("audits valid chronological candles and reports gaps", () => {
     const rows = candles();
-    rows[100] = { ...rows[100]!, time: rows[99]!.time + 2 * 3_600_000 };
+    rows.splice(100, 1);
     const audit = auditResearchCandles(rows, 3_600_000);
     expect(audit.count).toBe(220);
     expect(audit.gaps).toBe(1);
