@@ -24,13 +24,13 @@ function parseArgs() {
   const timeframe = (args[1] ?? "15m") as Timeframe;
   const symbols = (args[2] ?? DEFAULT_SYMBOLS.join(","))
     .split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
-  if (!Number.isSafeInteger(targetTotal) || targetTotal < 2_000 || targetTotal > 1_000_000) {
-    throw new Error("TARGET_TOTAL_MUST_BE_2000_TO_1000000");
+  if (!Number.isSafeInteger(targetTotal) || targetTotal < 2_000 || targetTotal > 2_000_000) {
+    throw new Error("TARGET_TOTAL_MUST_BE_2000_TO_2000000");
   }
   if (!TIMEFRAMES.includes(timeframe)) throw new Error("UNSUPPORTED_TIMEFRAME");
-  if (symbols.length !== 5 || new Set(symbols).size !== symbols.length ||
+  if (!(symbols.length === 5 || symbols.length === 10) || new Set(symbols).size !== symbols.length ||
       symbols.some((s) => !/^[A-Z0-9]{2,20}\/USDT$/.test(s))) {
-    throw new Error("USE_EXACTLY_FIVE_UNIQUE_USDT_SYMBOLS");
+    throw new Error("USE_FIVE_OR_TEN_UNIQUE_USDT_SYMBOLS");
   }
   if (Math.floor(targetTotal / symbols.length) < 200) {
     throw new Error("EACH_SYMBOL_NEEDS_AT_LEAST_200_CANDLES");

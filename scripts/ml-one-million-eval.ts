@@ -7,6 +7,9 @@ const DATA_ROOT = process.env.ONE_MILLION_DATA_DIR ?? "artifacts";
 const OUTPUT_DIR = process.env.ONE_MILLION_REPORT_DIR ?? "artifacts/report";
 const BAR_MS = 15 * 60_000;
 const MIN_SEGMENT_BARS = 1_000;
+const EXPECTED_TOTAL = Number(process.env.ML_EXPECTED_TOTAL ?? 1_000_000);
+const EXPECTED_SYMBOLS = Number(process.env.ML_EXPECTED_SYMBOLS ?? 5);
+const EXPECTED_PER_SYMBOL = EXPECTED_TOTAL / EXPECTED_SYMBOLS;
 
 async function findManifest(dir: string): Promise<string> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -40,11 +43,11 @@ async function main(): Promise<void> {
     timeframe: string;
     symbols: Array<{ symbol: string; target: number; collected: number; file: string; audit: Record<string, unknown> }>;
   };
-  if (manifest.targetTotal !== 1_000_000 || manifest.collectedTotal !== 1_000_000 || manifest.timeframe !== "15m") {
-    throw new Error("ONE_MILLION_ARTIFACT_SCOPE_MISMATCH");
+  if (manifest.targetTotal !== EXPECTED_TOTAL || manifest.collectedTotal !== EXPECTED_TOTAL || manifest.timeframe !== "15m") {
+    throw new Error("ML_ARTIFACT_SCOPE_MISMATCH");
   }
-  if (manifest.symbols.length !== 5 || manifest.symbols.some(s => s.target !== 200_000 || s.collected !== 200_000)) {
-    throw new Error("ONE_MILLION_SYMBOL_ALLOCATION_MISMATCH");
+  if (manifest.symbols.length !== EXPECTED_SYMBOLS || manifest.symbols.some(s => s.target !== EXPECTED_PER_SYMBOL || s.collected !== EXPECTED_PER_SYMBOL)) {
+    throw new Error("ML_SYMBOL_ALLOCATION_MISMATCH");
   }
 
   const symbols: unknown[] = [];
@@ -53,7 +56,7 @@ async function main(): Promise<void> {
   for (const entry of manifest.symbols) {
     const filePath = join(manifestPath.substring(0, manifestPath.lastIndexOf("/")), entry.file);
     const candles = readCandles(await readFile(filePath, "utf8"));
-    if (candles.length !== 200_000) throw new Error(`CANDLE_COUNT_MISMATCH:${entry.symbol}:${candles.length}`);
+    if (candles.length !== EXPECTED_PER_SYMBOL) throw new Error(`CANDLE_COUNT_MISMATCH:${entry.symbol}:${candles.length}`);
 
     const result = runSegmentedIsolatedMlResearch(candles, {
       exchange: "binance",
@@ -129,9 +132,9 @@ async function main(): Promise<void> {
   };
 
   await mkdir(OUTPUT_DIR, { recursive: true });
-  await writeFile(join(OUTPUT_DIR, "one-million-candle-evaluation.json"), JSON.stringify(report, null, 2));
-  await writeFile(join(OUTPUT_DIR, "one-million-candle-evaluation.md"), [
-    "# One-million-candle ML research evaluation",
+  await writeFile(join(OUTPUT_DIR, "candle-evaluation.json"), JSON.stringify(report, null, 2));
+  await writeFile(join(OUTPUT_DIR, "candle-evaluation.md"), [
+    `# ${EXPECTED_TOTAL.toLocaleString("en-US")}-candle ML research evaluation`,
     "",
     `- Status: ${report.status}`,
     `- Input candles: ${manifest.collectedTotal.toLocaleString("en-US")}`,
