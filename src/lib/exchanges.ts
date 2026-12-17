@@ -681,10 +681,13 @@ export async function fetchBinanceSpotKlinesPaged(
   }
   const intervalMs = TF_MS[timeframe];
   const endTime = Math.floor(asOf / intervalMs) * intervalMs - 1;
-  let cursor = historicalKlineStartTime(endTime, intervalMs, targetCount);
+  // Over-fetch one page so historical holes do not leave the requested tail short.
+  // The result is sliced back to the latest targetCount CLOSED observations below.
+  const fetchWindowCount = targetCount + 1_000;
+  let cursor = historicalKlineStartTime(endTime, intervalMs, fetchWindowCount);
   const collected: KlineWithTaker[] = [];
 
-  while (collected.length < targetCount && cursor <= endTime) {
+  while (cursor <= endTime) {
     const query = `symbol=${symbol.replace("/", "")}&interval=${TF_AS_IS[timeframe]}&startTime=${cursor}&endTime=${endTime}&limit=1000`;
     // Binance's api.binance.com can return regional 403/451 responses from
     // hosted CI runners. The official market-data-only hostname is the
@@ -741,7 +744,6 @@ export async function fetchBinanceSpotKlinesPaged(
     const next = nextHistoricalKlineCursor(page[page.length - 1]!.time, intervalMs);
     if (next <= cursor) throw new Error("HISTORICAL_PAGINATION_STALLED");
     cursor = next;
-    if (raw.length < 1000) break;
   }
 
   const closed = normalizeClosedCandles(collected, intervalMs, asOf);

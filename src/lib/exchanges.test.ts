@@ -95,6 +95,10 @@ describe("R: closed-candle policy (normalizeClosedCandles)", () => {
     expect(() => nextHistoricalKlineCursor(0, HOUR)).toThrow("INVALID_HISTORICAL_KLINE_CURSOR");
     expect(() => nextHistoricalKlineCursor(NOW, 0)).toThrow("INVALID_HISTORICAL_KLINE_CURSOR");
     expect(historicalKlineStartTime(Math.floor(NOW / HOUR) * HOUR - 1, HOUR, 3)).toBe(Math.floor(NOW / HOUR) * HOUR - 3 * HOUR);
+    const end = Math.floor(NOW / HOUR) * HOUR - 1;
+    const requested = historicalKlineStartTime(end, 15 * 60_000, 200_000);
+    const overfetched = historicalKlineStartTime(end, 15 * 60_000, 201_000);
+    expect(requested - overfetched).toBe(1_000 * 15 * 60_000);
     expect(() => historicalKlineStartTime(NOW, HOUR, 0)).toThrow("INVALID_HISTORICAL_KLINE_RANGE");
   });
 
