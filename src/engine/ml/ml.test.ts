@@ -265,6 +265,14 @@ describe("buildDataset", () => {
     expect(ds.report.droppedInvalidCandles).toBe(1);
   });
 
+  test("a malformed candle after the decision prefix does not invalidate an earlier row", () => {
+    const candles = zigzag(80);
+    candles[70] = { ...candles[70]!, high: candles[70]!.low - 1 };
+    const ds = buildDataset(candles, [{ index: 55, side: "LONG" }], CFG);
+    expect(ds.report.built).toBe(1);
+    expect(ds.report.droppedInvalidCandles).toBe(0);
+  });
+
   test("drops rows when features are unavailable (short prefix)", () => {
     const candles = zigzag(55);
     const ds = buildDataset(candles, [{ index: 40, side: "LONG" }], CFG);
