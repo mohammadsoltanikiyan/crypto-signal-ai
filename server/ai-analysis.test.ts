@@ -8,7 +8,7 @@ import {
 } from "./ai-analysis";
 
 const context: GroundedSignalContext = {
-  signalId: "signal-123",
+  signalId: "123e4567-e89b-42d3-a456-426614174000",
   symbol: "BTC/USDT",
   preferredExchange: "binance",
   sourceExchange: "bybit",
