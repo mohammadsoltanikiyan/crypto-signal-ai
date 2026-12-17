@@ -21,7 +21,7 @@ describe("isolated ML research boundary", () => {
     const rows = candles();
     rows.splice(100, 1);
     const audit = auditResearchCandles(rows, 3_600_000);
-    expect(audit.count).toBe(220);
+    expect(audit.count).toBe(219);
     expect(audit.gaps).toBe(1);
     expect(audit.closedBarsOnly).toBe(true);
   });
