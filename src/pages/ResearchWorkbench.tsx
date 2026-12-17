@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { AppShell } from "@/components/layout/AppShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 type Row = Record<string, unknown>;
@@ -33,8 +32,7 @@ export default function ResearchWorkbench() {
     return () => { active = false; };
   }, []);
   return (
-    <AppShell>
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 text-foreground sm:px-6">
+    <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 text-foreground sm:px-6">
         <header>
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-primary">Isolated workspace</p>
           <h1 className="mt-2 text-2xl font-semibold">Research workbench</h1>
@@ -83,7 +81,6 @@ export default function ResearchWorkbench() {
             </CardContent>
           </Card>
         </section>
-      </main>
-    </AppShell>
+    </main>
   );
 }
