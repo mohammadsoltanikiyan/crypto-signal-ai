@@ -431,7 +431,11 @@ declare
   v_account_id uuid;
   v_signal_id uuid;
   v_position_id uuid;
+  v_signal_id2 uuid;
+  v_position_id2 uuid;
   v_snapshot jsonb;
+  v_snapshot2 jsonb;
+  v_process jsonb;
   v_count integer;
   v_enabled boolean;
 begin
@@ -493,6 +497,74 @@ begin
 
   select enabled into v_enabled from public.adaptive_paper_control where singleton=true;
   if coalesce(v_enabled,true) then raise exception 'global adaptive activation must remain disabled'; end if;
+  v_process := public.signaldesk_process_closed_paper_adaptive(v_user_id,10);
+  if v_process->>'error' <> 'ADAPTIVE_SYSTEM_DISABLED' then
+    raise exception 'adaptive processor must fail closed while global gate is off';
+  end if;
+
+  -- Enable only inside this disposable CI transaction to exercise the processor.
+  update public.adaptive_paper_control set enabled=true where singleton=true;
+  insert into public.adaptive_paper_user_settings(user_id,enabled)
+    values (v_user_id,true) on conflict(user_id) do update set enabled=true;
+
+  v_process := public.signaldesk_process_closed_paper_adaptive(v_user_id,10);
+  if (v_process->>'processed')::integer <> 1 then
+    raise exception 'LONG WIN event should process exactly once';
+  end if;
+  select count(*) into v_count from public.adaptive_paper_audit
+    where user_id=v_user_id and symbol='ADA/USDT'
+      and ((category='TREND' and effective_outcome='WIN')
+        or (category='MOMENTUM' and effective_outcome='LOSS'));
+  if v_count <> 2 then raise exception 'LONG outcome must respect signed category direction'; end if;
+
+  insert into public.signals(
+    user_id,symbol,exchange,source_exchange,timeframe,market_type,side,score,price,
+    price_change_pct_24h,rsi,macd_hist,atr_pct,ema_stack,probability,gate,
+    reasons,category_scores,created_at
+  ) values (
+    v_user_id,'XRP/USDT','binance','binance','1h','SPOT','SHORT',-10,1,
+    0,50,0,1,'BEAR',60,'PASS','[]'::jsonb,
+    '[{"category":"TREND","score":-10},{"category":"MOMENTUM","score":5}]'::jsonb,
+    (extract(epoch from now())*1000)::bigint
+  ) returning id into v_signal_id2;
+
+  insert into public.paper_positions(
+    user_id,account_id,symbol,exchange,timeframe,market_type,signal_id,
+    side,status,entry_price,qty,notional,margin_req,leverage,stop_loss,take_profit,
+    max_holding_bars,bar_ms,entry_time,fees_pct,slippage_pct,version
+  ) values (
+    v_user_id,v_account_id,'XRP/USDT','binance','1h','SPOT',v_signal_id2,
+    'SHORT','OPEN',1,10,10,10,1,1.02,0.96,24,3600000,
+    (extract(epoch from now())*1000)::bigint,0.0004,0.0002,'adaptive-smoke-short'
+  ) returning id,adaptive_category_snapshot into v_position_id2,v_snapshot2;
+
+  if v_snapshot2 is null or jsonb_array_length(v_snapshot2) <> 2 then
+    raise exception 'verified SHORT entry should capture the category snapshot';
+  end if;
+
+  update public.paper_positions set
+    status='CLOSED',outcome='MANUAL',pnl_quote=-1.5,
+    closed_at=(extract(epoch from now())*1000)::bigint
+  where id=v_position_id2;
+
+  -- Simulate elapsed cooldown in the smoke database without sleeping.
+  update public.adaptive_paper_weights set updated_at=0 where user_id=v_user_id;
+  v_process := public.signaldesk_process_closed_paper_adaptive(v_user_id,10);
+  if (v_process->>'processed')::integer <> 1 then
+    raise exception 'SHORT LOSS event should process exactly once';
+  end if;
+  select count(*) into v_count from public.adaptive_paper_audit
+    where user_id=v_user_id and symbol='XRP/USDT'
+      and ((category='TREND' and effective_outcome='LOSS')
+        or (category='MOMENTUM' and effective_outcome='WIN'));
+  if v_count <> 2 then raise exception 'SHORT loss must not reward a negative aligned category'; end if;
+
+  v_process := public.signaldesk_process_closed_paper_adaptive(v_user_id,10);
+  if coalesce((v_process->>'processed')::integer,0) <> 0 then
+    raise exception 'processed adaptive events must be idempotent';
+  end if;
+
+  update public.adaptive_paper_control set enabled=false where singleton=true;
 end;
 $adaptive_smoke$;
 
