@@ -47,6 +47,30 @@ export default function ResearchWorkbench() {
           <Card>
             <CardHeader><CardTitle>ML candidates ({candidates.length})</CardTitle></CardHeader>
             <CardContent className="space-y-3">
+              {candidates.length > 0 && <div className="rounded-lg border p-3">
+                <p className="text-xs font-medium">ML model-version comparison</p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {[...new Set(candidates.map(row => String(row.model_version)))].map(version => {
+                    const group = candidates.filter(row => String(row.model_version) === version);
+                    const reports = group.map(row => {
+                      const candidate = row.candidate as Record<string, unknown> | undefined;
+                      const training = candidate?.training as Record<string, unknown> | undefined;
+                      const economics = training?.economicEvaluation as Record<string, unknown> | null | undefined;
+                      return economics?.overall as Record<string, unknown> | undefined;
+                    }).filter((item): item is Record<string, unknown> => !!item);
+                    const net = reports.map(item => Number(item.netReturnPct)).filter(Number.isFinite);
+                    const dd = reports.map(item => Number(item.maxDrawdownPct)).filter(Number.isFinite);
+                    const mean = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+                    const avgNet = mean(net);
+                    const avgDd = mean(dd);
+                    return <div key={version} className="rounded-md bg-muted/40 p-2 text-xs">
+                      <p className="font-semibold">{version}</p>
+                      <p className="text-muted-foreground">{group.length} candidates · {reports.length} economic reports</p>
+                      <p className="mt-1">Avg. net OOS: {avgNet === null ? "—" : `${avgNet.toFixed(2)}%`} · Avg. max DD: {avgDd === null ? "—" : `${avgDd.toFixed(2)}%`}</p>
+                    </div>;
+                  })}
+                </div>
+              </div>}
               {candidates.length === 0 && !loading && <p className="text-sm text-muted-foreground">No persisted candidates yet.</p>}
               {candidates.map(row => {
                 const candidate = row.candidate as Record<string, unknown> | undefined;
@@ -63,6 +87,18 @@ export default function ResearchWorkbench() {
                     <div><span className="text-muted-foreground">WF folds</span><p className="font-semibold">{Array.isArray(wf?.folds) ? wf!.folds.length : "—"}</p></div>
                   </div>
                   {wf && <p className="mt-2 text-xs text-muted-foreground">Pooled AUC: {String(wf.pooledAuc ?? "—")} · PR-AUC: {String(wf.pooledPrAuc ?? "—")} · Brier: {String(wf.pooledBrier ?? "—")}</p>}
+                  {Array.isArray(wf?.folds) && <div className="mt-2 space-y-1 border-t pt-2">
+                    <p className="text-xs font-medium">Walk-forward fold results</p>
+                    {wf.folds.map((fold, index) => {
+                      const item = fold as Record<string, unknown>;
+                      const economicFolds = Array.isArray(economics?.folds) ? economics!.folds as Array<Record<string, unknown>> : [];
+                      const economic = economicFolds.find(entry => entry.fold === item.fold);
+                      const metrics = economic?.metrics as Record<string, unknown> | undefined;
+                      return <p key={String(item.fold ?? index)} className="text-xs text-muted-foreground">
+                        Fold {String(item.fold ?? index + 1)} · AUC {String(item.testAuc ?? "—")} · Brier {String(item.testBrier ?? "—")} · OOS trades {String(economic?.trades ?? 0)} · Net {metrics ? `${Number(metrics.netReturnPct).toFixed(2)}%` : "—"}
+                      </p>;
+                    })}
+                  </div>}
                   {overall && <p className="mt-2 text-xs font-medium">Net OOS: {Number(overall.netReturnPct).toFixed(2)}% · Max DD: {Number(overall.maxDrawdownPct).toFixed(2)}% · PF: {String(overall.profitFactor ?? "—")}</p>}
                 </article>;
               })}
