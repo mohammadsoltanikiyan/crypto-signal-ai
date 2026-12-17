@@ -197,6 +197,7 @@ async function persistSignal(
     user_id: userId,
     symbol: item.symbol,
     exchange: item.exchange,
+    source_exchange: sourceExchange,
     timeframe: item.timeframe,
     market_type: item.market_type ?? "SPOT",
     side: result.side,
