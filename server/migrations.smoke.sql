@@ -626,7 +626,7 @@ begin
     reasons,category_scores,regime,risk_verdict,stop_loss,take_profit,risk_reward_net,created_at
   ) values (
     v_user_id,'DOGE/USDT','binance','binance','1h','SPOT','LONG',15,100,
-    1.2,58,0.2,1.4,'BULL',0.6,'PASS','["Trend alignment"]'::jsonb,
+    1.2,58,0.2,1.4,'BULL',60,'PASS','["Trend alignment"]'::jsonb,
     '[{"category":"TREND","score":18}]'::jsonb,'TRENDING','APPROVED',95,110,2,v_now_ms
   ) returning id into v_signal_id;
 
