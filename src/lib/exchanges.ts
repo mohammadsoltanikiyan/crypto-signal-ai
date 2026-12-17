@@ -663,7 +663,7 @@ export function historicalKlineStartTime(endTime: number, intervalMs: number, ta
  * small, cached request path. Each symbol is fetched independently; callers
  * must not concatenate symbols into one time series.
  *
- * The target is capped at one million bars PER SYMBOL to bound memory and API
+ * The target is capped at two million bars PER SYMBOL to bound memory and API
  * usage. A short page ends pagination; callers must inspect the returned count
  * and run the research candle audit before training.
  */
@@ -675,7 +675,7 @@ export async function fetchBinanceSpotKlinesPaged(
 ): Promise<KlineWithTaker[] | null> {
   if (!/^[A-Z0-9]{2,20}\/USDT$/.test(symbol) ||
       !TIMEFRAMES.includes(timeframe) ||
-      !Number.isSafeInteger(targetCount) || targetCount < 200 || targetCount > 1_000_000 ||
+      !Number.isSafeInteger(targetCount) || targetCount < 200 || targetCount > 2_000_000 ||
       !Number.isFinite(asOf) || asOf <= 0) {
     throw new Error("INVALID_PAGED_RESEARCH_REQUEST");
   }
