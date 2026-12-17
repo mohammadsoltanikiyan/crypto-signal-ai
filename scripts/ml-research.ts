@@ -1,5 +1,5 @@
 // Isolated ML candidate training. This script never persists or promotes a model.
-import { fetchKlinesHistory, timeUnitFor, EXCHANGES, FUTURES_EXCHANGES, TIMEFRAMES, type ExchangeName, type Timeframe } from "../src/lib/exchanges";
+import { fetchKlinesHistory, timeUnitFor, EXCHANGES, TIMEFRAMES, type ExchangeName, type Timeframe } from "../src/lib/exchanges";
 import type { Candle } from "../src/engine/indicators";
 import { runIsolatedMlResearch } from "../src/engine/ml/research";
 
@@ -19,9 +19,6 @@ async function main() {
   if (!TIMEFRAMES.includes(timeframe)) throw new Error("Unsupported timeframe.");
   if (marketType !== "SPOT" && marketType !== "FUTURES") throw new Error("marketType must be SPOT or FUTURES.");
   if (marketType === "FUTURES") throw new Error("FUTURES_RESEARCH_BLOCKED: historical funding and derivatives are not available.");
-  if (marketType === "FUTURES" && !FUTURES_EXCHANGES.includes(exchange as never)) {
-    throw new Error("Futures are not supported by this exchange.");
-  }
   if (!/^[A-Z0-9]{2,20}\/[A-Z0-9]{2,10}$/.test(symbol)) throw new Error("Invalid symbol.");
 
   const barMs = BAR_MS[timeframe];
