@@ -560,3 +560,30 @@ PR #30 was not merged because its original branch conflicted after the preceding
 - CI run was not yet visible at the time of this note; wait for exact-head full CI before merging. PR #30 is the stale superseded branch and should be closed after PR #32 passes.
 
 Latest main at the time of this note is `8eff069557fe439ef2f44188770cccb3023174cd`; verify the new push CI after all merges. No production deployment or activation of adaptive/ML/AI has occurred.
+
+
+## 22. Owner-directed completion update — 2026-12-17
+
+### Additional main merges
+- PR #31 bounded outbound HTTP timeouts merged: `5d264ec3fe5d2de7a1c4a5b7cc7a345a1730e8ce`.
+- PR #28 closed-paper adaptive rebuild merged: `5b248f7c30ab10c5f138c35c1f8d7826502df252`.
+- PR #29 README/API documentation accuracy merged: `8eff069557fe439ef2f44188770cccb3023174cd`.
+- PR #32 active scan hardening merged: `0922c0a7b32f53f31a84134f9e37b583b1bf793d`.
+- PR #10 coordination file merged: `48b681194abd040791733130977ccfe3a11d6464`. This file now lives on main and remains shared/editable by both agents per owner authorization.
+
+### Agent A work closed out
+- PR #26 unsafe adaptive implementation was closed as superseded by merged PR #28.
+- PR #25 earlier adaptive design draft was closed as superseded by the merged clean-start design.
+- Merged PR #28 contains a gated closed-paper processor and PostgreSQL 16 smoke coverage for LONG WIN and SHORT LOSS direction. It does not expose a route/UI, does not update active signal scoring, and global/per-user gates remain false.
+- Added `docs/ML_AI_REBUILD_PLAN.md` defining clean-start model training and grounded AI analysis contracts. Actual ML training, ML inference, and AI analysis remain disabled and require separate implementation/review.
+
+### Active scan and reliability hardening
+- Merged PR #32 removes legacy adaptive-weight and ML-artifact reads from active signal scans; scans now use neutral weights and deterministic baseline scoring.
+- Legacy AI-analysis and signal-feedback handlers were removed from the signals router; app-level HTTP 410 guards remain and CI verifies them.
+- Merged PR #31 adds 10-second bounded outbound fetches to active Node API storage, auth, OTP, paper-trading, and observability calls. Timeout unit tests pass.
+
+### Validation / remaining state
+- Exact-head CI passed for PR #28 run #335, PR #29 run #337, PR #31 run #342, PR #32 run #346.
+- Main push CI runs after the final merges: #348 (`49941700653`) and #349 (`49941755165`) were in progress when this update was written; verify their final conclusions before declaring the final main head green.
+- No production deployment, production database provisioning, historical Convex import, live trading, adaptive activation, ML promotion, or AI provider activation occurred.
+- PR #30 is closed as a stale branch superseded by merged PR #32. PR #25 and #26 are closed as superseded. Older unrelated PRs #1, #2, and #11 remain open pending separate review; do not merge them without checking whether their changes are still relevant.
