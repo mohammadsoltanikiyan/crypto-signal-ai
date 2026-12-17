@@ -1,6 +1,6 @@
 # Closed-Paper Adaptive Learning Rebuild
 
-**Status:** Phase 1 implementation — provenance capture and immutable outcome ledger only. Weight updates and activation are intentionally not implemented.
+**Status:** Phase 1 provenance capture plus Phase 2 gated processor implementation. Scoring integration and activation remain intentionally disabled.
 **Runtime:** Node.js + PostgreSQL clean-start architecture.
 **Activation:** Globally disabled; no API or UI can enable it.
 
@@ -38,7 +38,30 @@ Before activation, the processor must have:
 
 Migration 009 does not delete or rewrite the legacy `adaptive_weights` table. It creates separate clean-start tables and an immutable evidence ledger. The owner gate is inserted as false and no route is provided to turn it on.
 
-## Phase 1 implementation boundary
+## Phase 2 processor contract
+
+The migration includes a service-role-only processor, but the application does not expose a route or UI for it. It requires both the database-wide owner gate and a per-user opt-in row. Both default to false; no API can modify the owner gate.
+
+For each signed category contribution, alignment is computed from category score and trade side:
+- score > 0 aligns with LONG;
+- score < 0 aligns with SHORT.
+
+A winning trade reinforces aligned categories and penalizes opposing categories; a losing trade does the reverse. This makes SHORT losses symmetric with LONG losses and avoids rewarding a negative contribution that supported a losing SHORT.
+
+The deterministic first version:
+- decays stored evidence with a 14-day half-life;
+- shrinks the win rate toward a 0.5 prior with five pseudo-observations;
+- ramps the effect by n/(n+8);
+- targets a multiplier in [0.5, 1.5];
+- caps each update to ±0.05 from the prior multiplier;
+- defers the whole event for 60 seconds if any category scope is cooling down, so no partial category updates occur;
+- records before/after counts, multipliers, effective outcome, signed score, reason, and algorithm version in an append-only audit.
+
+The processor keys state by user + symbol + actual source exchange + timeframe + market type + category, locks per user and per row, and processes events in deterministic close-time/position order. PostgreSQL smoke tests exercise LONG WIN and SHORT LOSS direction, owner-gate rejection, idempotency, and immutable snapshots/events/audits.
+
+This is not yet a production learning feature: no scoring reader consumes the new state, no UI/API exposes it, and the owner gate remains false. Do not activate or wire it into signal scoring until further validation and explicit owner approval.
+
+## Phase 1/2 implementation boundary
 
 Migration `009_closed_paper_adaptive.sql`:
 - records the actual market-data source exchange on new signals;
@@ -48,4 +71,4 @@ Migration `009_closed_paper_adaptive.sql`:
 - stores separate processing state and scoped derived-weight tables for a future processor;
 - leaves both global and user activation disabled.
 
-This phase does not change signal scoring, existing adaptive-weight reads, ML inference, AI analysis, paper risk, or real trading. It does not import historical Convex data.
+These phases do not change signal scoring or existing adaptive-weight reads, ML inference, AI analysis, paper risk, or real trading. They do not import historical Convex data.
