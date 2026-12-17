@@ -9,7 +9,7 @@ import type { GroundedSignalContext, GroundedAiAnalysis } from "./ai-analysis";
 
 const originalFetch = globalThis.fetch;
 const session: AuthenticatedSession = {
-  user: { id: "123e4567-e89b-42d3-a456-426614174000", email: "owner@example.test" },
+  user: { id: "123e4567-e89b-42d3-a456-426614174000", email: "owner@example.test", name: "Test Owner" },
   database: { url: "https://db.example.test", serviceKey: "service-key" },
 };
 
@@ -65,10 +65,11 @@ describe("ML and AI append-only storage clients", () => {
       called = true;
       return Response.json({ candidateId: "unexpected" });
     }) as unknown as typeof fetch;
-    await expect(persistMlResearchCandidate(session, {
+    const promoted = {
       ...candidate,
       restrictions: { ...candidate.restrictions, promoted: true },
-    })).rejects.toThrow("RESEARCH_CANDIDATE_GATE_REJECTED");
+    } as unknown as IsolatedMlCandidate;
+    await expect(persistMlResearchCandidate(session, promoted)).rejects.toThrow("RESEARCH_CANDIDATE_GATE_REJECTED");
     expect(called).toBe(false);
   });
 
