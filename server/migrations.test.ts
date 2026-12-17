@@ -158,6 +158,15 @@ describe("PostgreSQL migration safety", () => {
     expect(closedPaperAdaptiveMigration).toContain("values (true,false)");
     expect(closedPaperAdaptiveMigration).not.toContain("delete from public.adaptive_weights");
     expect(closedPaperAdaptiveMigration).toContain("revoke all on public.adaptive_paper_events");
+    expect(closedPaperAdaptiveMigration).toContain("signaldesk_process_closed_paper_adaptive");
+    expect(closedPaperAdaptiveMigration).toContain("ADAPTIVE_SYSTEM_DISABLED");
+    expect(closedPaperAdaptiveMigration).toContain("ADAPTIVE_USER_DISABLED");
+    expect(closedPaperAdaptiveMigration).toContain("for update of p skip locked");
+    expect(closedPaperAdaptiveMigration).toContain("v_score > 0 and v_event.side = 'LONG'");
+    expect(closedPaperAdaptiveMigration).toContain("v_score < 0 and v_event.side = 'SHORT'");
+    expect(closedPaperAdaptiveMigration).toContain("v_before - 0.05");
+    expect(closedPaperAdaptiveMigration).toContain("COOLDOWN");
+    expect(closedPaperAdaptiveMigration).toContain("adaptive_paper_audit_immutable");
   });
 
   test("all application data tables deny direct anonymous/authenticated access", () => {
