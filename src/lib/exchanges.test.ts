@@ -10,6 +10,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   parseKlinesGeneric,
+  nextHistoricalKlineCursor,
   normalizeClosedCandles,
   isUsableTicker,
   LIVE_TICKER_CACHE_TTL_MS,
@@ -88,8 +89,7 @@ describe("R: malformed exchange responses (parser never throws)", () => {
 });
 
 describe("R: closed-candle policy (normalizeClosedCandles)", () => {
-  test("historical cursor advances exactly one bar and rejects invalid input", async () => {
-    const { nextHistoricalKlineCursor } = await import("./exchanges");
+  test("historical cursor advances exactly one bar and rejects invalid input", () => {
     expect(nextHistoricalKlineCursor(NOW - HOUR, HOUR)).toBe(NOW);
     expect(() => nextHistoricalKlineCursor(0, HOUR)).toThrow("INVALID_HISTORICAL_KLINE_CURSOR");
     expect(() => nextHistoricalKlineCursor(NOW, 0)).toThrow("INVALID_HISTORICAL_KLINE_CURSOR");
