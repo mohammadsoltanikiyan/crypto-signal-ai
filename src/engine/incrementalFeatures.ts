@@ -60,6 +60,72 @@ export class IncrementalFeatureEngine {
     return s.value;
   }
 
+  /**
+   * Reproduce the legacy engine's side decision from streaming state. This is
+   * intentionally limited to the historical pipeline's empty adaptive
+   * weights and unavailable historical futures derivatives.
+   */
+  candidateSide(marketType: "SPOT" | "FUTURES", quoteVolume24h: number): "LONG" | "EXIT" | "HOLD" | "SHORT" | "NEUTRAL" | null {
+    if (this.count < 60 || !this.last) return null;
+    const c=this.last, price=c.close, e9=this.emaStates.get(9)?.value, e21=this.emaStates.get(21)?.value, e50=this.emaStates.get(50)?.value;
+    const r1=(x:number)=>Math.round(x*10)/10, clamp=(x:number)=>Math.max(-100,Math.min(100,x));
+    const close=this.recent.map(x=>x.close), high=this.recent.map(x=>x.high), low=this.recent.map(x=>x.low), volume=this.recent.map(x=>x.volume);
+    const stack=e9!==undefined&&e21!==undefined&&e9>e21&&(e50===undefined||e21>e50)?"BULL":
+      e9!==undefined&&e21!==undefined&&e9<e21&&(e50===undefined||e21<e50)?"BEAR":"MIXED";
+    const e21Prev=this.ema21History.length===6?this.ema21History[0]!:e21??0;
+    const slope=e21!==undefined&&e21!==0?(e21-e21Prev)/e21*100:0;
+    let trend=0;
+    if(stack==="BULL")trend+=45;else if(stack==="BEAR")trend-=45;
+    if(e50!==undefined){const dist=e50?((price-e50)/e50)*100:0;trend+=Math.max(-20,Math.min(20,dist*6.7));}
+    trend+=Math.max(-20,Math.min(20,slope*40));trend=clamp(trend);
+
+    const r=this.rsiValue, macdPct=price>0?this.macdHist/price*100:0;
+    const rocPrev=close[close.length-11]??0, roc10=rocPrev!==0?(price-rocPrev)/Math.abs(rocPrev)*100:0;
+    let momentum=0;
+    if(r>85||r<15){}else if(r>=72)momentum+=35*((85-r)/13);else if(r>=55)momentum+=35;else if(r>45)momentum+=(r-50)*7;else if(r>=28)momentum-=35;else momentum-=35*((r-15)/13);
+    momentum+=Math.max(-35,Math.min(35,macdPct*350));
+    momentum+=Math.max(-20,Math.min(20,roc10*3.3));momentum=clamp(momentum);
+
+    const atrPct=price>0?this.atrValue/price*100:0;
+    const ret:number[]=[];for(let i=Math.max(1,close.length-30);i<close.length;i++)if(close[i-1]!>0&&close[i]!>0)ret.push(Math.log(close[i]!/close[i-1]!));
+    const rm=ret.length?ret.reduce((a,v)=>a+v,0)/ret.length:0;
+    const rv=ret.length?Math.sqrt(ret.reduce((a,v)=>a+(v-rm)**2,0)/ret.length)*Math.sqrt(30)*100:0;
+    let volatility=atrPct<.3?-30:atrPct<=3.5?25:atrPct<=8?5:-35;
+    if(rv>120)volatility-=20;else if(rv>0&&rv<15)volatility-=10;volatility=clamp(volatility);
+
+    const priorVol=volume.slice(-31,-1),avgVol=priorVol.length?priorVol.reduce((a,v)=>a+v,0)/priorVol.length:0;
+    const vr=avgVol>0?volume[volume.length-1]!/avgVol:1;
+    let volumeScore=vr>1.5?30:vr>1.1?15:vr<.5?-20:0;
+    if(quoteVolume24h>10_000_000)volumeScore+=15;else if(quoteVolume24h>0&&quoteVolume24h<1_000_000)volumeScore-=25;
+    if(this.obvHistory.length>=11){const diff=this.obvHistory[this.obvHistory.length-1]!-this.obvHistory[this.obvHistory.length-11]!;
+      const norm=diff/Math.max(1,Math.abs(this.obvValue))*100;volumeScore+=Math.max(-15,Math.min(15,norm*3));}
+    volumeScore=clamp(volumeScore);
+
+    const up=this.swingsHigh.length===2&&this.swingsLow.length===2&&this.swingsHigh[1]!>this.swingsHigh[0]!&&this.swingsLow[1]!>this.swingsLow[0]!;
+    const down=this.swingsHigh.length===2&&this.swingsLow.length===2&&this.swingsHigh[1]!<this.swingsHigh[0]!&&this.swingsLow[1]!<this.swingsLow[0]!;
+    const known=this.swingsHigh.length===2&&this.swingsLow.length===2;
+    let structure=known?(up?45:down?-45:0):0;
+    const channel=this.recent.slice(-20), dh=Math.max(...channel.map(x=>x.high)), dl=Math.min(...channel.map(x=>x.low));
+    if(known&&dh>dl&&price>0){const range=dh-dl,pos=((price-dl)/range)*2-1;
+      structure+=pos*25;const atrAbs=this.atrValue,distTopAtr=atrAbs>0?(dh-price)/atrAbs:0;
+      if(pos>.85&&distTopAtr<.5&&up)structure+=15;
+    }
+    structure=clamp(structure);
+
+    const cats:Array<[number,number]>=[[trend,1],[momentum,.9],[volatility,.7],[volume,marketType==="SPOT"?.8:.7],[structure,.8]];
+    if(marketType==="SPOT"){
+      const vw=this.recent.slice(-30);const total=vw.reduce((a,x)=>a+x.volume,0);
+      let liquidity=0;
+      if(total>0){const vwap=vw.reduce((a,x)=>a+((x.high+x.low+x.close)/3)*x.volume,0)/total;
+        if(vwap!==0&&price>0){const d=(price-vwap)/vwap*100;if(d>0&&d<=2.5)liquidity+=25;else if(d<0&&d>=-2.5)liquidity-=25;else if(Math.abs(d)>6)liquidity-=15;}}
+      if(quoteVolume24h>=50_000_000)liquidity+=20;else if(quoteVolume24h>0&&quoteVolume24h<2_000_000)liquidity-=25;
+      cats.push([clamp(liquidity),.6]);
+    } else cats.push([0,.6],[0,.7],[0,.5]);
+    const score=cats.reduce((a,[v,w])=>a+v*w,0)/cats.reduce((a,[,w])=>a+w,0);
+    if(marketType==="SPOT")return score>=25?"LONG":score<=-25?"EXIT":"HOLD";
+    return score>=25?"LONG":score<=-25?"SHORT":"NEUTRAL";
+  }
+
   push(c: Candle): FeatureSet | null {
     if (this.last && c.time <= this.last.time) throw new Error("NON_MONOTONIC_CANDLE");
     const prev = this.last;
