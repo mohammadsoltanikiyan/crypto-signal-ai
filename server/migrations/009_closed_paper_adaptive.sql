@@ -80,7 +80,7 @@ alter table public.adaptive_paper_user_settings enable row level security;
 alter table public.adaptive_paper_processing enable row level security;
 alter table public.adaptive_paper_weights enable row level security;
 alter table public.adaptive_paper_control enable row level security;
-revoke all on public.adaptive_paper_events, public.adaptive_paper_user_settings, public.adaptive_paper_processing, public.adaptive_paper_audit,
+revoke all on public.adaptive_paper_events, public.adaptive_paper_user_settings, public.adaptive_paper_processing,
   public.adaptive_paper_weights, public.adaptive_paper_control
   from public, anon, authenticated, service_role;
 grant select on public.adaptive_paper_events, public.adaptive_paper_processing,
