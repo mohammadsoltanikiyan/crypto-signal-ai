@@ -64,7 +64,7 @@ export class IncrementalFeatureEngine {
     if (this.last && c.time <= this.last.time) throw new Error("NON_MONOTONIC_CANDLE");
     const prev = this.last;
     this.count++;
-    const e9 = this.ema(9,c.close), e21 = this.ema(21,c.close), e50 = this.ema(50,c.close);
+    const e9 = this.ema(9,c.close), e12 = this.ema(12,c.close), e21 = this.ema(21,c.close), e26 = this.ema(26,c.close), e50 = this.ema(50,c.close);
     if (e21 !== null) { this.ema21History.push(e21); if (this.ema21History.length>6) this.ema21History.shift(); }
 
     if (prev) {
