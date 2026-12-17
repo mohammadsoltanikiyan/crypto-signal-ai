@@ -67,14 +67,12 @@ export interface Dataset {
  * consumes raw history, so it must independently refuse to build rows over
  * invalid bars instead of silently computing masked/fallback features.
  */
-function candleSeriesValid(candles: ReadonlyArray<Candle>): boolean {
-  for (const c of candles) {
-    if (![c.open, c.high, c.low, c.close, c.volume].every((v) => Number.isFinite(v))) return false;
-    if (c.high < Math.max(c.open, c.close)) return false;
-    if (c.low > Math.min(c.open, c.close)) return false;
-    if (c.high < c.low) return false;
-    if (c.volume < 0) return false;
-  }
+function candleIsValid(c: Candle): boolean {
+  if (![c.open, c.high, c.low, c.close, c.volume].every((v) => Number.isFinite(v))) return false;
+  if (c.high < Math.max(c.open, c.close)) return false;
+  if (c.low > Math.min(c.open, c.close)) return false;
+  if (c.high < c.low) return false;
+  if (c.volume < 0) return false;
   return true;
 }
 
@@ -99,9 +97,21 @@ export function buildDataset(
     droppedInvalidCandles: 0,
   };
   const rows: DatasetRow[] = [];
+  // Prefix counts preserve the old per-decision validity semantics without
+  // rescanning every historical prefix (which added another O(N²) pass).
+  const invalidPrefixCount = new Uint32Array(candles.length + 1);
+  for (let i = 0; i < candles.length; i++) {
+    invalidPrefixCount[i + 1] = invalidPrefixCount[i]! + (candleIsValid(candles[i]!) ? 0 : 1);
+  }
 
   for (const sig of signals) {
-    if (!candleSeriesValid(candles.slice(0, sig.index + 1))) {
+    // Match Array.slice(0, sig.index + 1) semantics, including out-of-range
+    // indices, while checking the prefix in O(1).
+    const rawEnd = sig.index + 1;
+    const prefixEnd = rawEnd < 0
+      ? Math.max(0, candles.length + rawEnd)
+      : Math.min(candles.length, rawEnd);
+    if (invalidPrefixCount[prefixEnd]! > 0) {
       report.droppedInvalidCandles++;
       continue;
     }
