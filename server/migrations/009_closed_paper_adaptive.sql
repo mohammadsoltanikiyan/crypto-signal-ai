@@ -80,7 +80,8 @@ alter table public.adaptive_paper_user_settings enable row level security;
 alter table public.adaptive_paper_processing enable row level security;
 alter table public.adaptive_paper_weights enable row level security;
 alter table public.adaptive_paper_control enable row level security;
-revoke all on public.adaptive_paper_events, public.adaptive_paper_user_settings, public.adaptive_paper_processing,
+alter table public.adaptive_paper_audit enable row level security;
+revoke all on public.adaptive_paper_events, public.adaptive_paper_user_settings, public.adaptive_paper_processing, public.adaptive_paper_audit,
   public.adaptive_paper_weights, public.adaptive_paper_control
   from public, anon, authenticated, service_role;
 grant select on public.adaptive_paper_events, public.adaptive_paper_processing,
@@ -226,6 +227,249 @@ drop trigger if exists paper_position_record_adaptive_event on public.paper_posi
 create trigger paper_position_record_adaptive_event
 after update of status on public.paper_positions
 for each row execute function public.signaldesk_record_closed_paper_adaptive_event();
+
+
+create table if not exists public.adaptive_paper_audit (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null,
+  user_id uuid not null,
+  symbol text not null,
+  source_exchange text not null,
+  timeframe text not null,
+  market_type text not null,
+  category text not null,
+  side text not null,
+  trade_outcome text not null,
+  effective_outcome text not null,
+  category_score double precision not null,
+  wins_before double precision not null,
+  losses_before double precision not null,
+  wins_after double precision not null,
+  losses_after double precision not null,
+  multiplier_before double precision not null,
+  multiplier_after double precision not null,
+  step_applied double precision not null,
+  reason text not null,
+  algorithm_version text not null,
+  created_at bigint not null
+);
+create index if not exists adaptive_paper_audit_user_time_idx
+  on public.adaptive_paper_audit(user_id,created_at desc);
+alter table public.adaptive_paper_audit enable row level security;
+revoke all on public.adaptive_paper_audit from public,anon,authenticated,service_role;
+
+create or replace function public.signaldesk_reject_adaptive_audit_mutation()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $function$
+begin
+  raise exception 'ADAPTIVE_AUDIT_IMMUTABLE';
+end;
+$function$;
+drop trigger if exists adaptive_paper_audit_immutable on public.adaptive_paper_audit;
+create trigger adaptive_paper_audit_immutable
+before update or delete on public.adaptive_paper_audit
+for each row execute function public.signaldesk_reject_adaptive_audit_mutation();
+
+create or replace function public.signaldesk_process_closed_paper_adaptive(
+  p_user_id uuid,
+  p_limit integer default 50
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_event public.adaptive_paper_events%rowtype;
+  v_state public.adaptive_paper_weights%rowtype;
+  v_item jsonb;
+  v_category text;
+  v_score double precision;
+  v_aligned boolean;
+  v_effective_outcome text;
+  v_decay double precision;
+  v_wins_before double precision;
+  v_losses_before double precision;
+  v_wins_after double precision;
+  v_losses_after double precision;
+  v_rate double precision;
+  v_ramp double precision;
+  v_target double precision;
+  v_before double precision;
+  v_after double precision;
+  v_step double precision;
+  v_hold_until bigint;
+  v_hold boolean;
+  v_processed integer := 0;
+  v_held integer := 0;
+  v_now bigint := floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
+  v_version text;
+begin
+  if p_user_id is null or p_limit is null or p_limit < 1 or p_limit > 100 then
+    return jsonb_build_object('error','INVALID_INPUT');
+  end if;
+
+  if not exists (
+    select 1 from public.adaptive_paper_control
+    where singleton = true and enabled = true
+  ) then
+    return jsonb_build_object('error','ADAPTIVE_SYSTEM_DISABLED');
+  end if;
+  if not exists (
+    select 1 from public.adaptive_paper_user_settings
+    where user_id = p_user_id and enabled = true
+  ) then
+    return jsonb_build_object('error','ADAPTIVE_USER_DISABLED');
+  end if;
+
+  select algorithm_version into v_version
+  from public.adaptive_paper_control where singleton = true;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text,73));
+
+  for v_event in
+    select e.*
+    from public.adaptive_paper_events e
+    join public.adaptive_paper_processing p on p.event_id = e.id
+    where e.user_id = p_user_id
+      and p.status in ('PENDING','HELD')
+      and coalesce(p.retry_after,0) <= v_now
+    order by e.closed_at asc,e.position_id asc
+    limit p_limit
+    for update of p skip locked
+  loop
+    if v_event.category_snapshot is null
+       or jsonb_typeof(v_event.category_snapshot) <> 'array'
+       or jsonb_array_length(v_event.category_snapshot) = 0 then
+      update public.adaptive_paper_processing
+        set status='INELIGIBLE',reason='MISSING_VERIFIED_ENTRY_SNAPSHOT',
+            retry_after=null,processed_at=v_now
+      where event_id=v_event.id;
+      continue;
+    end if;
+
+    -- Preflight every category first. If any scope is cooling down, hold the
+    -- whole event so no subset of a trade's evidence is applied.
+    v_hold := false;
+    v_hold_until := v_now;
+    for v_item in
+      select value from jsonb_array_elements(v_event.category_snapshot)
+      order by value->>'category'
+    loop
+      v_category := v_item->>'category';
+      v_score := (v_item->>'score')::double precision;
+      if v_category is null or v_score is null or v_score = 0
+         or v_score in ('NaN'::double precision,'Infinity'::double precision,'-Infinity'::double precision)
+         or v_category not in ('TREND','MOMENTUM','VOLATILITY','VOLUME','STRUCTURE','LIQUIDITY','FUNDING','OPEN_INTEREST','POSITIONING') then
+        update public.adaptive_paper_processing
+          set status='INELIGIBLE',reason='INVALID_CATEGORY_SNAPSHOT',
+              retry_after=null,processed_at=v_now
+        where event_id=v_event.id;
+        v_hold := false;
+        v_hold_until := -1;
+        exit;
+      end if;
+
+      insert into public.adaptive_paper_weights(
+        user_id,symbol,source_exchange,timeframe,market_type,category,
+        wins,losses,multiplier,last_event_at,updated_at
+      ) values (
+        v_event.user_id,v_event.symbol,v_event.source_exchange,v_event.timeframe,
+        v_event.market_type,v_category,0,0,1,null,0
+      ) on conflict(user_id,symbol,source_exchange,timeframe,market_type,category) do nothing;
+
+      select * into v_state from public.adaptive_paper_weights
+      where user_id=v_event.user_id and symbol=v_event.symbol
+        and source_exchange=v_event.source_exchange and timeframe=v_event.timeframe
+        and market_type=v_event.market_type and category=v_category
+      for update;
+
+      if v_state.updated_at > 0 and v_now - v_state.updated_at < 60000 then
+        v_hold := true;
+        v_hold_until := greatest(v_hold_until,v_state.updated_at + 60000);
+      end if;
+    end loop;
+
+    if v_hold_until = -1 then
+      continue;
+    end if;
+    if v_hold then
+      update public.adaptive_paper_processing
+        set status='HELD',reason='COOLDOWN',retry_after=v_hold_until,processed_at=null
+      where event_id=v_event.id;
+      v_held := v_held + 1;
+      continue;
+    end if;
+
+    for v_item in
+      select value from jsonb_array_elements(v_event.category_snapshot)
+      order by value->>'category'
+    loop
+      v_category := v_item->>'category';
+      v_score := (v_item->>'score')::double precision;
+      v_aligned := (v_score > 0 and v_event.side = 'LONG')
+                   or (v_score < 0 and v_event.side = 'SHORT');
+      v_effective_outcome := case
+        when (v_event.outcome = 'WIN' and v_aligned)
+          or (v_event.outcome = 'LOSS' and not v_aligned) then 'WIN'
+        else 'LOSS' end;
+
+      select * into v_state from public.adaptive_paper_weights
+      where user_id=v_event.user_id and symbol=v_event.symbol
+        and source_exchange=v_event.source_exchange and timeframe=v_event.timeframe
+        and market_type=v_event.market_type and category=v_category
+      for update;
+
+      v_decay := case when v_state.last_event_at is null then 1
+        else power(0.5::double precision,
+          greatest(0,v_now-v_state.last_event_at)::double precision / 1209600000.0) end;
+      v_wins_before := v_state.wins * v_decay;
+      v_losses_before := v_state.losses * v_decay;
+      v_wins_after := v_wins_before + case when v_effective_outcome='WIN' then 1 else 0 end;
+      v_losses_after := v_losses_before + case when v_effective_outcome='LOSS' then 1 else 0 end;
+      v_rate := (v_wins_after + 2.5) / (v_wins_after + v_losses_after + 5);
+      v_ramp := (v_wins_after + v_losses_after) / (v_wins_after + v_losses_after + 8);
+      v_target := greatest(0.5::double precision,
+        least(1.5::double precision,1 + (v_rate - 0.5) * 2 * v_ramp));
+      v_before := v_state.multiplier;
+      v_after := greatest(v_before - 0.05,least(v_before + 0.05,v_target));
+      v_step := v_after - v_before;
+
+      update public.adaptive_paper_weights set
+        wins=v_wins_after,losses=v_losses_after,multiplier=v_after,
+        last_event_at=v_now,updated_at=v_now
+      where user_id=v_event.user_id and symbol=v_event.symbol
+        and source_exchange=v_event.source_exchange and timeframe=v_event.timeframe
+        and market_type=v_event.market_type and category=v_category;
+
+      insert into public.adaptive_paper_audit(
+        event_id,user_id,symbol,source_exchange,timeframe,market_type,category,
+        side,trade_outcome,effective_outcome,category_score,
+        wins_before,losses_before,wins_after,losses_after,
+        multiplier_before,multiplier_after,step_applied,reason,algorithm_version,created_at
+      ) values (
+        v_event.id,v_event.user_id,v_event.symbol,v_event.source_exchange,
+        v_event.timeframe,v_event.market_type,v_category,v_event.side,
+        v_event.outcome,v_effective_outcome,v_score,
+        v_wins_before,v_losses_before,v_wins_after,v_losses_after,
+        v_before,v_after,v_step,
+        case when v_aligned then 'CATEGORY_ALIGNED_WITH_TRADE_SIDE' else 'CATEGORY_OPPOSED_TRADE_SIDE' end,
+        coalesce(v_version,'closed-paper-adaptive-v1'),v_now
+      );
+    end loop;
+
+    update public.adaptive_paper_processing
+      set status='PROCESSED',reason='APPLIED',retry_after=null,processed_at=v_now
+    where event_id=v_event.id;
+    v_processed := v_processed + 1;
+  end loop;
+
+  return jsonb_build_object('processed',v_processed,'held',v_held);
+end;
+$function$;
+revoke all on function public.signaldesk_process_closed_paper_adaptive(uuid,integer) from public,anon,authenticated;
+grant execute on function public.signaldesk_process_closed_paper_adaptive(uuid,integer) to service_role;
 
 -- Deliberately fail closed. A future processor must check this gate AND the
 -- user's opt-in. This function cannot activate learning; it only reports state.
