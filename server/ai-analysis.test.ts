@@ -67,7 +67,7 @@ describe("grounded AI analysis", () => {
     globalThis.fetch = (async () => {
       called = true;
       return new Response("{}");
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
     await expect(generateGroundedAiAnalysis(context, {
       AI_ANALYSIS_ENABLED: "true",
       AI_ANALYSIS_OWNER_APPROVED: "false",
