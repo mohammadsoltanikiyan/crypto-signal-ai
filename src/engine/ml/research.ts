@@ -8,6 +8,11 @@ import {
   type PipelineOptions,
   type TrainingArtifacts,
 } from "./pipeline";
+import {
+  buildOutOfSampleTradesFromWalkForward,
+  evaluateOutOfSampleEconomics,
+  type EconomicEvaluation,
+} from "./economic-evaluation";
 
 export interface ResearchScope {
   exchange: string;
