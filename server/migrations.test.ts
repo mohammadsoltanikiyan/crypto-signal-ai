@@ -10,6 +10,7 @@ const feedbackMigration = readFileSync(new URL("./migrations/006_adaptive_feedba
 const aiMigration = readFileSync(new URL("./migrations/007_ai_analysis_events.sql", import.meta.url), "utf8");
 const mlMigration = readFileSync(new URL("./migrations/008_ml_model_registry.sql", import.meta.url), "utf8");
 const closedPaperAdaptiveMigration = readFileSync(new URL("./migrations/009_closed_paper_adaptive.sql", import.meta.url), "utf8");
+const mlAiResearchStorageMigration = readFileSync(new URL("./migrations/010_ml_ai_research_storage.sql", import.meta.url), "utf8");
 
 describe("PostgreSQL migration safety", () => {
   test("auth tables are protected by RLS and service-only RPC permissions", () => {
@@ -167,6 +168,23 @@ describe("PostgreSQL migration safety", () => {
     expect(closedPaperAdaptiveMigration).toContain("v_before - 0.05");
     expect(closedPaperAdaptiveMigration).toContain("COOLDOWN");
     expect(closedPaperAdaptiveMigration).toContain("adaptive_paper_audit_immutable");
+  });
+
+  test("ML candidates and grounded AI runs are append-only and owner-scoped", () => {
+    expect(mlAiResearchStorageMigration).toContain("create table if not exists public.ml_research_candidates");
+    expect(mlAiResearchStorageMigration).toContain("create table if not exists public.ai_analysis_runs");
+    expect(mlAiResearchStorageMigration).toContain("signaldesk_record_ml_research_candidate");
+    expect(mlAiResearchStorageMigration).toContain("signaldesk_record_grounded_ai_analysis");
+    expect(mlAiResearchStorageMigration).toContain("promotionEligible");
+    expect(mlAiResearchStorageMigration).toContain("FUTURES");
+    expect(mlAiResearchStorageMigration).toContain("SIGNAL_SNAPSHOT_MISMATCH");
+    expect(mlAiResearchStorageMigration).toContain("s.user_id=p_user_id");
+    expect(mlAiResearchStorageMigration).toContain("from public,anon,authenticated,service_role");
+    expect(mlAiResearchStorageMigration).toContain("grant select on public.ml_research_candidates,public.ai_analysis_runs to service_role");
+    expect(mlAiResearchStorageMigration).toContain("grant execute on function public.signaldesk_record_ml_research_candidate");
+    expect(mlAiResearchStorageMigration).toContain("grant execute on function public.signaldesk_record_grounded_ai_analysis");
+    expect(mlAiResearchStorageMigration).not.toContain("grant insert on public.ml_research_candidates");
+    expect(mlAiResearchStorageMigration).not.toContain("grant update on public.ai_analysis_runs");
   });
 
   test("all application data tables deny direct anonymous/authenticated access", () => {
