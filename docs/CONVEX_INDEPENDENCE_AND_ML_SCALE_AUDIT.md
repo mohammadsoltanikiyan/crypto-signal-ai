@@ -18,7 +18,7 @@
 The successful main-branch CI run `50059672880` completed all of the following:
 - Bun unit tests and live-market simulation.
 - TypeScript/frontend production build and Node API bundle build.
-- PostgreSQL 16 fresh-database execution of migrations `001` through `010`.
+- PostgreSQL 16 fresh-database execution of migrations `001` through `011`.
 - PostgreSQL migration/smoke coverage for authentication, user data, paper positions/settlement, AI events, ML registry, closed-paper adaptive evidence, append-only ML candidates, and grounded AI runs.
 - Concurrent PostgreSQL action reservation check (6 accepted, 2 denied).
 - Node API/HTTP smoke tests.
@@ -32,7 +32,7 @@ This proves the migration chain and smoke behavior against the CI PostgreSQL 16 
 - Authenticated read-only research history endpoints exist at `/api/v1/research/candidates` and `/api/v1/research/ai-runs`; they do not train models, promote artifacts, or feed live scoring.
 - The ML research CLI emits a `RESEARCH_ONLY` candidate. Current research validation explicitly blocks FUTURES until point-in-time historical funding and derivatives inputs are available.
 - The AI research CLI is separate from the production route and requires both `AI_RESEARCH_EVAL_ENABLED=true` and `AI_RESEARCH_EVAL_OWNER_APPROVED=true`. These gates must not be enabled as part of this audit.
-- Migration `010` adds owner-scoped append-only candidate and grounded-AI-run storage. CI verifies provenance rejection and denies direct service-role DML on the research audit tables.
+- Migration `010` adds owner-scoped append-only candidate and grounded-AI-run storage. Migration `011` adds a database-level zero-gap gate for ML candidate persistence. CI verifies provenance rejection, rejects gapped candidates, and denies direct service-role DML on the research audit tables.
 - All three independent production approvals remain **DENIED**: ML training/candidate API availability, ML scoring integration, and AI analysis activation.
 
 ## 3. Large-scale ML performance
@@ -71,18 +71,18 @@ PR #43 fixed pagination and was merged after its complete CI passed. The replace
 - 2021-09-29 07:00–08:45 UTC (8 missing bars)
 - 2023-03-24 12:45–13:45 UTC (5 missing bars)
 
-These gaps are reported, not synthetically filled. The corpus is **count-verified and uploaded, but not yet approved for model training**. PR #50 adds a fail-closed research/storage gate so a gapped series cannot be trained or persisted as a candidate; the longer-term solution is to document the exchange-outage policy or implement gap-aware segmentation and label windows with differential tests.
+These gaps are reported, not synthetically filled. The corpus is **count-verified and uploaded, but not approved for model training**. PR #50 is merged: `runIsolatedMlResearch` refuses any gap-bearing series, the storage client rejects gapped candidates, and migration `011` enforces the same rule at the database boundary. No ML training has been run on this corpus. The longer-term solution is to document the exchange-outage policy or implement gap-aware segmentation and label windows with differential tests.
 
 The per-symbol audit CLI added by PR #46 is `bun run ml:audit-data -- <symbol-file.jsonl> <BASE/USDT> [timeframe] [expected-count]`. It checks one symbol per invocation, exact row count, OHLCV validity, timestamp order/alignment, and reports missing intervals without running the quadratic trainer.
 
 ## 5. Acceptance gates / next actions
 
-1. Require PR #43's complete CI (unit tests, architecture audit, TypeScript build, API bundle, PostgreSQL 16 migrations/smoke, concurrency, and HTTP smoke) to pass.
+1. PR #43's complete CI passed (unit tests, architecture audit, TypeScript build, API bundle, PostgreSQL 16 migrations/smoke, concurrency, and HTTP smoke); the collector artifact and manifest are verified.
 2. Rerun collection and accept only an uploaded artifact whose manifest verifies exactly 200,000 closed candles per symbol, five isolated symbol files, no duplicate/out-of-order/malformed bars, and explicitly reviewed gap counts.
 3. Build incremental candidate generation and feature extraction with strict parity against the prefix reference implementation.
 4. Use `bun run ml:audit-data -- <symbol-file.jsonl> <BASE/USDT> [timeframe] [expected-count]` once the artifact is available. Invoke it separately for each symbol; it verifies the expected count and reports gaps without combining markets or running the quadratic trainer.
 5. Benchmark and validate the full research pipeline on the accepted one-million-candle corpus, keeping each symbol isolated.
-6. Keep ML/AI production approvals DENIED until separate owner decisions and documented reviews.
+6. Keep ML/AI production approvals DENIED until separate owner decisions and documented reviews; the research gap gate in PR #50 is already active.
 7. If “fully independent” means no managed Supabase dependency either, scope and test a separate self-hosted PostgreSQL deployment before claiming that broader independence.
 
 **No model promotion, ML scoring activation, AI production activation, or real-money execution is authorized by this audit.**
