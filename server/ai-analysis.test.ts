@@ -16,13 +16,13 @@ const context: GroundedSignalContext = {
   marketType: "SPOT",
   side: "LONG",
   score: 72,
-  probability: 0.64,
+  probability: 64,
   observedAt: 1_700_000_000_000,
   price: 42000,
   priceChangePct24h: 1.2,
   indicators: { rsi: 58, macdHistogram: 12.5, atrPct: 1.4, emaStack: "BULL" },
   regime: "TRENDING",
-  risk: { verdict: "ACCEPT", stopLoss: 41000, takeProfit: 45000, riskRewardNet: 2 },
+  risk: { verdict: "APPROVED", stopLoss: 41000, takeProfit: 45000, riskRewardNet: 2 },
   reasons: ["EMA alignment", "Positive momentum"],
   categoryScores: [{ category: "TREND", score: 18 }],
   dataQuality: { ok: true, issues: [] },
@@ -53,7 +53,7 @@ describe("grounded AI analysis", () => {
   });
 
   test("rejects invalid probabilities and malformed context", () => {
-    expect(() => validateGroundedSignalContext({ ...context, probability: 1.5 })).toThrow("INVALID_GROUNDED_SIGNAL_CONTEXT");
+    expect(() => validateGroundedSignalContext({ ...context, probability: 101 })).toThrow("INVALID_GROUNDED_SIGNAL_CONTEXT");
   });
 
   test("accepts only structured evidence with allowlisted fact references", () => {

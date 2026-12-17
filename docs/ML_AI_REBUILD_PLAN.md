@@ -80,3 +80,23 @@ No route, UI control, owner gate, or production configuration is activated by th
 - Add an append-only candidate artifact store and owner-controlled promotion audit in a separate reviewed migration before any model registry writes.
 - Add AI persistence/retention policy and an authenticated route only after privacy/security review; do not activate the provider by changing env alone without explicit owner approval.
 - Keep ML inference, signal-scoring integration, AI route, and all production activation disabled.
+
+
+## Phase 2 — append-only candidate and analysis audit storage
+
+Migration `010_ml_ai_research_storage.sql` adds two isolated stores:
+
+- `ml_research_candidates`: retains the complete candidate report/artifact with source venue, scope, pipeline/model/feature versions, candle count, dataset rows, and validation status. The RPC rejects non-SPOT candidates, unclosed-candle reports, venue mismatches, missing validation metadata, and any candidate not explicitly marked `RESEARCH_ONLY` with promotion/scoring/trading flags false. The database marks the stored copy as persisted but never promoted.
+- `ai_analysis_runs`: append-only per-user explanation runs containing the exact persisted signal snapshot, preferred and actual source venue, provider/model/prompt version, structured analysis, observation time, latency, and creation time. The RPC re-reads the signal under the same user and rejects any mismatch in signal ID, symbol, venue, timeframe, market type, side, score, probability, price, or observation timestamp.
+
+Both tables have RLS enabled. `service_role` has SELECT only and no direct INSERT/UPDATE/DELETE; writes go through service-only security-definer RPCs. User deletion cascades to that user's research/audit rows; signal pruning does not erase the stored AI snapshot. Payload sizes are bounded.
+
+Server-side storage clients are implemented in `server/ml-ai-storage.ts`; they always use the authenticated session user ID and reject promotion or invalid metadata before making a database request. PostgreSQL 16 smoke coverage verifies candidate append, AI provenance verification, rejection of a forged source venue, and absence of direct service-role mutation privileges.
+
+**Still disabled:** no HTTP route or UI is registered for training, model candidate persistence, AI analysis, or analysis persistence. No model is promoted or loaded by active scoring. The AI provider still requires both independent environment gates and an API key. The research CLI emits local JSON; a future authenticated research workflow may call the storage helper after explicit product/API review.
+
+
+### Signal-grounding correction
+- AI context is loaded server-side from the authenticated user's persisted signal row; callers cannot supply arbitrary market facts. Missing source-exchange provenance, malformed data-quality snapshots, or invalid persisted fields fail closed.
+- The persisted `probability` field is a heuristic confidence percentage on a 0–100 scale, not a calibrated or ML-derived probability. The AI prompt states this explicitly; the service does not relabel it as predictive probability.
+- Evidence items return a field reference plus an interpretation. The application can display the actual stored field value separately rather than trusting the model to repeat numeric values.
