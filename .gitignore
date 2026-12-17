@@ -34,3 +34,6 @@ coverage/
 .vite/
 .convex/
 *.tsbuildinfo
+
+# Large local-only ML research corpora (never commit raw market data)
+data/ml-research/

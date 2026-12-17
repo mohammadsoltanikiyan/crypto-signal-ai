@@ -10,6 +10,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   parseKlinesGeneric,
+  nextHistoricalKlineCursor,
+  historicalKlineStartTime,
   normalizeClosedCandles,
   isUsableTicker,
   LIVE_TICKER_CACHE_TTL_MS,
@@ -88,6 +90,14 @@ describe("R: malformed exchange responses (parser never throws)", () => {
 });
 
 describe("R: closed-candle policy (normalizeClosedCandles)", () => {
+  test("historical cursor advances exactly one bar and rejects invalid input", () => {
+    expect(nextHistoricalKlineCursor(NOW - HOUR, HOUR)).toBe(NOW);
+    expect(() => nextHistoricalKlineCursor(0, HOUR)).toThrow("INVALID_HISTORICAL_KLINE_CURSOR");
+    expect(() => nextHistoricalKlineCursor(NOW, 0)).toThrow("INVALID_HISTORICAL_KLINE_CURSOR");
+    expect(historicalKlineStartTime(Math.floor(NOW / HOUR) * HOUR - 1, HOUR, 3)).toBe(Math.floor(NOW / HOUR) * HOUR - 3 * HOUR);
+    expect(() => historicalKlineStartTime(NOW, HOUR, 0)).toThrow("INVALID_HISTORICAL_KLINE_RANGE");
+  });
+
   test("dedupes by open time keeping the LAST row", () => {
     const a = bar(NOW - 3 * HOUR);
     const aSnapshot = { ...a, close: 999 }; // earlier fetch snapshot
