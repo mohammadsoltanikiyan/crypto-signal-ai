@@ -114,6 +114,20 @@ describe("ML and AI append-only storage clients", () => {
     expect(requestBody?.p_candidate).toEqual(candidate);
   });
 
+  test("refuses a candidate with missing candle intervals before database access", async () => {
+    let called = false;
+    globalThis.fetch = (async () => {
+      called = true;
+      return Response.json({ candidateId: "unexpected" });
+    }) as unknown as typeof fetch;
+    const gapped = {
+      ...candidate,
+      candleAudit: { ...candidate.candleAudit, gaps: 1 },
+    } as unknown as IsolatedMlCandidate;
+    await expect(persistMlResearchCandidate(session, gapped)).rejects.toThrow("RESEARCH_CANDIDATE_GATE_REJECTED");
+    expect(called).toBe(false);
+  });
+
   test("refuses a candidate marked promoted before database access", async () => {
     let called = false;
     globalThis.fetch = (async () => {

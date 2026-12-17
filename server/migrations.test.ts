@@ -11,6 +11,7 @@ const aiMigration = readFileSync(new URL("./migrations/007_ai_analysis_events.sq
 const mlMigration = readFileSync(new URL("./migrations/008_ml_model_registry.sql", import.meta.url), "utf8");
 const closedPaperAdaptiveMigration = readFileSync(new URL("./migrations/009_closed_paper_adaptive.sql", import.meta.url), "utf8");
 const mlAiResearchStorageMigration = readFileSync(new URL("./migrations/010_ml_ai_research_storage.sql", import.meta.url), "utf8");
+const mlResearchGapGateMigration = readFileSync(new URL("./migrations/011_ml_research_gap_gate.sql", import.meta.url), "utf8");
 
 describe("PostgreSQL migration safety", () => {
   test("auth tables are protected by RLS and service-only RPC permissions", () => {
@@ -185,6 +186,13 @@ describe("PostgreSQL migration safety", () => {
     expect(mlAiResearchStorageMigration).toContain("grant execute on function public.signaldesk_record_grounded_ai_analysis");
     expect(mlAiResearchStorageMigration).not.toContain("grant insert on public.ml_research_candidates");
     expect(mlAiResearchStorageMigration).not.toContain("grant update on public.ai_analysis_runs");
+  });
+
+  test("ML research candidate persistence rejects any candle gaps", () => {
+    expect(mlResearchGapGateMigration).toContain("RESEARCH_CANDIDATE_GAPS_PRESENT");
+    expect(mlResearchGapGateMigration).toContain("candleAudit,gaps");
+    expect(mlResearchGapGateMigration).toContain("::integer <> 0");
+    expect(mlResearchGapGateMigration).toContain("grant execute on function public.signaldesk_record_ml_research_candidate");
   });
 
   test("all application data tables deny direct anonymous/authenticated access", () => {

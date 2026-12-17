@@ -592,7 +592,7 @@ begin
     'status','RESEARCH_ONLY','promotionEligible',false,
     'scope',jsonb_build_object('exchange','binance','sourceExchange','binance','symbol','DOGE/USDT','timeframe','1h','marketType','SPOT'),
     'versions',jsonb_build_object('model','logreg-smoke-v1','pipeline','pipeline-smoke-v1','feature','features-smoke-v1'),
-    'candleAudit',jsonb_build_object('count',220,'closedBarsOnly',true),
+    'candleAudit',jsonb_build_object('count',220,'closedBarsOnly',true,'gaps',0),
     'training',jsonb_build_object('datasetRows',80,'validationStatus','NOT_VALIDATED'),
     'artifact',jsonb_build_object('weights',jsonb_build_array(0.1,0.2)),
     'restrictions',jsonb_build_object('persisted',false,'promoted',false,'usedBySignalScoring',false,'liveTradingAuthority',false)
@@ -607,6 +607,13 @@ begin
       and market_type='SPOT' and candidate #>> '{restrictions,persisted}' = 'true'
       and candidate #>> '{restrictions,promoted}' = 'false';
   if v_count <> 1 then raise exception 'ML candidate must persist with promotion disabled'; end if;
+
+  v_candidate := jsonb_set(v_candidate,'{candleAudit,gaps}','1'::jsonb);
+  v_result := public.signaldesk_record_ml_research_candidate(v_user_id,v_candidate,v_now_ms+1);
+  if v_result->>'error' <> 'RESEARCH_CANDIDATE_GAPS_PRESENT' then
+    raise exception 'candidate with missing candle intervals must be rejected';
+  end if;
+  v_candidate := jsonb_set(v_candidate,'{candleAudit,gaps}','0'::jsonb);
 
   v_candidate := jsonb_set(v_candidate,'{promotionEligible}','true'::jsonb);
   v_result := public.signaldesk_record_ml_research_candidate(v_user_id,v_candidate,v_now_ms+1);
