@@ -99,7 +99,7 @@ describe("ML and AI append-only storage clients", () => {
       take_profit: context.risk.takeProfit, risk_reward_net: context.risk.riskRewardNet,
       reasons: context.reasons, category_scores: context.categoryScores,
       data_quality: JSON.stringify(context.dataQuality),
-    }])) as typeof fetch;
+    }])) as unknown as typeof fetch;
     await expect(loadGroundedSignalContext(session, context.signalId)).rejects.toThrow("INVALID_GROUNDED_SIGNAL_CONTEXT");
   });
 
