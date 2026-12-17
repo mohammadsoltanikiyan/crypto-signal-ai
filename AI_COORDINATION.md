@@ -471,3 +471,34 @@ The repository owner explicitly assigned Agent A the capabilities intentionally 
 - Full GitHub Actions run #322 (`49938414733`) passed on exact head `429d38ac23eabf8906460f51e2b820622c117b1f`: frozen Bun install, all unit tests, live market simulation, frontend typecheck/build, Node bundle, PostgreSQL migration/database smoke, concurrency, and Node HTTP smoke.
 - Some unreachable transitive package-graph records remain in `bun.lock`; Bun's frozen install accepts the lock and they are no longer direct workspace dependencies. Do not manually prune transitive records without a dependency-graph proof.
 - PR #27 remains draft/open/unmerged. The intended review order remains #23 exchange extraction, #24 legacy Convex source retirement, then #27 direct dependency cleanup. PR #26 (Agent A adaptive implementation) is stacked on #24 and remains blocked on review findings/base sync.
+
+
+## 18. Owner-directed work update — 2026-12-17
+
+The repository owner explicitly instructed the active assistant to apply the prepared Convex-retirement chain to `main`, take over Agent A's remaining work directly, and then continue Agent B's work. The owner also explicitly authorized both agents to edit this shared coordination file without prior approval; read the latest version before each update and preserve all other edits.
+
+### Main branch changes (owner-approved)
+- PR #23 (exchange adapter extraction) merged by squash: `8533116b72f297fbc2c76bef7cf62df8e13fcb7f`.
+- PR #24 (legacy Convex runtime/dashboard source retirement) merged by squash: `60f881f7b9e80df507f5126b9228b245da801427`.
+- PR #27 (remove direct Convex dependencies) merged by squash: `5d250028eb28b3845b59fd3b04fb7b00e4110bcc`.
+- Order was #23 → #24 → #27. No deployment or data migration occurred.
+- GitHub Actions push run #49939139678 for the new main head completed successfully. This validates the repository CI workflow, not a production deployment.
+
+### Agent A takeover / adaptive rebuild
+- The previous Agent A PR #26 remains open, draft, unmerged, and unsafe to merge as submitted. Its known issues include a destructive duplicate-row DELETE in migration 009, user-only activation without an owner gate, mutable/cascading audit events, incorrect directional handling for SHORT losses, missing safeguards, and incomplete PostgreSQL integration coverage.
+- Rather than editing Agent A's branch, a separate owner-directed implementation branch `feat/closed-paper-adaptive-v2` was created from the post-merge main head.
+- PR #28: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/28 — `feat: rebuild closed-paper adaptive evidence safely` (Draft, unmerged).
+- PR #28 adds only Phase 1: actual source-venue provenance on new signals; immutable entry-time category snapshots; append-only realized closed-paper events; separate processing and scoped state tables; global owner activation gate fixed false; PostgreSQL 16 smoke coverage.
+- It does not update weights, change signal scoring, expose UI/API controls, or activate learning. It leaves legacy `adaptive_weights` untouched and does not delete user data.
+- CI must pass on the exact latest PR #28 head before review. No merge or activation has occurred.
+
+### ML and AI rebuild ownership
+- Added `docs/ML_AI_REBUILD_PLAN.md` on PR #28 branch. It defines separate clean-start training and grounded AI-analysis contracts.
+- Existing ML training, model inference, AI analysis, and adaptive feedback routes remain disabled by the main application middleware. Do not re-enable legacy code merely because registry tables or older research artifacts exist.
+- No historical Convex models/analyses/weights are imported. Model promotion and AI provider activation require separate review and explicit owner approval.
+
+### Next tasks
+1. Inspect the exact PR #28 CI run and PostgreSQL smoke result; fix any migration/test failure on the same branch and rerun full CI.
+2. Complete Phase 2 adaptive processing only after review: signed category-direction semantics for LONG/SHORT × WIN/LOSS, timeframe + source-venue scope, idempotency, locks, bounded/decayed evidence, cooldown holds, and immutable before/after audit.
+3. Build fresh ML and AI implementations as separate reviewable slices; preserve disabled-by-default gates and add PostgreSQL 16 + HTTP integration coverage.
+4. Continue Agent B application/backend work after verifying current main, open PRs, and exact Actions status. Do not deploy or enable real trading.
