@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { auditResearchCandles, runIsolatedMlResearch } from "./research";
+import { auditResearchCandles, partitionContiguousResearchSegments, runIsolatedMlResearch } from "./research";
 import type { Candle } from "../indicators";
 
 function candles(count = 220): Candle[] {
@@ -67,5 +67,35 @@ describe("isolated ML research boundary", () => {
 
   test("refuses insufficient historical data", () => {
     expect(() => auditResearchCandles(candles(199), 3_600_000)).toThrow("INSUFFICIENT_DATA");
+  });
+});
+
+
+describe("gap-aware research segmentation", () => {
+  test("splits at missing intervals and never includes the missing span", () => {
+    const rows = candles(450);
+    rows.splice(220, 1);
+    const partition = partitionContiguousResearchSegments(rows, 3_600_000);
+    expect(partition.gapIntervals).toBe(1);
+    expect(partition.skippedShortSegments).toBe(0);
+    expect(partition.segments.map((segment) => segment.candleCount)).toEqual([220, 229]);
+    expect(partition.segments[0]!.endIndexExclusive).toBe(partition.segments[1]!.startIndex);
+    expect(partition.segments[0]!.lastTime + 3_600_000).toBeLessThan(partition.segments[1]!.firstTime);
+  });
+
+  test("omits short segments instead of padding or merging them", () => {
+    const rows = candles(450);
+    rows.splice(220, 1);
+    const partition = partitionContiguousResearchSegments(rows, 3_600_000, 225);
+    expect(partition.segments).toHaveLength(1);
+    expect(partition.segments[0]!.candleCount).toBe(229);
+    expect(partition.skippedShortSegments).toBe(1);
+  });
+
+  test("rejects non-monotonic timestamps and invalid segment floors", () => {
+    const rows = candles(220);
+    rows[100] = { ...rows[100]!, time: rows[99]!.time };
+    expect(() => partitionContiguousResearchSegments(rows, 3_600_000)).toThrow("INVALID_CANDLE_SERIES");
+    expect(() => partitionContiguousResearchSegments(candles(), 3_600_000, 0)).toThrow("INVALID_MIN_SEGMENT_BARS");
   });
 });
