@@ -634,7 +634,7 @@ begin
     'signalId',v_signal_id::text,'symbol','DOGE/USDT',
     'preferredExchange','binance','sourceExchange','binance',
     'timeframe','1h','marketType','SPOT','side','LONG',
-    'score',15,'probability',0.6,'observedAt',v_now_ms,'price',100,
+    'score',15,'probability',60,'observedAt',v_now_ms,'price',100,
     'priceChangePct24h',1.2,
     'indicators',jsonb_build_object('rsi',58,'macdHistogram',0.2,'atrPct',1.4,'emaStack','BULL'),
     'regime','TRENDING','reasons',jsonb_build_array('Trend alignment'),
