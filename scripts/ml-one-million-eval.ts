@@ -155,7 +155,7 @@ async function main(): Promise<void> {
       "",
     ]),
   ].join("\n"));
-  console.log(`Wrote ${join(OUTPUT_DIR, "one-million-candle-evaluation.json")}`);
+  console.log(`Wrote ${join(OUTPUT_DIR, "candle-evaluation.json")}`);
   if (segmentFailures > 0) process.exitCode = 1;
 }
 
