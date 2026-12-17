@@ -33,10 +33,10 @@ const candidate = {
 const context: GroundedSignalContext = {
   signalId: "123e4567-e89b-42d3-a456-426614174001",
   symbol: "BTC/USDT", preferredExchange: "binance", sourceExchange: "binance",
-  timeframe: "1h", marketType: "SPOT", side: "LONG", score: 50, probability: 0.6,
+  timeframe: "1h", marketType: "SPOT", side: "LONG", score: 50, probability: 60,
   observedAt: 1_700_000_000_000, price: 42000, priceChangePct24h: 1,
   indicators: { rsi: 55, macdHistogram: 1, atrPct: 1, emaStack: "BULL" },
-  regime: "TRENDING", risk: { verdict: "ACCEPT", stopLoss: 41000, takeProfit: 44000, riskRewardNet: 2 },
+  regime: "TRENDING", risk: { verdict: "APPROVED", stopLoss: 41000, takeProfit: 44000, riskRewardNet: 2 },
   reasons: ["trend"], categoryScores: [{ category: "TREND", score: 10 }],
   dataQuality: { ok: true, issues: [] },
 };
