@@ -6,7 +6,7 @@
 //
 // Producer: Mohammad Mahdi Soltani Kiyan
 
-import { fetchKlinesHistory, timeUnitFor } from "../src/convex/exchanges";
+import { fetchKlinesHistory, timeUnitFor } from "../src/lib/exchanges";
 import { runTrainingPipeline, PIPELINE_VERSION } from "../src/engine/ml/pipeline";
 import { foldIsLeakFree } from "../src/engine/ml/walkforward";
 import type { Candle } from "../src/engine/indicators";
