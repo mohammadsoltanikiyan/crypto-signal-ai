@@ -41,6 +41,13 @@ describe("isolated ML research boundary", () => {
     expect(() => auditResearchCandles(open, 3_600_000)).toThrow("INVALID_CANDLE_SERIES");
   });
 
+  test("rejects futures until historical funding and derivatives are available", () => {
+    expect(() => runIsolatedMlResearch(candles(), {
+      exchange: "binance", sourceExchange: "binance", symbol: "BTC/USDT",
+      timeframe: "1h", marketType: "FUTURES", barMs: 3_600_000,
+    })).toThrow("FUTURES_RESEARCH_BLOCKED");
+  });
+
   test("rejects a mismatched source venue before training", () => {
     expect(() => runIsolatedMlResearch(candles(), {
       exchange: "binance", sourceExchange: "bybit", symbol: "BTC/USDT",
