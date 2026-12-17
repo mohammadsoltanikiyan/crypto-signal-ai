@@ -12,7 +12,7 @@ import {
 } from "../src/lib/exchanges";
 import { runSpotScan } from "../src/engine/spotEngine";
 import { runFuturesScan } from "../src/engine/futuresEngine";
-import { computeFeatures, FEATURE_NAMES } from "../src/engine/features";
+import { computeFeatures } from "../src/engine/features";
 import { checkCandleQuality } from "../src/engine/dataQuality";
 import { rsi, macd, ema } from "../src/engine/indicators";
 import { resolveAuthSession, type AuthenticatedSession } from "./auth";
@@ -44,24 +44,6 @@ async function dbRequest(
       ...init?.headers,
     },
   });
-}
-
-async function dbRpc<T>(
-  session: AuthenticatedSession,
-  name: string,
-  body: Record<string, unknown>,
-): Promise<T> {
-  const response = await fetch(`${session.database.url}/rest/v1/rpc/${name}`, {
-    method: "POST",
-    headers: {
-      apikey: session.database.serviceKey,
-      Authorization: `Bearer ${session.database.serviceKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error("DATABASE_RPC_FAILED");
-  return (await response.json()) as T;
 }
 
 function emaStack(closes: number[]): "BULL" | "BEAR" | "MIXED" {
