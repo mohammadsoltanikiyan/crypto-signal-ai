@@ -133,7 +133,7 @@ export function runIsolatedMlResearch(
   candles: Candle[],
   scope: ResearchScope,
 ): IsolatedMlCandidate {
-  if (scope.exchange !== scope.sourceExchange) {
+  if (!/^[a-z0-9-]{2,32}$/.test(scope.exchange) || scope.exchange !== scope.sourceExchange) {
     throw new Error("SOURCE_EXCHANGE_MISMATCH");
   }
   if (!/^[A-Z0-9]{2,20}\/[A-Z0-9]{2,10}$/.test(scope.symbol)) {
