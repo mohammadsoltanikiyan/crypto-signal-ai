@@ -3,6 +3,7 @@ import { authRoutes } from "./auth";
 import { userDataRoutes } from "./user-data";
 import { signalRoutes } from "./signals";
 import { mlRoutes } from "./ml";
+import { adaptiveLearningRoutes } from "./adaptive-learning";
 import { resolveAuthSession, type AuthenticatedSession } from "./auth";
 import { recordSystemEvent } from "./observability";
 import { cors } from "hono/cors";
@@ -48,6 +49,17 @@ app.use("/api/v1/signals/*", async (c, next) => {
 });
 
 app.use("/api/v1/ml/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  if (c.req.method === "POST") {
+    const origin = c.req.header("origin");
+    if (origin && origin !== allowedOrigin) {
+      return c.json({ error: "Origin is not allowed." }, 403);
+    }
+  }
+  await next();
+});
+
+app.use("/api/v1/adaptive/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   if (c.req.method === "POST") {
     const origin = c.req.header("origin");
@@ -132,6 +144,7 @@ app.route("/api/v1/auth", authRoutes);
 app.route("/api/v1/user", userDataRoutes);
 app.route("/api/v1/signals", signalRoutes);
 app.route("/api/v1/ml", mlRoutes);
+app.route("/api/v1/adaptive", adaptiveLearningRoutes);
 app.use(
   "*",
   cors({
