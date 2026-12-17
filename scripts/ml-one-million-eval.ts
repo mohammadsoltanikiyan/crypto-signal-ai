@@ -8,7 +8,8 @@ const OUTPUT_DIR = process.env.ONE_MILLION_REPORT_DIR ?? "artifacts/report";
 const BAR_MS = 15 * 60_000;
 const MIN_SEGMENT_BARS = 1_000;
 const EXPECTED_TOTAL = Number(process.env.ML_EXPECTED_TOTAL ?? 1_000_000);
-const EXPECTED_PER_SYMBOL = EXPECTED_TOTAL / 5;
+const EXPECTED_SYMBOLS = Number(process.env.ML_EXPECTED_SYMBOLS ?? 5);
+const EXPECTED_PER_SYMBOL = EXPECTED_TOTAL / EXPECTED_SYMBOLS;
 
 async function findManifest(dir: string): Promise<string> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -45,7 +46,7 @@ async function main(): Promise<void> {
   if (manifest.targetTotal !== EXPECTED_TOTAL || manifest.collectedTotal !== EXPECTED_TOTAL || manifest.timeframe !== "15m") {
     throw new Error("ML_ARTIFACT_SCOPE_MISMATCH");
   }
-  if (manifest.symbols.length !== 5 || manifest.symbols.some(s => s.target !== EXPECTED_PER_SYMBOL || s.collected !== EXPECTED_PER_SYMBOL)) {
+  if (manifest.symbols.length !== EXPECTED_SYMBOLS || manifest.symbols.some(s => s.target !== EXPECTED_PER_SYMBOL || s.collected !== EXPECTED_PER_SYMBOL)) {
     throw new Error("ML_SYMBOL_ALLOCATION_MISMATCH");
   }
 
