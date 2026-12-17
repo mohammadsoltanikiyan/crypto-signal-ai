@@ -99,3 +99,19 @@ describe("gap-aware research segmentation", () => {
     expect(() => partitionContiguousResearchSegments(candles(), 3_600_000, 0)).toThrow("INVALID_MIN_SEGMENT_BARS");
   });
 });
+
+
+describe("segmented isolated research orchestration", () => {
+  test("keeps every model run confined to one contiguous segment", () => {
+    const rows = candles(450);
+    rows.splice(220, 1);
+    const partition = partitionContiguousResearchSegments(rows, 3_600_000, 200);
+    expect(partition.segments).toHaveLength(2);
+    for (const segment of partition.segments) {
+      const slice = rows.slice(segment.startIndex, segment.endIndexExclusive);
+      for (let i = 1; i < slice.length; i++) {
+        expect(slice[i]!.time - slice[i - 1]!.time).toBe(3_600_000);
+      }
+    }
+  });
+});

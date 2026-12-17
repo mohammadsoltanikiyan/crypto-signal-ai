@@ -299,3 +299,69 @@ export function partitionContiguousResearchSegments(
 
   return { segments, skippedShortSegments, gapIntervals };
 }
+
+
+export interface SegmentedResearchResult {
+  status: "RESEARCH_ONLY";
+  scope: ResearchScope;
+  partition: SegmentPartition;
+  /** Each model is trained and evaluated only inside its own contiguous segment. */
+  segmentResults: Array<{
+    segment: ContiguousResearchSegment;
+    candidate: IsolatedMlCandidate | null;
+    error: string | null;
+  }>;
+  restrictions: {
+    segmentsCombined: false;
+    promoted: false;
+    usedBySignalScoring: false;
+    liveTradingAuthority: false;
+  };
+}
+
+/**
+ * Run isolated research independently on each sufficiently large contiguous
+ * segment for ONE symbol/venue/timeframe. Models and rows are deliberately
+ * not pooled across gaps; failed/undersized segments remain explicit.
+ */
+export function runSegmentedIsolatedMlResearch(
+  candles: Candle[],
+  scope: ResearchScope,
+  minSegmentBars = 1_000,
+): SegmentedResearchResult {
+  // Validate the complete source once, allowing gaps but rejecting malformed
+  // timestamps/bars. Then segment boundaries become hard model boundaries.
+  const audit = auditResearchCandles(candles, scope.barMs);
+  const partition = partitionContiguousResearchSegments(candles, scope.barMs, minSegmentBars);
+  if (audit.gaps !== partition.gapIntervals) {
+    throw new Error("SEGMENT_GAP_AUDIT_MISMATCH");
+  }
+  const segmentResults = partition.segments.map((segment) => {
+    const slice = candles.slice(segment.startIndex, segment.endIndexExclusive);
+    try {
+      return {
+        segment,
+        candidate: runIsolatedMlResearch(slice, scope),
+        error: null,
+      };
+    } catch (error) {
+      return {
+        segment,
+        candidate: null,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  });
+  return {
+    status: "RESEARCH_ONLY",
+    scope,
+    partition,
+    segmentResults,
+    restrictions: {
+      segmentsCombined: false,
+      promoted: false,
+      usedBySignalScoring: false,
+      liveTradingAuthority: false,
+    },
+  };
+}
