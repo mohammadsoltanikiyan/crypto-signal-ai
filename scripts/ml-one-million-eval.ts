@@ -134,7 +134,7 @@ async function main(): Promise<void> {
   await mkdir(OUTPUT_DIR, { recursive: true });
   await writeFile(join(OUTPUT_DIR, "candle-evaluation.json"), JSON.stringify(report, null, 2));
   await writeFile(join(OUTPUT_DIR, "candle-evaluation.md"), [
-    "# ${EXPECTED_TOTAL.toLocaleString("en-US")}-candle ML research evaluation",
+    `# ${EXPECTED_TOTAL.toLocaleString("en-US")}-candle ML research evaluation`,
     "",
     `- Status: ${report.status}`,
     `- Input candles: ${manifest.collectedTotal.toLocaleString("en-US")}`,
