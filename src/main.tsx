@@ -11,9 +11,8 @@ import "./index.css";
 import "./types/global.d.ts";
 
 // The Node.js + PostgreSQL API is the only authenticated application backend.
-// Convex is intentionally not selected even if VITE_CONVEX_URL is still present
-// in an old deployment environment; this prevents the old dashboard/auth path
-// from silently taking precedence over the clean-start backend.
+// Legacy deployment variables are ignored; there is no Convex client or fallback
+// path that can silently take precedence over the clean-start backend.
 const apiBaseUrl = getMarketApiBaseUrl();
 
 const Landing = lazy(() => import("./pages/Landing.tsx"));
