@@ -106,6 +106,25 @@ describe("SignalDesk API", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+
+  test("adaptive API rejects cross-origin writes before authentication", async () => {
+    const response = await app.request("/api/v1/adaptive/settings", {
+      method: "POST",
+      headers: {
+        Origin: "https://attacker.example",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  test("adaptive API requires an authenticated session", async () => {
+    const response = await app.request("/api/v1/adaptive/status");
+    expect([401, 503]).toContain(response.status);
+  });
+
   test("unknown routes return JSON 404", async () => {
     const response = await app.request("/missing");
     expect(response.status).toBe(404);
