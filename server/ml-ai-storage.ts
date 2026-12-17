@@ -3,6 +3,7 @@ import type { AuthenticatedSession } from "./auth";
 import type { IsolatedMlCandidate } from "../src/engine/ml/research";
 import {
   AI_ANALYSIS_PROMPT_VERSION,
+  parseGroundedAiAnalysis,
   validateGroundedSignalContext,
   type GroundedAiAnalysis,
   type GroundedSignalContext,
@@ -55,7 +56,8 @@ export async function persistGroundedAiAnalysis(
   analysis: GroundedAiAnalysis,
   metadata: { provider: "groq"; model: string; durationMs: number },
 ): Promise<string> {
-  const valid = validateGroundedSignalContext(context);\n  const validatedAnalysis = parseGroundedAiAnalysis(JSON.stringify(analysis));
+  const valid = validateGroundedSignalContext(context);
+  const validatedAnalysis = parseGroundedAiAnalysis(JSON.stringify(analysis));
   if (!Number.isFinite(metadata.durationMs) || metadata.durationMs < 0 ||
       metadata.durationMs > 120_000 || !/^[a-zA-Z0-9._:-]{3,128}$/.test(metadata.model)) {
     throw new Error("INVALID_AI_ANALYSIS_METADATA");
