@@ -26,7 +26,7 @@ describe("isolated ML research boundary", () => {
     expect(audit.closedBarsOnly).toBe(true);
   });
 
-  test("rejects duplicate, out-of-order, malformed, and unaligned candles", () => {
+  test("rejects duplicate, out-of-order, malformed, unaligned, and still-open candles", () => {
     const duplicate = candles();
     duplicate[50] = { ...duplicate[50]!, time: duplicate[49]!.time };
     expect(() => auditResearchCandles(duplicate, 3_600_000)).toThrow("INVALID_CANDLE_SERIES");
@@ -35,7 +35,7 @@ describe("isolated ML research boundary", () => {
     expect(() => auditResearchCandles(malformed, 3_600_000)).toThrow("INVALID_CANDLE_SERIES");
     const unaligned = candles();
     unaligned[20] = { ...unaligned[20]!, time: unaligned[20]!.time + 1 };
-    expect(() => auditResearchCandles(unaligned, 3_600_000)).toThrow("INVALID_CANDLE_SERIES");
+    expect(() => auditResearchCandles(unaligned, 3_600_000)).toThrow("INVALID_CANDLE_SERIES");\n    const open = candles();\n    open[open.length - 1] = { ...open.at(-1)!, time: Date.now() };\n    expect(() => auditResearchCandles(open, 3_600_000)).toThrow("INVALID_CANDLE_SERIES");
   });
 
   test("rejects a mismatched source venue before training", () => {
