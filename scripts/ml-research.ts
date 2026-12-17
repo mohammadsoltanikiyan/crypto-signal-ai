@@ -18,6 +18,7 @@ async function main() {
   if (!EXCHANGES.includes(exchange)) throw new Error("Unsupported exchange.");
   if (!TIMEFRAMES.includes(timeframe)) throw new Error("Unsupported timeframe.");
   if (marketType !== "SPOT" && marketType !== "FUTURES") throw new Error("marketType must be SPOT or FUTURES.");
+  if (marketType === "FUTURES") throw new Error("FUTURES_RESEARCH_BLOCKED: historical funding and derivatives are not available.");
   if (marketType === "FUTURES" && !FUTURES_EXCHANGES.includes(exchange as never)) {
     throw new Error("Futures are not supported by this exchange.");
   }
