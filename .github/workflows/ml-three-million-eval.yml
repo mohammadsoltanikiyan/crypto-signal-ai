@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   collect-and-evaluate:
-    name: Collect and evaluate ten-symbol three-million corpus
+    name: Collect and evaluate fifteen-symbol three-million corpus
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -32,14 +32,14 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Collect three million closed candles
-        run: bun run ml:collect -- 3000000 15m BTC/USDT,ETH/USDT,BNB/USDT,SOL/USDT,XRP/USDT,ADA/USDT,DOGE/USDT,LTC/USDT,LINK/USDT,TRX/USDT
+        run: bun run ml:collect -- 3000000 15m BTC/USDT,ETH/USDT,BNB/USDT,SOL/USDT,XRP/USDT,ADA/USDT,DOGE/USDT,LTC/USDT,LINK/USDT,TRX/USDT,BCH/USDT,ETC/USDT,XLM/USDT,EOS/USDT,DOT/USDT
       - name: Audit and evaluate independent segments
         run: bun scripts/ml-one-million-eval.ts
         env:
           ONE_MILLION_DATA_DIR: data/ml-research
           ONE_MILLION_REPORT_DIR: reports/three-million
           ML_EXPECTED_TOTAL: "3000000"
-          ML_EXPECTED_SYMBOLS: "10"
+          ML_EXPECTED_SYMBOLS: "15"
       - name: Upload three-million evaluation report
         if: always()
         uses: actions/upload-artifact@v4
