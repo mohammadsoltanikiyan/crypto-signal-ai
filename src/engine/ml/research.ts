@@ -152,6 +152,9 @@ export function runIsolatedMlResearch(
     throw new Error("INVALID_SYMBOL");
   }
   const candleAudit = auditResearchCandles(candles, scope.barMs);
+  if (candleAudit.gaps > 0) {
+    throw new Error(`RESEARCH_GAPS_PRESENT:${candleAudit.gaps}`);
+  }
   const options: PipelineOptions = {
     exchange: scope.exchange,
     symbol: scope.symbol,

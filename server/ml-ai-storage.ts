@@ -34,6 +34,7 @@ export async function persistMlResearchCandidate(
 ): Promise<string> {
   if (candidate.status !== "RESEARCH_ONLY" || candidate.promotionEligible !== false ||
       candidate.scope.marketType !== "SPOT" || candidate.scope.exchange !== candidate.scope.sourceExchange ||
+      candidate.candleAudit.gaps !== 0 ||
       candidate.restrictions.persisted !== false || candidate.restrictions.promoted !== false ||
       candidate.restrictions.usedBySignalScoring !== false || candidate.restrictions.liveTradingAuthority !== false) {
     throw new Error("RESEARCH_CANDIDATE_GATE_REJECTED");
