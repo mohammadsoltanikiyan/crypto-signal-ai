@@ -1,6 +1,7 @@
 import { fetchWithTimeout } from "./http";
 import type { AuthenticatedSession } from "./auth";
 import type { IsolatedMlCandidate } from "../src/engine/ml/research";
+import type { AiQualityAudit } from "./ai-quality";
 import {
   AI_ANALYSIS_PROMPT_VERSION,
   parseGroundedAiAnalysis,
@@ -54,7 +55,7 @@ export async function persistGroundedAiAnalysis(
   session: AuthenticatedSession,
   context: GroundedSignalContext,
   analysis: GroundedAiAnalysis,
-  metadata: { provider: "groq"; model: string; durationMs: number },
+  metadata: { provider: "groq"; model: string; durationMs: number; qualityAudit?: AiQualityAudit },
 ): Promise<string> {
   const valid = validateGroundedSignalContext(context);
   const encodedAnalysis = JSON.stringify(analysis);
@@ -64,6 +65,12 @@ export async function persistGroundedAiAnalysis(
       metadata.durationMs > 120_000 || !/^[a-zA-Z0-9._:-]{3,128}$/.test(metadata.model)) {
     throw new Error("INVALID_AI_ANALYSIS_METADATA");
   }
+  if (metadata.qualityAudit && (
+      !Number.isFinite(metadata.qualityAudit.latencyMs) || metadata.qualityAudit.latencyMs < 0 ||
+      !Number.isFinite(metadata.qualityAudit.unsupportedClaimRate) ||
+      metadata.qualityAudit.unsupportedClaimRate < 0 || metadata.qualityAudit.unsupportedClaimRate > 1 ||
+      !Number.isInteger(metadata.qualityAudit.evidenceCount) || metadata.qualityAudit.evidenceCount < 0
+    )) throw new Error("INVALID_AI_QUALITY_AUDIT");
   const result = await callRpc<{ analysisRunId?: string; error?: string }>(
     session,
     "signaldesk_record_grounded_ai_analysis",
@@ -71,7 +78,10 @@ export async function persistGroundedAiAnalysis(
       p_user_id: session.user.id,
       p_signal_id: valid.signalId,
       p_signal_snapshot: valid,
-      p_analysis: validatedAnalysis,
+      p_analysis: {
+        ...validatedAnalysis,
+        ...(metadata.qualityAudit ? { qualityAudit: metadata.qualityAudit } : {}),
+      },
       p_provider: metadata.provider,
       p_model: metadata.model,
       p_prompt_version: AI_ANALYSIS_PROMPT_VERSION,

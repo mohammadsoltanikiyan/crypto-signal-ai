@@ -70,15 +70,27 @@ export default function ResearchWorkbench() {
           </Card>
           <Card>
             <CardHeader><CardTitle>AI analysis history ({runs.length})</CardTitle></CardHeader>
+            <CardContent>
+              <p className="text-xs text-muted-foreground">Model-version comparison</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {[...new Set(runs.map(row => String(row.model)))].map(model => {
+                  const subset = runs.filter(row => String(row.model) === model);
+                  const average = subset.reduce((sum, row) => sum + Number(row.duration_ms || 0), 0) / subset.length;
+                  return <span key={model} className="rounded-md border px-2 py-1 text-xs">{model} · {subset.length} runs · {average.toFixed(0)} ms avg</span>;
+                })}
+              </div>
+            </CardContent>
             <CardContent className="space-y-3">
               {runs.length === 0 && !loading && <p className="text-sm text-muted-foreground">No saved AI analysis runs yet.</p>}
               {runs.map(row => {
                 const analysis = row.analysis as Record<string, unknown> | undefined;
+                const quality = analysis?.qualityAudit as Record<string, unknown> | undefined;
                 return <article key={String(row.id)} className="rounded-lg border p-3">
                   <div className="flex flex-wrap justify-between gap-2"><strong>{String(row.symbol)} · {String(row.timeframe)}</strong><span className="text-xs text-muted-foreground">{date(row.created_at)}</span></div>
                   <p className="mt-1 text-xs text-muted-foreground">{String(row.provider)} / {String(row.model)} · {String(row.prompt_version)}</p>
                   <p className="mt-2 text-sm">{String(analysis?.summary ?? "No summary")}</p>
                   <p className="mt-2 text-xs text-muted-foreground">Duration: {String(row.duration_ms)} ms · Signal: {String(row.signal_id)}</p>
+                  {quality && <p className="mt-1 text-xs text-muted-foreground">Unsupported numeric claims: {String(quality.unsupportedNumericClaims ?? "—")} · Stability: {String(quality.stabilityVsPrevious ?? "—")} · Est. cost: {String(quality.estimatedCostUsd ?? "—")} USD</p>}
                 </article>;
               })}
             </CardContent>
