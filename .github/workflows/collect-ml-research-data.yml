@@ -1,0 +1,61 @@
+name: Collect one-million-candle ML research corpus
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/collect-ml-research-data.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ml-research-corpus-collection
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Collect one million closed 15m candles across five symbols
+        run: bun run ml:collect
+      - name: Verify aggregate target and write summary
+        shell: bash
+        run: |
+          manifest=$(find data/ml-research -name manifest.json -type f | head -n 1)
+          test -n "$manifest"
+          node -e '
+            const fs = require("node:fs");
+            const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (m.targetTotal !== 1000000 || m.collectedTotal !== 1000000 || m.symbols.length !== 5) {
+              throw new Error("Research corpus target verification failed");
+            }
+            for (const s of m.symbols) {
+              if (s.target !== 200000 || s.collected !== 200000) {
+                throw new Error("Per-symbol target verification failed: " + s.symbol);
+              }
+            }
+            console.log("Verified exactly 1,000,000 closed candles across five isolated symbol files.");
+            console.log(JSON.stringify(m.symbols.map(s => ({symbol:s.symbol,collected:s.collected,gaps:s.audit.gaps})), null, 2));
+          ' "$manifest" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload research corpus artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: binance-spot-15m-five-symbol-one-million-candles
+          path: data/ml-research/
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
