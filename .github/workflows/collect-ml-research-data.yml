@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - ".github/workflows/collect-ml-research-data.yml"
+      - "src/lib/exchanges.ts"
+      - "scripts/collect-ml-research-data.ts"
   workflow_dispatch:
 
 permissions:
