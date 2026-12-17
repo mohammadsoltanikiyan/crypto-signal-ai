@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./http";
 import { createHmac, randomBytes, randomInt } from "node:crypto";
 import { Hono } from "hono";
 
@@ -50,7 +51,7 @@ function readCookie(header: string | undefined, name: string): string | null {
 async function rpc<T>(name: string, body: Record<string, unknown>): Promise<T> {
   const cfg = config();
   if (!cfg) throw new Error("AUTH_NOT_CONFIGURED");
-  const response = await fetch(`${cfg.url}/rest/v1/rpc/${name}`, {
+  const response = await fetchWithTimeout(`${cfg.url}/rest/v1/rpc/${name}`, {
     method: "POST",
     headers: {
       apikey: cfg.serviceKey,
@@ -68,7 +69,7 @@ async function sendOtp(email: string, token: string) {
   const cfg = config();
   if (!cfg) throw new Error("AUTH_NOT_CONFIGURED");
   try {
-    const response = await fetch("https://auth.freebuff.app/send_otp", {
+    const response = await fetchWithTimeout("https://auth.freebuff.app/send_otp", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-api-key": cfg.emailKey },
       body: JSON.stringify({
@@ -97,7 +98,7 @@ export async function resolveAuthSession(
   const token = readCookie(cookieHeader, SESSION_COOKIE);
   if (!token) return null;
   const sessionHash = digest(token, cfg.sessionSecret);
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     `${cfg.url}/rest/v1/auth_sessions?token_hash=eq.${encodeURIComponent(sessionHash)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user:signaldesk_users(id,email,name)`,
     { headers: { apikey: cfg.serviceKey, Authorization: `Bearer ${cfg.serviceKey}` } },
   );
@@ -207,7 +208,7 @@ authRoutes.post("/logout", async (c) => {
   if (cfg && token) {
     const sessionHash = digest(token, cfg.sessionSecret);
     try {
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `${cfg.url}/rest/v1/auth_sessions?token_hash=eq.${encodeURIComponent(sessionHash)}`,
         {
           method: "DELETE",
