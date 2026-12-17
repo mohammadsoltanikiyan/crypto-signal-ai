@@ -611,18 +611,24 @@ begin
   insert into public.signals(
     user_id,symbol,exchange,source_exchange,timeframe,market_type,side,score,price,
     price_change_pct_24h,rsi,macd_hist,atr_pct,ema_stack,probability,gate,
-    reasons,category_scores,created_at
+    reasons,category_scores,regime,risk_verdict,stop_loss,take_profit,risk_reward_net,created_at
   ) values (
     v_user_id,'DOGE/USDT','binance','binance','1h','SPOT','LONG',15,100,
-    1.2,58,0.2,1.4,'BULL',0.6,'PASS','[]'::jsonb,
-    '[{"category":"TREND","score":18}]'::jsonb,v_now_ms
+    1.2,58,0.2,1.4,'BULL',0.6,'PASS','["Trend alignment"]'::jsonb,
+    '[{"category":"TREND","score":18}]'::jsonb,'TRENDING','APPROVED',95,110,2,v_now_ms
   ) returning id into v_signal_id;
 
   v_snapshot := jsonb_build_object(
     'signalId',v_signal_id::text,'symbol','DOGE/USDT',
     'preferredExchange','binance','sourceExchange','binance',
     'timeframe','1h','marketType','SPOT','side','LONG',
-    'score',15,'probability',0.6,'observedAt',v_now_ms,'price',100
+    'score',15,'probability',0.6,'observedAt',v_now_ms,'price',100,
+    'priceChangePct24h',1.2,
+    'indicators',jsonb_build_object('rsi',58,'macdHistogram',0.2,'atrPct',1.4,'emaStack','BULL'),
+    'regime','TRENDING','reasons',jsonb_build_array('Trend alignment'),
+    'categoryScores',jsonb_build_array(jsonb_build_object('category','TREND','score',18)),
+    'risk',jsonb_build_object('verdict','APPROVED','stopLoss',95,'takeProfit',110,'riskRewardNet',2),
+    'dataQuality',jsonb_build_object('ok',true,'issues',jsonb_build_array())
   );
   v_analysis := jsonb_build_object(
     'summary','Grounded smoke-test explanation.',
