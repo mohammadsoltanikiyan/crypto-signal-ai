@@ -23,6 +23,8 @@ export interface EconomicEvaluationConfig {
   feeRatePerSide: number;
   slippageRatePerSide: number;
   initialEquity: number;
+  /** True when entry/exit prices already include adverse slippage from the fill simulator. */
+  pricesIncludeSlippage?: boolean;
 }
 
 export interface ReturnMetrics {
@@ -94,8 +96,9 @@ function metrics(trades: ReadonlyArray<OutOfSampleTrade>, config: EconomicEvalua
     const gross = ((trade.exitPrice / trade.entryPrice) - 1) * direction;
     const feeCost = 2 * config.feeRatePerSide;
     const slipCost = 2 * config.slippageRatePerSide;
-    const net = (1 + gross) * (1 - config.slippageRatePerSide) ** 2 *
-      (1 - config.feeRatePerSide) ** 2 - 1;
+    const slippageFactor = config.pricesIncludeSlippage ? 1 :
+      (1 - config.slippageRatePerSide) ** 2;
+    const net = (1 + gross) * slippageFactor * (1 - config.feeRatePerSide) ** 2 - 1;
     grossSum += gross;
     feesSum += feeCost;
     slippageSum += slipCost;
