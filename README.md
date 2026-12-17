@@ -24,9 +24,9 @@ training, and AI analysis are currently withheld while their clean-start rebuild
 
 ### Scoring, regime, and risk
 - **Modular scoring pipeline**: TREND / MOMENTUM / VOLATILITY / VOLUME category scores
-  (−100..+100) blended by the validated baseline configuration, with regime context and explainability; adaptive weights remain disabled pending rebuild
+  (−100..+100) blended by the validated baseline configuration, with regime context and explainability; closed-paper evidence is recorded, but adaptive weights remain gated and are not applied to scoring
 - **Regime detection**: bounded market-state classification feeding score context
-- **Adaptive learning (rebuild pending)**: the previous Win/Loss weighting implementation is retained only as legacy reference. The active workspace does not expose it and does not load historical Convex weights; new adaptive state will be created from zero after redesign and validation.
+- **Adaptive learning (rebuild pending)**: the previous Win/Loss weighting implementation is retained only as legacy reference. The active workspace exposes no adaptive controls and loads no legacy weights. A new closed-paper evidence ledger and bounded processor exist behind global owner and per-user gates (both false); no adaptive weights are applied to signal scoring pending separate approval.
 - **Risk management engine (M13)**: structure/ATR-based stops (never fixed percentages), TP1/TP2/TP3 partial-exit ladder, position sizing from equity × risk% ÷ stop distance, liquidation-before-stop protection on futures, deterministic drawdown guards (consecutive losses, daily loss, rolling drawdown, open-risk cap, volatility spike, bad data), cost-aware net R:R, and an explainable 7-dimension Risk Quality Score
 - **Risk engine (operational)**: reserve-style limits on active cost-bearing actions (scans and paper trades) per user; AI/training quotas will be re-enabled with their rebuilt services
 
@@ -161,7 +161,7 @@ git; see `.gitignore`.
 4. Take the idea on paper: **open → settle → close** a simulated position sized by the
    portfolio engine. No real exchange orders are submitted.
 5. Review paper-position outcomes and portfolio statistics. Adaptive feedback is not
-   currently collected or applied.
+   captured in an immutable closed-paper audit ledger but not applied to signal scoring.
 6. The SYSTEM tab shows scan and paper-trading events; AI/training events are reserved
    for future rebuilt services.
 
