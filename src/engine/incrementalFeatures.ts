@@ -66,7 +66,7 @@ export class IncrementalFeatureEngine {
    * weights and unavailable historical futures derivatives.
    */
   candidateSide(marketType: "SPOT" | "FUTURES", quoteVolume24h: number): "LONG" | "EXIT" | "HOLD" | "SHORT" | "NEUTRAL" | null {
-    if (this.count < 60 || !this.last) return null;
+    if (this.count < 35 || !this.last) return null;
     const c=this.last, price=c.close, e9=this.emaStates.get(9)?.value, e21=this.emaStates.get(21)?.value, e50=this.emaStates.get(50)?.value;
     const r1=(x:number)=>Math.round(x*10)/10, clamp=(x:number)=>Math.max(-100,Math.min(100,x));
     const close=this.recent.map(x=>x.close), high=this.recent.map(x=>x.high), low=this.recent.map(x=>x.low), volume=this.recent.map(x=>x.volume);
