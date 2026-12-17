@@ -9,16 +9,16 @@ afterEach(() => {
 
 describe("fetchWithTimeout", () => {
   test("passes a bounded abort signal to outbound fetch", async () => {
-    let captured: AbortSignal | null = null;
+    const captured: AbortSignal[] = [];
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-      captured = init?.signal as AbortSignal;
+      captured.push(init?.signal as AbortSignal);
       return new Response("ok", { status: 200 });
     }) as typeof fetch;
 
     const response = await fetchWithTimeout("https://example.test/health", {}, 1000);
     expect(response.status).toBe(200);
-    expect(captured).toBeInstanceOf(AbortSignal);
-    expect(captured?.aborted).toBe(false);
+    expect(captured[0]).toBeInstanceOf(AbortSignal);
+    expect(captured[0]?.aborted).toBe(false);
   });
 
   test("rejects when the outbound request exceeds its timeout", async () => {
