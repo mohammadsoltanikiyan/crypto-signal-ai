@@ -1,0 +1,48 @@
+name: Two-million-candle ML research evaluation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/two-million-corpus]
+    paths:
+      - "scripts/collect-ml-research-data.ts"
+      - "scripts/ml-one-million-eval.ts"
+      - ".github/workflows/ml-two-million-eval.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: two-million-ml-evaluation
+  cancel-in-progress: false
+
+jobs:
+  collect-and-evaluate:
+    name: Collect and evaluate five-symbol two-million corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Collect two million closed candles
+        run: bun run ml:collect -- 2000000 15m
+      - name: Audit and evaluate independent segments
+        run: bun scripts/ml-one-million-eval.ts
+        env:
+          ONE_MILLION_DATA_DIR: data/ml-research
+          ONE_MILLION_REPORT_DIR: reports/two-million
+          ML_EXPECTED_TOTAL: "2000000"
+      - name: Upload two-million evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: two-million-candle-ml-evaluation
+          path: reports/two-million/
+          if-no-files-found: warn
+          retention-days: 30
