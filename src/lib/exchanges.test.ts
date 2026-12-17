@@ -12,6 +12,7 @@ import {
   parseKlinesGeneric,
   nextHistoricalKlineCursor,
   historicalKlineStartTime,
+  fetchBinanceSpotKlinesPaged,
   normalizeClosedCandles,
   isUsableTicker,
   LIVE_TICKER_CACHE_TTL_MS,
@@ -137,6 +138,37 @@ describe("R: closed-candle policy (normalizeClosedCandles)", () => {
     const forming = bar(NOW - 1_000);
     const out = normalizeClosedCandles([forming], 0, NOW);
     expect(out).toHaveLength(1);
+  });
+});
+
+describe("historical Binance paging with missing older intervals", () => {
+  test("over-fetches older rows and returns the latest exact target count", async () => {
+    const interval = 15 * 60_000;
+    const asOf = Date.UTC(2024, 0, 2, 12, 0, 0);
+    const endTime = Math.floor(asOf / interval) * interval - 1;
+    const start = historicalKlineStartTime(endTime, interval, 1_200);
+    // Simulate 59 unavailable historical intervals at the beginning of the
+    // requested window, while all recent bars remain available.
+    const availableTimes = Array.from({ length: 1_200 - 59 }, (_, i) => start + (i + 59) * interval);
+    const originalFetch = globalThis.fetch;
+    let requests = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requests++;
+      const url = new URL(String(input));
+      const cursor = Number(url.searchParams.get("startTime"));
+      const rows = availableTimes.filter(time => time >= cursor).slice(0, 1_000)
+        .map(time => [time, "100", "101", "99", "100.5", "10", 0, 0, 0, "5"]);
+      return new Response(JSON.stringify(rows), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const result = await fetchBinanceSpotKlinesPaged("BTC/USDT", "15m", 200, asOf);
+      expect(result).toHaveLength(200);
+      expect(result?.[0]?.time).toBe(start + 1_000 * interval);
+      expect(result?.at(-1)?.time).toBe(asOf - interval);
+      expect(requests).toBe(2);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 
