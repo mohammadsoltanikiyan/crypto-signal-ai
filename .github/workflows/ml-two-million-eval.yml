@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   collect-and-evaluate:
-    name: Collect and evaluate five-symbol two-million corpus
+    name: Collect and evaluate ten-symbol two-million corpus
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
