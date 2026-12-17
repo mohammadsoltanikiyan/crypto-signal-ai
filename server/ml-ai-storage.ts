@@ -33,8 +33,8 @@ export async function persistMlResearchCandidate(
 ): Promise<string> {
   if (candidate.status !== "RESEARCH_ONLY" || candidate.promotionEligible !== false ||
       candidate.scope.marketType !== "SPOT" || candidate.scope.exchange !== candidate.scope.sourceExchange ||
-      candidate.restrictions.persisted || candidate.restrictions.promoted || candidate.restrictions.usedBySignalScoring ||
-      candidate.restrictions.liveTradingAuthority) {
+      candidate.restrictions.persisted !== false || candidate.restrictions.promoted !== false ||
+      candidate.restrictions.usedBySignalScoring !== false || candidate.restrictions.liveTradingAuthority !== false) {
     throw new Error("RESEARCH_CANDIDATE_GATE_REJECTED");
   }
   const result = await callRpc<{ candidateId?: string; error?: string }>(
@@ -57,7 +57,9 @@ export async function persistGroundedAiAnalysis(
   metadata: { provider: "groq"; model: string; durationMs: number },
 ): Promise<string> {
   const valid = validateGroundedSignalContext(context);
-  const validatedAnalysis = parseGroundedAiAnalysis(JSON.stringify(analysis));
+  const encodedAnalysis = JSON.stringify(analysis);
+  if (!encodedAnalysis) throw new Error("INVALID_AI_ANALYSIS_SCHEMA");
+  const validatedAnalysis = parseGroundedAiAnalysis(encodedAnalysis);
   if (!Number.isFinite(metadata.durationMs) || metadata.durationMs < 0 ||
       metadata.durationMs > 120_000 || !/^[a-zA-Z0-9._:-]{3,128}$/.test(metadata.model)) {
     throw new Error("INVALID_AI_ANALYSIS_METADATA");
