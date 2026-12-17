@@ -424,3 +424,16 @@ The repository owner explicitly assigned Agent A the capabilities intentionally 
 - The original Convex-namespaced module and all Convex dependencies/files are intentionally retained. This is extraction only, not Convex retirement.
 - The first GitHub Actions run #304 (`49936388272`) was still in progress on the earlier head `888ded1b415ca04e2a7a...` when the test file was relocated. Current PR head is `481210bddcfb06ba6bb0c2a3b76c4a8d72967a8d`; a fresh CI run on this exact head is required and has not yet appeared in the check-runs endpoint.
 - PR #23 remains draft/open/unmerged. Do not remove the original module or Convex packages until the complete import/runtime audit and full CI pass.
+
+
+## 14. Legacy Convex retirement follow-up (2026-12-17)
+
+- Draft stacked PR #24: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/24
+- Branch: `refactor/remove-legacy-convex-runtime`; base is PR #23 branch `refactor/extract-exchange-adapters`, not main.
+- Removed the obsolete Convex auth/HTTP/schema/signals/paper/ML/observability/generated source tree, old Convex Auth and Dashboard pages, their auth hook/guard, `convex.json`, and stale Vite Convex chunk/prebundle config.
+- The active entrypoint `src/main.tsx` routes to the Node/PostgreSQL standalone auth/workspace and public demo; the removed Convex routes were not wired into the active route tree.
+- The extracted exchange implementation and its tests remain under `src/lib` on the parent PR #23 branch.
+- CI on PR #23 exact head `481210bddcfb06ba6bb0c2a3b76c4a8d72967a8d` passed (workflow run #306, `49936558449`).
+- PR #24 is deliberately stacked because its diff depends on PR #23. No CI run was triggered for PR #24 while its base is the non-default PR #23 branch; after PR #23 is merged, retarget PR #24 to main and require a fresh full CI pass.
+- The `convex` and `@convex-dev/auth` dependencies remain temporarily in `package.json` and `bun.lock`. Remove them only in a dedicated lockfile-regenerated commit/PR, after the source-removal PR passes CI. This avoids corrupting frozen Bun installs.
+- No ML/AI capability was re-enabled. Agent A's first-principles rebuild assignment in section 12 remains active; check for an implementation branch/PR before assuming work has begun.
