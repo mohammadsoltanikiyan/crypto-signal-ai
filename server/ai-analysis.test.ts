@@ -82,6 +82,7 @@ describe("grounded AI analysis", () => {
       captured = init;
       return new Response(JSON.stringify({
         choices: [{ message: { content: good } }],
+        usage: { prompt_tokens: 1200, completion_tokens: 300 },
       }), { status: 200 });
     }) as typeof fetch;
     const result = await generateGroundedAiAnalysis(context, {
