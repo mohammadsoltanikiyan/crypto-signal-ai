@@ -544,3 +544,19 @@ The repository owner explicitly instructed the active assistant to apply the pre
   - Exact head `01c5f2754115f73c2bf92e5b0110d1d6ce573ed3`; Actions run #340 (`49940882748`) was in progress at handoff. Do not merge until exact-head CI succeeds.
 - PR #28 adaptive implementation passed exact-head Actions run #335 (`49940176206`) as recorded above; it remains Draft and unmerged, with global and per-user gates disabled.
 - Main remains at `5d250028eb28b3845b59fd3b04fb7b00e4110bcc`; main push run #326 passed. No PR from this follow-up has been merged yet.
+
+
+## 21. Main merges and refreshed active-scan PR — 2026-12-17
+
+The owner request to apply prepared changes to main is being carried through in dependency-safe order. These PRs have now been merged:
+- PR #31 outbound HTTP timeouts → `5d264ec3fe5d2de7a1c4a5b7cc7a345a1730e8ce` (exact-head CI #342 passed).
+- PR #28 closed-paper adaptive rebuild → `5b248f7c30ab10c5f138c35c1f8d7826502df252` (exact-head CI #335 passed; owner and user gates remain false; no scoring integration).
+- PR #29 capability/documentation accuracy → `8eff069557fe439ef2f44188770cccb3023174cd` (exact-head CI #337 passed).
+
+PR #30 was not merged because its original branch conflicted after the preceding main merges. It has been re-created cleanly from the updated main:
+- PR #32: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/32
+- Branch `fix/disable-legacy-signal-model-hooks-v2`, exact head `8fc7caee9b182319f919efcf273b6c911ac93ce2`.
+- Preserves PR #28's `source_exchange` provenance and PR #31's `fetchWithTimeout` helper while removing legacy adaptive/ML reads and disabled AI/feedback handlers from active signal routes.
+- CI run was not yet visible at the time of this note; wait for exact-head full CI before merging. PR #30 is the stale superseded branch and should be closed after PR #32 passes.
+
+Latest main at the time of this note is `8eff069557fe439ef2f44188770cccb3023174cd`; verify the new push CI after all merges. No production deployment or activation of adaptive/ML/AI has occurred.
