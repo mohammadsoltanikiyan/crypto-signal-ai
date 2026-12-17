@@ -24,7 +24,6 @@ describe("incremental historical candidate engine parity",()=>{
       const res=runSpotScan({symbol:opts.symbol,exchange:opts.exchange,timeframe:opts.timeframe,candles:candles.slice(0,i+1),price:candles[i]!.close,quoteVolume24h:qv[i]!,weights:{},now:NOW});
       if(res.side==="LONG")expected.push({index:i,side:"LONG"});
     }
-    console.log("candidate parity", {actual:actual.slice(0,10),expected:expected.slice(0,10)});
     expect(actual).toEqual(expected);
   });
 
