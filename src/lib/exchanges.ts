@@ -647,6 +647,16 @@ export function nextHistoricalKlineCursor(lastOpenTime: number, intervalMs: numb
   return lastOpenTime + intervalMs;
 }
 
+/** Inclusive start timestamp for exactly targetCount aligned candles ending at endTime. */
+export function historicalKlineStartTime(endTime: number, intervalMs: number, targetCount: number): number {
+  if (!Number.isSafeInteger(endTime) || endTime <= 0 ||
+      !Number.isSafeInteger(intervalMs) || intervalMs <= 0 ||
+      !Number.isSafeInteger(targetCount) || targetCount < 1) {
+    throw new Error("INVALID_HISTORICAL_KLINE_RANGE");
+  }
+  return Math.floor((endTime - (targetCount - 1) * intervalMs) / intervalMs) * intervalMs;
+}
+
 /**
  * Fetch a large, closed Binance SPOT history using bounded 1,000-row pages.
  * This is intentionally separate from fetchKlines so live scans retain their
@@ -671,7 +681,7 @@ export async function fetchBinanceSpotKlinesPaged(
   }
   const intervalMs = TF_MS[timeframe];
   const endTime = Math.floor(asOf / intervalMs) * intervalMs - 1;
-  let cursor = Math.floor((endTime - targetCount * intervalMs) / intervalMs) * intervalMs;
+  let cursor = historicalKlineStartTime(endTime, intervalMs, targetCount);
   const collected: KlineWithTaker[] = [];
 
   while (collected.length < targetCount && cursor <= endTime) {
