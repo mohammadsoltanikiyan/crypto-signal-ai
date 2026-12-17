@@ -48,6 +48,60 @@ const analysis: GroundedAiAnalysis = {
 };
 
 describe("ML and AI append-only storage clients", () => {
+  test("loads AI context from a persisted signal scoped to the authenticated user", async () => {
+    let requestedUrl = "";
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requestedUrl = String(input);
+      return Response.json([{
+        id: context.signalId,
+        symbol: context.symbol,
+        exchange: context.preferredExchange,
+        source_exchange: context.sourceExchange,
+        timeframe: context.timeframe,
+        market_type: context.marketType,
+        side: context.side,
+        score: context.score,
+        probability: context.probability,
+        created_at: context.observedAt,
+        price: context.price,
+        price_change_pct_24h: context.priceChangePct24h,
+        rsi: context.indicators.rsi,
+        macd_hist: context.indicators.macdHistogram,
+        atr_pct: context.indicators.atrPct,
+        ema_stack: context.indicators.emaStack,
+        regime: context.regime,
+        risk_verdict: context.risk.verdict,
+        stop_loss: context.risk.stopLoss,
+        take_profit: context.risk.takeProfit,
+        risk_reward_net: context.risk.riskRewardNet,
+        reasons: context.reasons,
+        category_scores: context.categoryScores,
+        data_quality: JSON.stringify(context.dataQuality),
+      }]);
+    }) as typeof fetch;
+    const loaded = await loadGroundedSignalContext(session, context.signalId);
+    expect(loaded).toEqual(context);
+    expect(requestedUrl).toContain(`user_id=eq.${session.user.id}`);
+    expect(requestedUrl).toContain(`id=eq.${context.signalId}`);
+  });
+
+  test("refuses AI analysis when persisted source venue provenance is missing", async () => {
+    globalThis.fetch = (async () => Response.json([{
+      id: context.signalId, symbol: context.symbol, exchange: context.preferredExchange,
+      source_exchange: null, timeframe: context.timeframe, market_type: context.marketType,
+      side: context.side, score: context.score, probability: context.probability,
+      created_at: context.observedAt, price: context.price,
+      price_change_pct_24h: context.priceChangePct24h, rsi: context.indicators.rsi,
+      macd_hist: context.indicators.macdHistogram, atr_pct: context.indicators.atrPct,
+      ema_stack: context.indicators.emaStack, regime: context.regime,
+      risk_verdict: context.risk.verdict, stop_loss: context.risk.stopLoss,
+      take_profit: context.risk.takeProfit, risk_reward_net: context.risk.riskRewardNet,
+      reasons: context.reasons, category_scores: context.categoryScores,
+      data_quality: JSON.stringify(context.dataQuality),
+    }])) as typeof fetch;
+    await expect(loadGroundedSignalContext(session, context.signalId)).rejects.toThrow("INVALID_GROUNDED_SIGNAL_CONTEXT");
+  });
+
   test("stores only a research-only candidate using the authenticated user scope", async () => {
     let requestBody: Record<string, unknown> | undefined;
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
