@@ -48,9 +48,9 @@ This proves the migration chain and smoke behavior against the CI PostgreSQL 16 
 The full ML pipeline is **not yet safe to run on one million candles**:
 
 1. `historicalCandidates` slices the full candle prefix and reruns the complete SPOT/FUTURES signal engine for every bar.
-2. `buildDataset` again slices and validates the full prefix and calls `computeFeatures` for every candidate.
+2. `buildDataset` still slices the decision prefix and calls `computeFeatures` for every candidate. PR #45 removed the separate repeated prefix-validity scan by precomputing cumulative invalid-candle counts once; it did not remove the repeated feature calculation.
 
-Both patterns remain approximately quadratic in history length and can dominate runtime and memory at scale. The rolling quote-volume optimization does not remove these two bottlenecks.
+The two remaining full-prefix computations are still approximately quadratic in history length and can dominate runtime and memory at scale. The redundant validity pass is now linear and no longer adds a second quadratic scan. The rolling quote-volume optimization does not remove these two bottlenecks.
 
 Do not replace them with a truncated lookback or approximate sampling without parity evidence. EMA seeding, Wilder RSI, MACD alignment, ATR, market structure, risk calculations, and feature semantics must remain equivalent to the reference implementation. The next implementation should introduce point-in-time incremental state and compare every emitted candidate/feature vector against the current prefix implementation over deterministic fixtures, edge cases, and multiple regimes before switching the research path.
 
@@ -64,7 +64,7 @@ Workflow run `50059672786` completed the network fetch for all five symbols but 
 - XRP/USDT: 199,941 (59 gaps)
 - Total: **999,705 / 1,000,000**.
 
-The collector had treated a short historical page as end-of-history. No artifact was uploaded; this corpus is not accepted.
+The collector had treated a short historical page as end-of-history. No artifact was uploaded; this corpus is not accepted. PR #43 is now merged with regression coverage and a fresh collection run is in progress (run `50062601492`); acceptance still waits for the manifest and uploaded artifact.
 
 PR #43 (`Fix historical Binance pagination when pages contain candle gaps`) over-fetches one additional page, continues until an empty page, normalizes closed candles, and retains the latest exact target count without fabricating missing observations. Its regression test initially failed TypeScript compilation because `Array.at` is outside the configured target library. That compatibility issue was fixed in commit `74e4c8df38b985579673df8025ee764bab420397`. PR #43 was merged after its complete CI passed (unit tests, architecture audit, TypeScript build, API bundle, PostgreSQL 16 migrations/smoke, concurrency, and HTTP smoke). A fresh collection run is triggered by the merge; exact manifest verification and artifact upload are still pending.
 
@@ -75,8 +75,9 @@ Even after exact count is recovered, the manifest's gap counts must be reviewed.
 1. Require PR #43's complete CI (unit tests, architecture audit, TypeScript build, API bundle, PostgreSQL 16 migrations/smoke, concurrency, and HTTP smoke) to pass.
 2. Rerun collection and accept only an uploaded artifact whose manifest verifies exactly 200,000 closed candles per symbol, five isolated symbol files, no duplicate/out-of-order/malformed bars, and explicitly reviewed gap counts.
 3. Build incremental candidate generation and feature extraction with strict parity against the prefix reference implementation.
-4. Benchmark and validate the full research pipeline on the accepted one-million-candle corpus, keeping each symbol isolated.
-5. Keep ML/AI production approvals DENIED until separate owner decisions and documented reviews.
-6. If “fully independent” means no managed Supabase dependency either, scope and test a separate self-hosted PostgreSQL deployment before claiming that broader independence.
+4. Use `bun run ml:audit-data -- <symbol-file.jsonl> <BASE/USDT> [timeframe] [expected-count]` once the artifact is available. Invoke it separately for each symbol; it verifies the expected count and reports gaps without combining markets or running the quadratic trainer.
+5. Benchmark and validate the full research pipeline on the accepted one-million-candle corpus, keeping each symbol isolated.
+6. Keep ML/AI production approvals DENIED until separate owner decisions and documented reviews.
+7. If “fully independent” means no managed Supabase dependency either, scope and test a separate self-hosted PostgreSQL deployment before claiming that broader independence.
 
 **No model promotion, ML scoring activation, AI production activation, or real-money execution is authorized by this audit.**
