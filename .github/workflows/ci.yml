@@ -29,3 +29,5 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Run test suite
         run: bun test
+      - name: Type-check and production build
+        run: bun run build
