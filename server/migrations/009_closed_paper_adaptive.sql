@@ -34,6 +34,12 @@ create index if not exists adaptive_paper_events_user_time_idx
   on public.adaptive_paper_events(user_id, closed_at desc);
 
 -- Processing state is separate from immutable event facts.
+create table if not exists public.adaptive_paper_user_settings (
+  user_id uuid primary key,
+  enabled boolean not null default false,
+  updated_at bigint not null default floor(extract(epoch from clock_timestamp()) * 1000)::bigint
+);
+
 create table if not exists public.adaptive_paper_processing (
   event_id uuid primary key,
   status text not null default 'PENDING'
@@ -70,10 +76,11 @@ values (true,false)
 on conflict (singleton) do nothing;
 
 alter table public.adaptive_paper_events enable row level security;
+alter table public.adaptive_paper_user_settings enable row level security;
 alter table public.adaptive_paper_processing enable row level security;
 alter table public.adaptive_paper_weights enable row level security;
 alter table public.adaptive_paper_control enable row level security;
-revoke all on public.adaptive_paper_events, public.adaptive_paper_processing,
+revoke all on public.adaptive_paper_events, public.adaptive_paper_user_settings, public.adaptive_paper_processing,
   public.adaptive_paper_weights, public.adaptive_paper_control
   from public, anon, authenticated, service_role;
 grant select on public.adaptive_paper_events, public.adaptive_paper_processing,
@@ -160,6 +167,20 @@ drop trigger if exists paper_position_protect_adaptive_snapshot on public.paper_
 create trigger paper_position_protect_adaptive_snapshot
 before update of adaptive_category_snapshot, adaptive_snapshot_version on public.paper_positions
 for each row execute function public.signaldesk_protect_paper_adaptive_snapshot();
+
+create or replace function public.signaldesk_reject_adaptive_event_mutation()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $function$
+begin
+  raise exception 'ADAPTIVE_EVENT_IMMUTABLE';
+end;
+$function$;
+drop trigger if exists adaptive_paper_event_immutable on public.adaptive_paper_events;
+create trigger adaptive_paper_event_immutable
+before update or delete on public.adaptive_paper_events
+for each row execute function public.signaldesk_reject_adaptive_event_mutation();
 
 create or replace function public.signaldesk_record_closed_paper_adaptive_event()
 returns trigger
