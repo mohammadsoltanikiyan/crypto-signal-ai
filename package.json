@@ -16,7 +16,8 @@
     "ml:research": "bun scripts/ml-research.ts",
     "ai:research-eval": "bun scripts/ai-research-eval.ts",
     "ml:collect": "bun scripts/collect-ml-research-data.ts",
-    "audit:architecture": "bun scripts/architecture-audit.ts"
+    "audit:architecture": "bun scripts/architecture-audit.ts",
+    "ml:audit-data": "bun scripts/audit-ml-research-data.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
