@@ -1,4 +1,6 @@
 import { readFile } from "node:fs/promises";
+import type { AuthenticatedSession } from "../server/auth";
+import { loadGroundedSignalContext } from "../server/ml-ai-storage";
 import {
   generateGroundedAiAnalysis,
   parseGroundedAiAnalysis,
@@ -12,13 +14,25 @@ async function main() {
   const args = process.argv.slice(2).filter(arg => arg !== "--persist");
   const persist = process.argv.includes("--persist");
   const inputPath = args[0];
-  if (!inputPath) throw new Error("Usage: bun run ai:research-eval <signal-context.json> [previous-analysis.json] [--persist]");
-  const context = validateGroundedSignalContext(
-    JSON.parse(await readFile(inputPath, "utf8")) as GroundedSignalContext,
-  );
+  if (!inputPath) throw new Error("Usage: bun run ai:research-eval <signal-id|signal-context.json> [previous-analysis.json] [--persist]");
   const databaseUrl = process.env.SUPABASE_URL?.replace(/\/+$/, "");
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const userId = process.env.RESEARCH_OWNER_USER_ID;
+  let context: GroundedSignalContext;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(inputPath)) {
+    if (!databaseUrl || !serviceKey || !userId) {
+      throw new Error("Signal ID input requires SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and RESEARCH_OWNER_USER_ID.");
+    }
+    const session = {
+      user: { id: userId, email: "", name: null },
+      database: { url: databaseUrl, serviceKey },
+    } as AuthenticatedSession;
+    context = await loadGroundedSignalContext(session, inputPath);
+  } else {
+    context = validateGroundedSignalContext(
+      JSON.parse(await readFile(inputPath, "utf8")) as GroundedSignalContext,
+    );
+  }
   if (persist && (!databaseUrl || !serviceKey || !userId)) {
     throw new Error("--persist requires SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and RESEARCH_OWNER_USER_ID.");
   }

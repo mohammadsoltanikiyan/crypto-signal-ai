@@ -59,7 +59,7 @@ This document is a governance record, not a production activation switch.
 
 - `bun run ml:research BTC/USDT 1h SPOT binance` runs the isolated candidate evaluator and prints its report.
 - Add `--persist` to save the candidate into the signed-in owner's research history through the restricted database RPC.
-- `bun run ai:research-eval ./signal-context.json [./previous-analysis.json]` calls the provider only when both `AI_RESEARCH_EVAL_ENABLED=true` and `AI_RESEARCH_EVAL_OWNER_APPROVED=true`.
+- `bun run ai:research-eval <signal-uuid>` loads the signal snapshot from the database, or pass a validated `signal-context.json`. An optional previous-analysis JSON file enables a manual stability comparison. The runner calls the provider only when both `AI_RESEARCH_EVAL_ENABLED=true` and `AI_RESEARCH_EVAL_OWNER_APPROVED=true`.
 - Add `--persist` to save the AI audit and analysis run to the owner's research history. When no previous-analysis file is supplied, the runner compares against the latest saved run for that signal.
 - Both persistence options require server-side `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `RESEARCH_OWNER_USER_ID`. Never place the service-role key in browser code or commit it to the repository.
 - These local research commands do not expose training/AI HTTP endpoints, modify production activation flags, or connect candidates to scoring/trading.
