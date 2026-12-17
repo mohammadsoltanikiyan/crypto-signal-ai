@@ -19,9 +19,7 @@
 // Producer: Mohammad Mahdi Soltani Kiyan
 
 import type { Candle } from "../indicators";
-import { runSpotScan } from "../spotEngine";
-import { runFuturesScan } from "../futuresEngine";
-import { unavailable } from "../derivatives";
+import { IncrementalFeatureEngine } from "../incrementalFeatures";
 import { buildDataset, chronologicalSplit, type Dataset, type ChronologicalSplit } from "./dataset";
 import {
   fitModel,
@@ -175,38 +173,18 @@ export function historicalCandidates(
   const out: StrategySignal[] = [];
   const quoteVolumeSeries = buildQuoteVolume24hSeries(candles, opts.barMs);
   const start = Math.max(opts.warmupBars ?? 60, 0);
-  for (let i = start; i < candles.length - 1; i++) {
-    const prefix = candles.slice(0, i + 1);
-    const last = prefix[prefix.length - 1]!;
-    const qv = quoteVolumeSeries[i]!;
-    if (opts.marketType === "SPOT") {
-      const res = runSpotScan({
-        symbol: opts.symbol, exchange: opts.exchange, timeframe: opts.timeframe,
-        candles: prefix,
-        price: last.close,
-        quoteVolume24h: qv,
-        weights: {},
-      });
-      if (res.side === "LONG") out.push({ index: i, side: "LONG" });
-    } else {
-      // Historical futures run WITHOUT derivatives (no wired historical
-      // funding/OI endpoints yet): UNAVAILABLE with a reason — never today's
-      // values projected backward (leakage).
-      const res = runFuturesScan({
-        symbol: opts.symbol, exchange: opts.exchange, timeframe: opts.timeframe,
-        candles: prefix,
-        price: last.close,
-        quoteVolume24h: qv,
-        spotPrice: unavailable("historical spot series not wired for training"),
-        derivatives: {
-          fundingRatePct: unavailable("historical funding not wired for training"),
-          fundingHistory: unavailable("historical funding not wired for training"),
-          oiChangePct: unavailable("historical OI not wired for training"),
-          takerImbalance: unavailable("historical taker flow not wired for training"),
-        },
-        weights: {},
-      });
-      if (res.side === "LONG" || res.side === "SHORT") out.push({ index: i, side: res.side });
+  const engine = new IncrementalFeatureEngine();
+
+  // Advance exactly once per closed candle. The scorer consumes the same
+  // recursive indicator state and bounded rolling windows as the legacy scan.
+  // Futures derivatives remain explicitly unavailable in historical research;
+  // their three derivative categories therefore contribute neutral zero.
+  for (let i = 0; i < candles.length - 1; i++) {
+    engine.push(candles[i]!);
+    if (i < start) continue;
+    const side = engine.candidateSide(opts.marketType, quoteVolumeSeries[i]!);
+    if (side === "LONG" || (opts.marketType === "FUTURES" && side === "SHORT")) {
+      out.push({ index: i, side });
     }
   }
   return out;

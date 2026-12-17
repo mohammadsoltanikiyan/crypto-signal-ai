@@ -229,3 +229,139 @@ export function runIsolatedMlResearch(
     },
   };
 }
+
+
+/**
+ * A gap is a hard research boundary. Segments are returned as independent
+ * slices; callers must never concatenate them or let indicators/labels cross
+ * a boundary. Short segments are reported and omitted, never padded.
+ */
+export interface ContiguousResearchSegment {
+  startIndex: number;
+  endIndexExclusive: number;
+  firstTime: number;
+  lastTime: number;
+  candleCount: number;
+}
+
+export interface SegmentPartition {
+  segments: ContiguousResearchSegment[];
+  skippedShortSegments: number;
+  gapIntervals: number;
+}
+
+/**
+ * Partition one symbol's already-audited, strictly ordered candles at every
+ * missing interval. The default 200-bar floor matches the research audit's
+ * minimum input size; callers may raise it for model-specific warmup needs.
+ */
+export function partitionContiguousResearchSegments(
+  candles: ReadonlyArray<Candle>,
+  barMs: number,
+  minSegmentBars = 200,
+): SegmentPartition {
+  if (!Number.isInteger(barMs) || barMs <= 0) throw new Error("INVALID_BAR_INTERVAL");
+  if (!Number.isInteger(minSegmentBars) || minSegmentBars < 1) {
+    throw new Error("INVALID_MIN_SEGMENT_BARS");
+  }
+  const segments: ContiguousResearchSegment[] = [];
+  let start = 0;
+  let skippedShortSegments = 0;
+  let gapIntervals = 0;
+
+  const emit = (end: number): void => {
+    const candleCount = end - start;
+    if (candleCount >= minSegmentBars) {
+      segments.push({
+        startIndex: start,
+        endIndexExclusive: end,
+        firstTime: candles[start]!.time,
+        lastTime: candles[end - 1]!.time,
+        candleCount,
+      });
+    } else {
+      skippedShortSegments++;
+    }
+  };
+
+  for (let i = 1; i < candles.length; i++) {
+    const delta = candles[i]!.time - candles[i - 1]!.time;
+    if (delta <= 0 || delta % barMs !== 0) {
+      throw new Error("INVALID_CANDLE_SERIES");
+    }
+    if (delta > barMs) {
+      emit(i);
+      start = i;
+      gapIntervals += Math.round(delta / barMs) - 1;
+    }
+  }
+  if (candles.length > 0) emit(candles.length);
+
+  return { segments, skippedShortSegments, gapIntervals };
+}
+
+
+export interface SegmentedResearchResult {
+  status: "RESEARCH_ONLY";
+  scope: ResearchScope;
+  partition: SegmentPartition;
+  /** Each model is trained and evaluated only inside its own contiguous segment. */
+  segmentResults: Array<{
+    segment: ContiguousResearchSegment;
+    candidate: IsolatedMlCandidate | null;
+    error: string | null;
+  }>;
+  restrictions: {
+    segmentsCombined: false;
+    promoted: false;
+    usedBySignalScoring: false;
+    liveTradingAuthority: false;
+  };
+}
+
+/**
+ * Run isolated research independently on each sufficiently large contiguous
+ * segment for ONE symbol/venue/timeframe. Models and rows are deliberately
+ * not pooled across gaps; failed/undersized segments remain explicit.
+ */
+export function runSegmentedIsolatedMlResearch(
+  candles: Candle[],
+  scope: ResearchScope,
+  minSegmentBars = 1_000,
+): SegmentedResearchResult {
+  // Validate the complete source once, allowing gaps but rejecting malformed
+  // timestamps/bars. Then segment boundaries become hard model boundaries.
+  const audit = auditResearchCandles(candles, scope.barMs);
+  const partition = partitionContiguousResearchSegments(candles, scope.barMs, minSegmentBars);
+  if (audit.gaps !== partition.gapIntervals) {
+    throw new Error("SEGMENT_GAP_AUDIT_MISMATCH");
+  }
+  const segmentResults = partition.segments.map((segment) => {
+    const slice = candles.slice(segment.startIndex, segment.endIndexExclusive);
+    try {
+      return {
+        segment,
+        candidate: runIsolatedMlResearch(slice, scope),
+        error: null,
+      };
+    } catch (error) {
+      return {
+        segment,
+        candidate: null,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  });
+  return {
+    status: "RESEARCH_ONLY",
+    scope,
+    partition,
+    segmentResults,
+    restrictions: {
+      segmentsCombined: false,
+      promoted: false,
+      usedBySignalScoring: false,
+      liveTradingAuthority: false,
+    },
+  };
+}
