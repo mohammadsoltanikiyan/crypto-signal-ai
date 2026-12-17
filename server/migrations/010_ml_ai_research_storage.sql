@@ -71,7 +71,7 @@ begin
   if p_user_id is null or jsonb_typeof(p_candidate) <> 'object'
      or octet_length(p_candidate::text) > 1000000
      or p_candidate->>'status' <> 'RESEARCH_ONLY'
-     or p_candidate->'promotionEligible' <> 'false'::jsonb
+     or p_candidate->'promotionEligible' is distinct from 'false'::jsonb
      or p_created_at is null or p_created_at <= 0 then
     return jsonb_build_object('error','INVALID_RESEARCH_CANDIDATE');
   end if;
@@ -85,7 +85,134 @@ begin
      or jsonb_typeof(v_restrictions) <> 'object'
      or v_scope->>'exchange' is null
      or v_scope->>'sourceExchange' is distinct from v_scope->>'exchange'
-     or v_scope->>'symbol' !~ '^[A-Z0-9]{2,20}/[A-Z0-9]{2,10}$'
+     or v_scope->>'symbol' is null or v_scope->>'symbol' !~ '^[A-Z0-9]{2,20}/[A-Z0-9]{2,10}
+     or v_scope->>'timeframe' is null or v_scope->>'timeframe' not in ('15m','1h','4h','1d')
+     or v_scope->>'marketType' is distinct from 'SPOT'
+     or v_versions->>'model' is null
+     or v_versions->>'pipeline' is null
+     or v_versions->>'feature' is null
+     or v_training->>'validationStatus' is null or v_training->>'validationStatus' not in ('NOT_VALIDATED','ADVISORY','VALIDATED')
+     or (p_candidate #>> '{candleAudit,count}') !~ '^[0-9]+$'
+     or (p_candidate #>> '{training,datasetRows}') !~ '^[0-9]+$'
+     or (p_candidate #>> '{candleAudit,count}')::integer < 200
+     or (p_candidate #>> '{training,datasetRows}')::integer < 20
+     or v_restrictions->'persisted' is distinct from 'false'::jsonb
+     or v_restrictions->'promoted' is distinct from 'false'::jsonb
+     or v_restrictions->'usedBySignalScoring' is distinct from 'false'::jsonb
+     or v_restrictions->'liveTradingAuthority' is distinct from 'false'::jsonb then
+    return jsonb_build_object('error','RESEARCH_CANDIDATE_GATE_REJECTED');
+  end if;
+
+  insert into public.ml_research_candidates(
+    user_id,symbol,exchange,source_exchange,timeframe,market_type,
+    model_version,pipeline_version,feature_version,validation_status,
+    candle_count,dataset_rows,candidate,created_at
+  ) values (
+    p_user_id,v_scope->>'symbol',v_scope->>'exchange',v_scope->>'sourceExchange',
+    v_scope->>'timeframe','SPOT',v_versions->>'model',v_versions->>'pipeline',
+    v_versions->>'feature',v_training->>'validationStatus',
+    (p_candidate #>> '{candleAudit,count}')::integer,
+    (p_candidate #>> '{training,datasetRows}')::integer,
+    jsonb_set(p_candidate,'{restrictions,persisted}','true'::jsonb),
+    p_created_at
+  ) returning id into v_id;
+  return jsonb_build_object('candidateId',v_id,'status','RESEARCH_ONLY');
+end;
+$function$;
+
+create or replace function public.signaldesk_record_grounded_ai_analysis(
+  p_user_id uuid,
+  p_signal_id uuid,
+  p_signal_snapshot jsonb,
+  p_analysis jsonb,
+  p_provider text,
+  p_model text,
+  p_prompt_version text,
+  p_duration_ms double precision,
+  p_created_at bigint
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_id uuid;
+  v_symbol text;
+  v_exchange text;
+  v_source_exchange text;
+  v_timeframe text;
+  v_market_type text;
+  v_signal_side text;
+  v_signal_score double precision;
+  v_probability double precision;
+  v_price double precision;
+  v_observed_at bigint;
+begin
+  if p_user_id is null or p_signal_id is null
+     or jsonb_typeof(p_signal_snapshot) <> 'object'
+     or jsonb_typeof(p_analysis) <> 'object'
+     or octet_length(p_signal_snapshot::text) > 32768
+     or octet_length(p_analysis::text) > 12000
+     or p_provider <> 'groq'
+     or p_model is null or length(p_model) < 3 or length(p_model) > 128
+     or p_prompt_version <> 'grounded-signal-analysis-v1'
+     or p_duration_ms is null or p_duration_ms < 0
+     or p_duration_ms in ('NaN'::double precision,'Infinity'::double precision,'-Infinity'::double precision)
+     or p_created_at is null or p_created_at <= 0 then
+    return jsonb_build_object('error','INVALID_GROUNDED_AI_ANALYSIS');
+  end if;
+
+  select s.symbol,s.exchange,s.source_exchange,s.timeframe,s.market_type,
+         s.side,s.score,s.probability,s.price,s.created_at
+    into v_symbol,v_exchange,v_source_exchange,v_timeframe,v_market_type,
+         v_signal_side,v_signal_score,v_probability,v_price,v_observed_at
+  from public.signals s
+  where s.id=p_signal_id and s.user_id=p_user_id;
+  if not found then return jsonb_build_object('error','SIGNAL_NOT_FOUND'); end if;
+
+  if p_signal_snapshot->>'signalId' is distinct from p_signal_id::text
+     or p_signal_snapshot->>'symbol' is distinct from v_symbol
+     or p_signal_snapshot->>'preferredExchange' is distinct from v_exchange
+     or p_signal_snapshot->>'sourceExchange' is distinct from v_source_exchange
+     or p_signal_snapshot->>'timeframe' is distinct from v_timeframe
+     or p_signal_snapshot->>'marketType' is distinct from v_market_type
+     or p_signal_snapshot->>'side' is distinct from v_signal_side
+     or jsonb_typeof(p_signal_snapshot->'score') <> 'number'
+     or (p_signal_snapshot->>'score')::double precision is distinct from v_signal_score
+     or jsonb_typeof(p_signal_snapshot->'probability') <> 'number'
+     or (p_signal_snapshot->>'probability')::double precision is distinct from v_probability
+     or jsonb_typeof(p_signal_snapshot->'price') <> 'number'
+     or (p_signal_snapshot->>'price')::double precision is distinct from v_price
+     or (p_signal_snapshot->>'observedAt')::bigint is distinct from v_observed_at then
+    return jsonb_build_object('error','SIGNAL_SNAPSHOT_MISMATCH');
+  end if;
+
+  if not (p_analysis ? 'summary' and p_analysis ? 'supportingEvidence'
+      and p_analysis ? 'counterEvidence' and p_analysis ? 'risks'
+      and p_analysis ? 'dataQualityCaveats' and p_analysis ? 'invalidationConditions'
+      and p_analysis ? 'uncertainty') then
+    return jsonb_build_object('error','INVALID_ANALYSIS_SCHEMA');
+  end if;
+
+  insert into public.ai_analysis_runs(
+    user_id,signal_id,symbol,preferred_exchange,source_exchange,timeframe,market_type,
+    provider,model,prompt_version,signal_snapshot,analysis,observed_at,duration_ms,created_at
+  ) values (
+    p_user_id,p_signal_id,v_symbol,v_exchange,v_source_exchange,v_timeframe,v_market_type,
+    p_provider,p_model,p_prompt_version,p_signal_snapshot,p_analysis,v_observed_at,
+    p_duration_ms,p_created_at
+  ) returning id into v_id;
+  return jsonb_build_object('analysisRunId',v_id);
+end;
+$function$;
+
+revoke all on function public.signaldesk_record_ml_research_candidate(uuid,jsonb,bigint) from public,anon,authenticated;
+revoke all on function public.signaldesk_record_grounded_ai_analysis(uuid,uuid,jsonb,jsonb,text,text,text,double precision,bigint) from public,anon,authenticated;
+grant execute on function public.signaldesk_record_ml_research_candidate(uuid,jsonb,bigint) to service_role;
+grant execute on function public.signaldesk_record_grounded_ai_analysis(uuid,uuid,jsonb,jsonb,text,text,text,double precision,bigint) to service_role;
+
+commit;
+
      or v_scope->>'timeframe' not in ('15m','1h','4h','1d')
      or v_scope->>'marketType' <> 'SPOT'
      or v_versions->>'model' is null
