@@ -26,8 +26,14 @@ export function auditConvexIndependence(files: AuditFile[], packageJsonText: str
     if (/^(?:convex|src\/convex)(?:\/|$)/.test(normalized)) violations.push(normalized + ": legacy Convex runtime directory");
     const extension = normalized.slice(normalized.lastIndexOf("."));
     if (!SOURCE_EXTENSIONS.has(extension)) continue;
-    if (CONVEX_IMPORT.test(file.content)) violations.push(normalized + ": Convex runtime import");
-    if (CONVEX_RUNTIME_CONFIG.test(file.content)) violations.push(normalized + ": Convex client/deployment configuration");
+    // The audit's own detector patterns and test fixtures intentionally mention
+    // Convex APIs; they are not application runtime dependencies.
+    if (normalized === "scripts/architecture-audit.ts" || /\.test\.[^.]+$/.test(normalized)) continue;
+    const source = file.content
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    if (CONVEX_IMPORT.test(source)) violations.push(normalized + ": Convex runtime import");
+    if (CONVEX_RUNTIME_CONFIG.test(source)) violations.push(normalized + ": Convex client/deployment configuration");
   }
   return violations.sort();
 }

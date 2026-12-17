@@ -2,9 +2,9 @@
 // browser. Market inputs are synthetic and seeded; every score, gate, risk
 // plan and paper position is computed by the project's real pure engine.
 //
-// This route is used when the build has no VITE_CONVEX_URL (no backend), so
-// the whole UI is still explorable. With a Convex deployment the live
-// Dashboard is used instead.
+// This public demo always uses seeded synthetic data. The authenticated
+// workspace uses the standalone Node.js + PostgreSQL API; there is no
+// alternate hosted-backend dashboard path.
 //
 // Producer: Mohammad Mahdi Soltani Kiyan
 
@@ -970,8 +970,8 @@ export default function DemoTerminal() {
           <p className="max-w-4xl text-[11px] leading-5 text-muted-foreground">
             <span className="font-medium text-gate-warn">Demo mode — honest by design.</span> Candles
             are deterministic synthetic series, not live exchange data. P(win)* is a heuristic gate
-            estimate, not a validated ML probability. With a Convex deployment this same interface
-            reads live scans, paper fills, the model registry and the observability ledger.
+            estimate, not a validated ML probability. Live authenticated data is served by the
+            standalone Node.js + PostgreSQL API, not by this synthetic demo.
           </p>
           <span className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-faint">
             <FlaskConical className="size-3.5" /> Synthetic data
