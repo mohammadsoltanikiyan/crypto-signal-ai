@@ -44,8 +44,8 @@ The earlier triple-barrier, logistic, and walk-forward research code remains in 
   append-only **fill ledger** (ENTRY/EXIT with raw vs slipped price, fees,
   volume reference) behind the position
 - **Reproducibility stamps**: every position records strategy version, risk
-  engine version, paper engine version, and the ML model version when the
-  origin signal was ML-gated
+  engine version, and paper engine version. The optional ML model-version field
+  is reserved and currently unused.
 - **Terminal UI**: dedicated SPOT and FUTURES workspaces, per-signal score sparklines,
   data-quality (DQ) and basis (BASIS) chips; the legacy adaptive controls are withheld
 
@@ -86,7 +86,7 @@ Server-side environment (configure in the API host; never expose secrets through
 | Key | Required | Purpose |
 | --- | --- | --- |
 | `GROQ_API_KEY` | reserved / unused | AI analysis is currently disabled; this key is not consumed by the active API |
-| `GROQ_MODEL` | optional | Defaults to `llama-3.3-70b-versatile` |
+| `GROQ_MODEL` | reserved / unused | AI analysis is currently disabled |
 
 Client env: set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local` for the authenticated Node-backed workspace. `VITE_CONVEX_URL` is ignored by the application entry point.
 
@@ -151,21 +151,19 @@ git; see `.gitignore`.
 
 ## Signal Flow
 
-1. Add a pair (e.g. BTC/USDT · binance · 1h · SPOT) to the watchlist
+1. Add a pair (e.g. BTC/USDT · binance · 1h · SPOT) to the watchlist.
 2. **Scan** pulls candles + ticker through the cache, checks data quality, computes
-   normalized features, blends category scores under regime context, and applies the
-   adaptive weights
-3. If a validated ML model exists for that scope it gates the result; otherwise the
-   heuristic score stands and the card says so honestly
-4. **Signal Detail** expands the WHY: what supports the direction, what contradicts it,
-   why the gate passed/warned/blocked, the audit chain, and the market chart (candles +
-   EMA21 + VWAP + volume with the risk plan's SL/TP marked)
-4. Take the idea on paper: **open → settle → close** a paper position sized by the
-   portfolio engine
-5. Review paper-position outcomes and portfolio statistics; adaptive feedback is not
-   currently collected or applied
+   normalized features, and blends deterministic category scores under regime context.
+   Adaptive weights and ML inference are currently disabled.
+3. **Signal Detail** expands the WHY: supporting and contradicting observations, the
+   baseline gate result, data-quality caveats, and the market chart (candles + EMA21 +
+   VWAP + volume with the risk plan's SL/TP marked).
+4. Take the idea on paper: **open → settle → close** a simulated position sized by the
+   portfolio engine. No real exchange orders are submitted.
+5. Review paper-position outcomes and portfolio statistics. Adaptive feedback is not
+   currently collected or applied.
 6. The SYSTEM tab shows scan and paper-trading events; AI/training events are reserved
-   and how long it took
+   for future rebuilt services.
 
 ## Engineering Guarantees
 
