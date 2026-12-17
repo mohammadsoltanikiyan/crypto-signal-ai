@@ -72,7 +72,7 @@ describe("ML and AI append-only storage clients", () => {
     expect(called).toBe(false);
   });
 
-  test("stores grounded AI output with the authenticated signal scope", async () => {
+  test("rejects malformed evidence before persisting AI analysis", async () => {\n    let called = false;\n    globalThis.fetch = (async () => {\n      called = true;\n      return Response.json({ analysisRunId: "unexpected" });\n    }) as unknown as typeof fetch;\n    await expect(persistGroundedAiAnalysis(session, context, {\n      ...analysis, risks: [{ field: "futurePrice", interpretation: "Unverified." }],\n    }, { provider: "groq", model: "llama-3.3-70b-versatile", durationMs: 12 })).rejects.toThrow("INVALID_AI_ANALYSIS_SCHEMA");\n    expect(called).toBe(false);\n  });\n\n  test("stores grounded AI output with the authenticated signal scope", async () => {
     let requestBody: Record<string, unknown> | undefined;
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
