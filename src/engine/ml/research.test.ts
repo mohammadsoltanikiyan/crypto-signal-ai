@@ -6,7 +6,7 @@ function candles(count = 220): Candle[] {
   return Array.from({ length: count }, (_, i) => {
     const close = 100 + Math.sin(i / 5) * 4 + i * 0.03;
     return {
-      time: (1_700_000_000_000 + i * 3_600_000),
+      time: (Math.floor(1_700_000_000_000 / 3_600_000) * 3_600_000 + i * 3_600_000),
       open: close - 0.2,
       high: close + 0.8,
       low: close - 0.8,
