@@ -94,3 +94,9 @@ Both tables have RLS enabled. `service_role` has SELECT only and no direct INSER
 Server-side storage clients are implemented in `server/ml-ai-storage.ts`; they always use the authenticated session user ID and reject promotion or invalid metadata before making a database request. PostgreSQL 16 smoke coverage verifies candidate append, AI provenance verification, rejection of a forged source venue, and absence of direct service-role mutation privileges.
 
 **Still disabled:** no HTTP route or UI is registered for training, model candidate persistence, AI analysis, or analysis persistence. No model is promoted or loaded by active scoring. The AI provider still requires both independent environment gates and an API key. The research CLI emits local JSON; a future authenticated research workflow may call the storage helper after explicit product/API review.
+
+
+### Signal-grounding correction
+- AI context is loaded server-side from the authenticated user's persisted signal row; callers cannot supply arbitrary market facts. Missing source-exchange provenance, malformed data-quality snapshots, or invalid persisted fields fail closed.
+- The persisted `probability` field is a heuristic confidence percentage on a 0–100 scale, not a calibrated or ML-derived probability. The AI prompt states this explicitly; the service does not relabel it as predictive probability.
+- Evidence items return a field reference plus an interpretation. The application can display the actual stored field value separately rather than trusting the model to repeat numeric values.
