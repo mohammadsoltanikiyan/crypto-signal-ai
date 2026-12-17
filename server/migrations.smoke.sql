@@ -569,3 +569,92 @@ end;
 $adaptive_smoke$;
 
 select 'postgres migrations, auth/watchlist, paper-position, automatic-settlement, legacy-feedback, AI-analysis/event, ML-registry, and closed-paper adaptive smoke checks passed' as status;
+
+
+-- Isolated ML candidate storage and grounded AI run storage: append-only,
+-- owner-scoped, signal-snapshot verified, and not wired to live scoring.
+do $ml_ai_research_smoke$
+declare
+  v_user_id uuid;
+  v_signal_id uuid;
+  v_now_ms bigint := (extract(epoch from now())*1000)::bigint;
+  v_candidate jsonb;
+  v_snapshot jsonb;
+  v_analysis jsonb;
+  v_result jsonb;
+  v_candidate_id uuid;
+  v_analysis_id uuid;
+  v_count integer;
+begin
+  select id into v_user_id from public.signaldesk_users where email='verified@example.com';
+
+  v_candidate := jsonb_build_object(
+    'status','RESEARCH_ONLY','promotionEligible',false,
+    'scope',jsonb_build_object('exchange','binance','sourceExchange','binance','symbol','DOGE/USDT','timeframe','1h','marketType','SPOT'),
+    'versions',jsonb_build_object('model','logreg-smoke-v1','pipeline','pipeline-smoke-v1','feature','features-smoke-v1'),
+    'candleAudit',jsonb_build_object('count',220),
+    'training',jsonb_build_object('datasetRows',80,'validationStatus','NOT_VALIDATED'),
+    'artifact',jsonb_build_object('weights',jsonb_build_array(0.1,0.2)),
+    'restrictions',jsonb_build_object('persisted',false,'promoted',false,'usedBySignalScoring',false,'liveTradingAuthority',false)
+  );
+  v_result := public.signaldesk_record_ml_research_candidate(v_user_id,v_candidate,v_now_ms);
+  v_candidate_id := (v_result->>'candidateId')::uuid;
+  if v_candidate_id is null or v_result->>'status' <> 'RESEARCH_ONLY' then
+    raise exception 'ML research candidate should be appended as research-only';
+  end if;
+  select count(*) into v_count from public.ml_research_candidates
+    where id=v_candidate_id and user_id=v_user_id
+      and market_type='SPOT' and candidate #>> '{restrictions,persisted}' = 'true'
+      and candidate #>> '{restrictions,promoted}' = 'false';
+  if v_count <> 1 then raise exception 'ML candidate must persist with promotion disabled'; end if;
+
+  insert into public.signals(
+    user_id,symbol,exchange,source_exchange,timeframe,market_type,side,score,price,
+    price_change_pct_24h,rsi,macd_hist,atr_pct,ema_stack,probability,gate,
+    reasons,category_scores,created_at
+  ) values (
+    v_user_id,'DOGE/USDT','binance','binance','1h','SPOT','LONG',15,100,
+    1.2,58,0.2,1.4,'BULL',0.6,'PASS','[]'::jsonb,
+    '[{"category":"TREND","score":18}]'::jsonb,v_now_ms
+  ) returning id into v_signal_id;
+
+  v_snapshot := jsonb_build_object(
+    'signalId',v_signal_id::text,'symbol','DOGE/USDT',
+    'preferredExchange','binance','sourceExchange','binance',
+    'timeframe','1h','marketType','SPOT','side','LONG',
+    'score',15,'probability',0.6,'observedAt',v_now_ms,'price',100
+  );
+  v_analysis := jsonb_build_object(
+    'summary','Grounded smoke-test explanation.',
+    'supportingEvidence',jsonb_build_array(jsonb_build_object('field','side','interpretation','Stored side is LONG.')),
+    'counterEvidence','[]'::jsonb,'risks','[]'::jsonb,
+    'dataQualityCaveats','[]'::jsonb,'invalidationConditions','[]'::jsonb,
+    'uncertainty','Snapshot only; not a forecast.'
+  );
+  v_result := public.signaldesk_record_grounded_ai_analysis(
+    v_user_id,v_signal_id,v_snapshot,v_analysis,'groq','llama-smoke',
+    'grounded-signal-analysis-v1',12.5,v_now_ms+1
+  );
+  v_analysis_id := (v_result->>'analysisRunId')::uuid;
+  if v_analysis_id is null then raise exception 'Grounded AI run should be appended'; end if;
+  select count(*) into v_count from public.ai_analysis_runs
+    where id=v_analysis_id and user_id=v_user_id and signal_id=v_signal_id
+      and source_exchange='binance' and provider='groq';
+  if v_count <> 1 then raise exception 'AI run must retain verified signal provenance'; end if;
+
+  v_snapshot := jsonb_set(v_snapshot,'{sourceExchange}','"bybit"'::jsonb);
+  v_result := public.signaldesk_record_grounded_ai_analysis(
+    v_user_id,v_signal_id,v_snapshot,v_analysis,'groq','llama-smoke',
+    'grounded-signal-analysis-v1',12.5,v_now_ms+2
+  );
+  if v_result->>'error' <> 'SIGNAL_SNAPSHOT_MISMATCH' then
+    raise exception 'AI persistence must reject a forged source venue';
+  end if;
+
+  if has_table_privilege('service_role','public.ml_research_candidates','INSERT')
+     or has_table_privilege('service_role','public.ml_research_candidates','UPDATE')
+     or has_table_privilege('service_role','public.ai_analysis_runs','DELETE') then
+    raise exception 'service_role must not have direct mutation privileges on research audit tables';
+  end if;
+end;
+$ml_ai_research_smoke$;
