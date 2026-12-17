@@ -92,8 +92,9 @@ begin
      or v_versions->>'pipeline' is null
      or v_versions->>'feature' is null
      or v_training->>'validationStatus' is null or v_training->>'validationStatus' not in ('NOT_VALIDATED','ADVISORY','VALIDATED')
-     or p_candidate #>> '{candleAudit,count}' is null or (p_candidate #>> '{candleAudit,count}') !~ '^[0-9]+
-     or p_candidate #>> '{training,datasetRows}' is null or (p_candidate #>> '{training,datasetRows}') !~ '^[0-9]+
+     or p_candidate #>> '{candleAudit,count}' is null or (p_candidate #>> '{candleAudit,count}') !~ '^[0-9]+$'
+     or p_candidate #>> '{candleAudit,closedBarsOnly}' is distinct from 'true'
+     or p_candidate #>> '{training,datasetRows}' is null or (p_candidate #>> '{training,datasetRows}') !~ '^[0-9]+$'
      or (p_candidate #>> '{candleAudit,count}')::integer < 200
      or (p_candidate #>> '{training,datasetRows}')::integer < 20
      or v_restrictions->'persisted' is distinct from 'false'::jsonb
