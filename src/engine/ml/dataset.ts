@@ -19,7 +19,8 @@
 //
 // Producer: Mohammad Mahdi Soltani Kiyan
 
-import { computeFeatures, FEATURE_NAMES, FEATURE_VERSION, type FeatureSet } from "../features";
+import { FEATURE_NAMES, FEATURE_VERSION, type FeatureSet } from "../features";
+import { IncrementalFeatureEngine } from "../incrementalFeatures";
 import { labelAt, type LabelSide, type StrategySignal, type TripleBarrierConfig } from "../labeling";
 import type { Candle } from "../indicators";
 
@@ -104,6 +105,26 @@ export function buildDataset(
     invalidPrefixCount[i + 1] = invalidPrefixCount[i]! + (candleIsValid(candles[i]!) ? 0 : 1);
   }
 
+  // Build point-in-time feature snapshots in one chronological pass. The
+  // incremental state preserves the legacy seeds and rolling-window semantics,
+  // replacing one full-history recomputation per candidate with O(N) work.
+  const requested = new Set<number>();
+  for (const sig of signals) {
+    if (Number.isInteger(sig.index) && sig.index >= 0 && sig.index < candles.length) requested.add(sig.index);
+  }
+  const featureByIndex = new Map<number, FeatureSet | null>();
+  const engine = new IncrementalFeatureEngine();
+  let poisonedByInvalidCandle = false;
+  const maxRequested = requested.size ? Math.max(...requested) : -1;
+  for (let i = 0; i <= maxRequested; i++) {
+    if (!candleIsValid(candles[i]!)) {
+      poisonedByInvalidCandle = true;
+      continue;
+    }
+    const snapshot = poisonedByInvalidCandle ? null : engine.push(candles[i]!);
+    if (requested.has(i)) featureByIndex.set(i, snapshot);
+  }
+
   for (const sig of signals) {
     // Match Array.slice(0, sig.index + 1) semantics, including out-of-range
     // indices, while checking the prefix in O(1).
@@ -115,7 +136,7 @@ export function buildDataset(
       report.droppedInvalidCandles++;
       continue;
     }
-    const features: FeatureSet | null = computeFeatures(candles.slice(0, sig.index + 1));
+    const features: FeatureSet | null = featureByIndex.get(sig.index) ?? null;
     if (!features) {
       report.droppedNoFeatures++;
       continue;
