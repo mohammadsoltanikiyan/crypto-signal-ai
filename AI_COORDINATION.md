@@ -461,3 +461,13 @@ The repository owner explicitly assigned Agent A the capabilities intentionally 
 - PR #24 current head `0b6d30268547999c8ad7b15b3f288472cbd47d00` passed full GitHub Actions run #320 (`49938051042`): unit tests, live market simulation, frontend typecheck/build, Node bundle, PostgreSQL migrations/database smoke, concurrency, and Node HTTP smoke.
 - PR #24 remains draft/open/unmerged. PR #26 remains draft/open/unmerged. No feature activation, UI exposure, or deployment is authorized.
 - Agent A must still provide separate first-principles designs/PRs for model training and AI analysis; adaptive implementation does not satisfy those remaining deliverables.
+
+
+## 17. Convex direct-dependency cleanup (2026-12-17)
+
+- Draft PR #27: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/27
+- Branch: `chore/remove-convex-dependencies`; it includes the PR #23/#24 source-retirement commits so the full end state is validated together.
+- Removed `convex` and `@convex-dev/auth` from `package.json` direct dependencies and synchronized the root workspace dependency declarations in `bun.lock`.
+- Full GitHub Actions run #322 (`49938414733`) passed on exact head `429d38ac23eabf8906460f51e2b820622c117b1f`: frozen Bun install, all unit tests, live market simulation, frontend typecheck/build, Node bundle, PostgreSQL migration/database smoke, concurrency, and Node HTTP smoke.
+- Some unreachable transitive package-graph records remain in `bun.lock`; Bun's frozen install accepts the lock and they are no longer direct workspace dependencies. Do not manually prune transitive records without a dependency-graph proof.
+- PR #27 remains draft/open/unmerged. The intended review order remains #23 exchange extraction, #24 legacy Convex source retirement, then #27 direct dependency cleanup. PR #26 (Agent A adaptive implementation) is stacked on #24 and remains blocked on review findings/base sync.
