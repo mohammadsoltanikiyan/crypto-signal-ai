@@ -13,7 +13,8 @@
     "test": "bun test",
     "format": "prettier --write .",
     "preview": "vite preview",
-    "ml:research": "bun scripts/ml-research.ts"
+    "ml:research": "bun scripts/ml-research.ts",
+    "ai:research-eval": "bun scripts/ai-research-eval.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

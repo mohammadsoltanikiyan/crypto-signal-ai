@@ -76,6 +76,32 @@ describe("grounded AI analysis", () => {
     expect(called).toBe(false);
   });
 
+  test("research evaluation has independent approval gates from production AI activation", async () => {
+    let called = false;
+    globalThis.fetch = (async () => {
+      called = true;
+      return new Response(JSON.stringify({ choices: [{ message: { content: good } }] }), { status: 200 });
+    }) as typeof fetch;
+    await expect(generateGroundedAiAnalysis(context, {
+      AI_ANALYSIS_ENABLED: "false",
+      AI_ANALYSIS_OWNER_APPROVED: "false",
+      AI_RESEARCH_EVAL_ENABLED: "true",
+      AI_RESEARCH_EVAL_OWNER_APPROVED: "false",
+      GROQ_API_KEY: "x".repeat(32),
+    }, "research")).rejects.toThrow("AI_RESEARCH_EVAL_DISABLED");
+    expect(called).toBe(false);
+
+    const previous = parseGroundedAiAnalysis(good);
+    const result = await generateGroundedAiAnalysis(context, {
+      AI_ANALYSIS_ENABLED: "false",
+      AI_ANALYSIS_OWNER_APPROVED: "false",
+      AI_RESEARCH_EVAL_ENABLED: "true",
+      AI_RESEARCH_EVAL_OWNER_APPROVED: "true",
+      GROQ_API_KEY: "x".repeat(32),
+    }, "research", previous);
+    expect(result.qualityAudit.stabilityVsPrevious).toBe(1);
+  });
+
   test("validates provider JSON and enforces bounded outbound timeout", async () => {
     let captured: RequestInit | undefined;
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {

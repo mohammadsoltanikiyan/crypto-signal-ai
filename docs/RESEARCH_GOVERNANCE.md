@@ -44,8 +44,12 @@ No secret, deployment variable, or model artifact alone constitutes approval.
 
 | Decision | State |
 |---|---|
-| Research API availability | DENIED |
+| ML training / candidate-generation API availability | DENIED |
 | ML scoring integration | DENIED |
 | AI analysis activation | DENIED |
+
+The authenticated read-only research-history endpoints are available for viewing existing records; they do not train models or generate/persist candidates. The ML training and candidate-generation API remains DENIED.
+
+The research-only AI evaluation CLI uses its own two-key gate (`AI_RESEARCH_EVAL_ENABLED` and `AI_RESEARCH_EVAL_OWNER_APPROVED`). It is not the production AI-analysis API and cannot affect signal scoring or trading.
 
 This document is a governance record, not a production activation switch.

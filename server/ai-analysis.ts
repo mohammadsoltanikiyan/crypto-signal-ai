@@ -197,6 +197,8 @@ export function buildGroundedAiPrompt(context: GroundedSignalContext): string {
 export async function generateGroundedAiAnalysis(
   context: GroundedSignalContext,
   env: NodeJS.ProcessEnv = process.env,
+  mode: "production" | "research" = "production",
+  previous?: GroundedAiAnalysis,
 ): Promise<{
   provider: "groq";
   model: string;
@@ -207,8 +209,12 @@ export async function generateGroundedAiAnalysis(
   outputTokens: number | null;
   qualityAudit: ReturnType<typeof auditGroundedAiOutput>;
 }> {
-  if (env.AI_ANALYSIS_ENABLED !== "true" || env.AI_ANALYSIS_OWNER_APPROVED !== "true") {
-    throw new Error("AI_ANALYSIS_DISABLED");
+  if (mode === "production") {
+    if (env.AI_ANALYSIS_ENABLED !== "true" || env.AI_ANALYSIS_OWNER_APPROVED !== "true") {
+      throw new Error("AI_ANALYSIS_DISABLED");
+    }
+  } else if (env.AI_RESEARCH_EVAL_ENABLED !== "true" || env.AI_RESEARCH_EVAL_OWNER_APPROVED !== "true") {
+    throw new Error("AI_RESEARCH_EVAL_DISABLED");
   }
   const apiKey = env.GROQ_API_KEY;
   if (!apiKey || apiKey.length < 20 || apiKey.length > 512) {
@@ -250,6 +256,7 @@ export async function generateGroundedAiAnalysis(
   const outputRate = Number(env.GROQ_OUTPUT_USD_PER_MILLION_TOKENS);
   const qualityAudit = auditGroundedAiOutput({
     context, analysis, latencyMs,
+    ...(previous ? { previous } : {}),
     ...(inputTokens !== null ? { inputTokens } : {}),
     ...(outputTokens !== null ? { outputTokens } : {}),
     ...(Number.isFinite(inputRate) ? { inputUsdPerMillionTokens: inputRate } : {}),
