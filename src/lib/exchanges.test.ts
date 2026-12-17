@@ -164,7 +164,7 @@ describe("historical Binance paging with missing older intervals", () => {
       const result = await fetchBinanceSpotKlinesPaged("BTC/USDT", "15m", 200, asOf);
       expect(result).toHaveLength(200);
       expect(result?.[0]?.time).toBe(start + 1_000 * interval);
-      expect(result?.at(-1)?.time).toBe(asOf - interval);
+      expect(result?.[result.length - 1]?.time).toBe(asOf - interval);
       expect(requests).toBe(2);
     } finally {
       globalThis.fetch = originalFetch;
