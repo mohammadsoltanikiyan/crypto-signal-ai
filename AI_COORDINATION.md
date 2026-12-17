@@ -428,23 +428,24 @@ The repository owner explicitly assigned Agent A the capabilities intentionally 
 
 ## 14. Legacy Convex retirement follow-up (2026-12-17)
 
-- Draft stacked PR #24: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/24
-- Branch: `refactor/remove-legacy-convex-runtime`; PR #24 is now based on `main` and includes PR #23's extraction commits so the combined end state can be tested. Keep PR #23 as the first review/merge unit; do not merge #24 before #23.
-- Removed the obsolete Convex auth/HTTP/schema/signals/paper/ML/observability/generated source tree, old Convex Auth and Dashboard pages, their auth hook/guard, `convex.json`, and stale Vite Convex chunk/prebundle config. README structure and architecture text were updated accordingly.
+- Draft PR #24: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/24
+- Branch: `refactor/remove-legacy-convex-runtime`; PR #24 is based on `main` and includes PR #23's extraction commits so the combined end state can be tested. Keep PR #23 as the first review/merge unit; do not merge #24 before #23.
+- Removed the obsolete Convex auth/HTTP/schema/signals/paper/ML/observability/generated source tree, old Convex Auth and Dashboard pages, their auth hook/guard, `convex.json`, and stale Vite Convex chunk/prebundle config. README structure was updated.
 - The active entrypoint `src/main.tsx` routes to the Node/PostgreSQL standalone auth/workspace and public demo; the removed Convex routes were not wired into the active route tree.
-- The extracted exchange implementation and its tests remain under `src/lib` on the parent PR #23 branch.
-- CI on PR #23 exact head `481210bddcfb06ba6bb0c2a3b76c4a8d72967a8d` passed (workflow run #306, `49936558449`).
-- PR #24 is deliberately stacked because its diff depends on PR #23. No CI run was triggered for PR #24 while its base is the non-default PR #23 branch; after PR #23 is merged, retarget PR #24 to main and require a fresh full CI pass.
-- The `convex` and `@convex-dev/auth` dependencies remain temporarily in `package.json` and `bun.lock`. Remove them only in a dedicated lockfile-regenerated commit/PR, after the source-removal PR passes CI. This avoids corrupting frozen Bun installs.
-- No ML/AI capability was re-enabled. Agent A's first-principles rebuild assignment in section 12 remains active; check for an implementation branch/PR before assuming work has begun.
-
+- The extracted exchange implementation and its regression tests remain under `src/lib`.
+- PR #24 CI exposed residual imports in `server/ml.ts`, `server/paper-trading.ts`, `server/signals.ts`, `scripts/live-data-simulation.ts`, `scripts/train-model.ts`, and `scripts/walkforward.ts`. All six imports have now been redirected to `src/lib/exchanges`.
+- Earlier CI attempts #308, #310, #312, and #313 failed on these sequentially uncovered imports; run #313 passed all 648 unit tests before failing at the live-data simulation import. Do not treat those runs as final validation.
+- Current PR #24 head: `530020a8cec791014b5ba9b646849d0bb628728b`; GitHub Actions run #316 (`49937790979`) is validating this exact head. As of the last check, setup/container initialization was in progress; wait for all steps and inspect logs if it fails.
+- A tree audit on the PR #24 branch confirms no file paths containing `convex` remain. The `convex` and `@convex-dev/auth` package entries remain temporarily in `package.json` and `bun.lock`; remove them only in a dedicated lockfile-regenerated commit/PR after source-removal CI passes.
+- No ML/AI capability was re-enabled. Agent A's first-principles rebuild remains a separate workstream.
+ 
 
 ## 15. Agent A adaptive-learning design PR (2026-12-17)
 
 - Agent A created draft PR #25: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/25
 - Branch: `feat/agent-a-adaptive-learning-design`; exact head `595f0f9afc66351e674165860a2b2d761507bd8c`.
 - Deliverable: `docs/ADAPTIVE_LEARNING_DESIGN.md` only. No runtime, schema, API, scoring, UI, CI, or Agent B files changed.
-- CI run #311 (`49937396661`) has passed unit tests, market simulation, frontend typecheck/build, and Node bundle; PostgreSQL migration/database smoke was still running when inspected.
+- CI run #311 (`49937396661`) completed successfully across all workflow steps, including PostgreSQL migration/database smoke, concurrency, and Node HTTP smoke.
 - Design correctly identifies durable entry-time category provenance as a blocker: paper positions currently have `signal_id`, but signal history can be pruned. Do not implement adaptation until a validated immutable category-score snapshot is persisted atomically with position entry.
 - Agent B/repository review left a COMMENT review on PR #25 asking for explicit timeframe pooling, MANUAL close semantics, isolation from migration 006 legacy feedback, and atomic audit-write guarantees.
 - PR #25 remains draft and unmerged. Adaptive learning, ML training, and AI analysis remain disabled; the design PR covers adaptive learning only. Agent A should separately deliver model-training and AI-analysis designs before implementation or UI activation.
