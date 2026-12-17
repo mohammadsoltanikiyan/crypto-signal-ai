@@ -3,6 +3,7 @@
  * Raw files are written locally and are intentionally not committed to git.
  *
  * Usage:
+ *   bun run ml:collect
  *   bun run ml:collect -- 1000000 15m
  *   bun run ml:collect -- 1000000 15m BTC/USDT,ETH/USDT,SOL/USDT
  */
@@ -11,9 +12,10 @@ import { join } from "node:path";
 import { fetchBinanceSpotKlinesPaged, TIMEFRAMES, type Timeframe } from "../src/lib/exchanges";
 import { auditResearchCandles } from "../src/engine/ml/research";
 
+// Five highly liquid, established Binance SPOT USDT markets.
+// The default one-million-candle corpus is split evenly: 200,000 per symbol.
 const DEFAULT_SYMBOLS = [
   "BTC/USDT", "ETH/USDT", "BNB/USDT", "SOL/USDT", "XRP/USDT",
-  "ADA/USDT", "DOGE/USDT", "TRX/USDT", "LINK/USDT", "AVAX/USDT",
 ];
 
 function parseArgs() {
@@ -26,9 +28,9 @@ function parseArgs() {
     throw new Error("TARGET_TOTAL_MUST_BE_2000_TO_1000000");
   }
   if (!TIMEFRAMES.includes(timeframe)) throw new Error("UNSUPPORTED_TIMEFRAME");
-  if (symbols.length < 2 || new Set(symbols).size !== symbols.length ||
+  if (symbols.length !== 5 || new Set(symbols).size !== symbols.length ||
       symbols.some((s) => !/^[A-Z0-9]{2,20}\/USDT$/.test(s))) {
-    throw new Error("USE_AT_LEAST_TWO_UNIQUE_USDT_SYMBOLS");
+    throw new Error("USE_EXACTLY_FIVE_UNIQUE_USDT_SYMBOLS");
   }
   if (Math.floor(targetTotal / symbols.length) < 200) {
     throw new Error("EACH_SYMBOL_NEEDS_AT_LEAST_200_CANDLES");
