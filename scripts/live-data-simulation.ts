@@ -7,7 +7,7 @@
  * falls back to another already-supported public venue. It never submits
  * orders or writes to a paper account.
  */
-import { EXCHANGES, fetchSpotData, isUsableTicker, timeUnitFor } from "../src/convex/exchanges";
+import { EXCHANGES, fetchSpotData, isUsableTicker, timeUnitFor } from "../src/lib/exchanges";
 import { runSpotScan } from "../src/engine/spotEngine";
 import { computeFeatures } from "../src/engine/features";
 import { checkCandleQuality } from "../src/engine/dataQuality";
