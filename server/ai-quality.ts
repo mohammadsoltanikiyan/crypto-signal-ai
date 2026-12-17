@@ -27,6 +27,13 @@ function facts(context: GroundedSignalContext): Record<string, unknown> {
   };
 }
 
+function numericFacts(value: unknown): number[] {
+  if (typeof value === "number") return Number.isFinite(value) ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap(numericFacts);
+  if (value && typeof value === "object") return Object.values(value).flatMap(numericFacts);
+  return [];
+}
+
 function normalizedTokens(value: string): Set<string> {
   return new Set(value.toLowerCase().match(/[a-z0-9.%-]+/g) ?? []);
 }
@@ -56,10 +63,7 @@ export function auditGroundedAiOutput(args: {
   const source = facts(args.context);
   const evidence = [...args.analysis.supportingEvidence, ...args.analysis.counterEvidence, ...args.analysis.risks];
   const invalidReferences = evidence.filter(item => !(item.field in source)).length;
-  const knownNumbers = Object.values(source).flatMap(value =>
-    typeof value === "number" && Number.isFinite(value) ? [value] :
-    Array.isArray(value) ? value.filter(v => typeof v === "number" && Number.isFinite(v)) as number[] : [],
-  );
+  const knownNumbers = numericFacts(source);
   const prose = [
     args.analysis.summary, args.analysis.uncertainty,
     ...evidence.map(item => item.interpretation),

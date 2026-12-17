@@ -13,7 +13,7 @@ const context: GroundedSignalContext = {
   dataQuality: { ok: true, issues: [] },
 };
 const analysis: GroundedAiAnalysis = {
-  summary: "LONG signal with RSI 55; projected target 999999.",
+  summary: "LONG signal with RSI 55 and category score 10; projected target 999999.",
   supportingEvidence: [{ field: "indicators.rsi", interpretation: "RSI is 55." }],
   counterEvidence: [], risks: [{ field: "risk.verdict", interpretation: "Risk is APPROVED." }],
   dataQualityCaveats: [], invalidationConditions: [], uncertainty: "Snapshot only.",
