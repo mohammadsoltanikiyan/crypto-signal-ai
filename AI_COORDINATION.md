@@ -587,3 +587,13 @@ Latest main at the time of this note is `8eff069557fe439ef2f44188770cccb3023174c
 - Main push CI runs after the final merges: #348 (`49941700653`) and #349 (`49941755165`) were in progress when this update was written; verify their final conclusions before declaring the final main head green.
 - No production deployment, production database provisioning, historical Convex import, live trading, adaptive activation, ML promotion, or AI provider activation occurred.
 - PR #30 is closed as a stale branch superseded by merged PR #32. PR #25 and #26 are closed as superseded. Older unrelated PRs #1, #2, and #11 remain open pending separate review; do not merge them without checking whether their changes are still relevant.
+
+
+## 23. Final verification and adaptive-ledger documentation — 2026-12-17
+
+- PR #33 `docs: clarify gated adaptive ledger status` merged as `81638b1e537015954bed7d2826a1ee250d93a70d` after exact-head CI run #351 (`49942004370`) passed.
+- README and server README now distinguish between (a) immutable closed-paper outcome capture, (b) a database processor protected by owner + per-user gates, and (c) active signal scoring. The processor is not exposed or read by the scan path.
+- Main push CI runs #348 (`49941700653`), #349 (`49941755165`), and #350 (`49941804470`) all completed successfully after the preceding code/documentation merges.
+- Latest main before this coordination-only append: `81638b1e537015954bed7d2826a1ee250d93a70d`. A final push workflow run is expected for this append; verify it before closing the work.
+- Active scan behavior on main: no query of legacy `adaptive_weights` or `ml_models`; deterministic baseline scoring with neutral weights; no AI analysis or feedback handler in the signal router; app-level HTTP 410 guards remain.
+- Adaptive evidence processor remains database-only and globally disabled; per-user settings default false. No ML training, model inference, AI analysis, or real-money trading is enabled.
