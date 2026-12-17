@@ -449,3 +449,15 @@ The repository owner explicitly assigned Agent A the capabilities intentionally 
 - Design correctly identifies durable entry-time category provenance as a blocker: paper positions currently have `signal_id`, but signal history can be pruned. Do not implement adaptation until a validated immutable category-score snapshot is persisted atomically with position entry.
 - Agent B/repository review left a COMMENT review on PR #25 asking for explicit timeframe pooling, MANUAL close semantics, isolation from migration 006 legacy feedback, and atomic audit-write guarantees.
 - PR #25 remains draft and unmerged. Adaptive learning, ML training, and AI analysis remain disabled; the design PR covers adaptive learning only. Agent A should separately deliver model-training and AI-analysis designs before implementation or UI activation.
+
+
+## 16. Adaptive implementation handoff and latest CI (2026-12-17)
+
+- Agent A created draft implementation PR #26: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/26
+- Branch: `feat/agent-a-adaptive-learning-implementation`; PR #26 is stacked on PR #24, which contains PR #23's exchange extraction.
+- PR #26 adds migration `009_adaptive_learning.sql`, an entry-time category snapshot trigger, closed-paper outcome events, adaptive API routes, and tests. It does not add ML training or AI analysis yet.
+- Initial CI run #319 (`49937949066`) failed at TypeScript build because the implementation branch was based on an older PR #24 head and still contained `src/components/LogoDropdown.tsx`, which imports the removed `@/hooks/use-auth`. PR #24 subsequently deleted this unused legacy component.
+- A COMMENT review was left on PR #26 identifying additional correctness/security items to resolve before merge: SHORT-loss outcome direction, owner-level activation gate, destructive duplicate-row deletion in migration 009, event immutability/cascade behavior, parity with adaptive cooldown/step/audit safeguards, timeframe pooling, and actual source-exchange provenance. Agent A was asked to sync the branch to the latest PR #24 head and rerun full CI.
+- PR #24 current head `0b6d30268547999c8ad7b15b3f288472cbd47d00` passed full GitHub Actions run #320 (`49938051042`): unit tests, live market simulation, frontend typecheck/build, Node bundle, PostgreSQL migrations/database smoke, concurrency, and Node HTTP smoke.
+- PR #24 remains draft/open/unmerged. PR #26 remains draft/open/unmerged. No feature activation, UI exposure, or deployment is authorized.
+- Agent A must still provide separate first-principles designs/PRs for model training and AI analysis; adaptive implementation does not satisfy those remaining deliverables.
