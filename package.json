@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "test": "bun test",
     "format": "prettier --write .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "ml:research": "bun scripts/ml-research.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
