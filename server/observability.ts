@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./http";
 import type { AuthenticatedSession } from "./auth";
 
 export interface SystemEventInput {
@@ -15,7 +16,7 @@ export async function recordSystemEvent(
   event: SystemEventInput,
 ): Promise<void> {
   try {
-    await fetch(`${session.database.url}/rest/v1/rpc/signaldesk_record_system_event`, {
+    await fetchWithTimeout(`${session.database.url}/rest/v1/rpc/signaldesk_record_system_event`, {
       method: "POST",
       headers: {
         apikey: session.database.serviceKey,
