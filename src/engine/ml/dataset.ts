@@ -115,7 +115,8 @@ export function buildDataset(
   const featureByIndex = new Map<number, FeatureSet | null>();
   const engine = new IncrementalFeatureEngine();
   let poisonedByInvalidCandle = false;
-  const maxRequested = requested.size ? Math.max(...requested) : -1;
+  let maxRequested = -1;
+  for (const index of requested) if (index > maxRequested) maxRequested = index;
   for (let i = 0; i <= maxRequested; i++) {
     if (!candleIsValid(candles[i]!)) {
       poisonedByInvalidCandle = true;
