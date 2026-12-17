@@ -65,6 +65,7 @@ export interface IsolatedMlCandidate {
       pooledBrier: number | null;
       pooledRows: number;
     };
+    economicEvaluation: EconomicEvaluation | null;
   };
   artifact: {
     algorithm: string;
