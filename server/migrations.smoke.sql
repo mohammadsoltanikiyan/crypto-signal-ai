@@ -592,7 +592,7 @@ begin
     'status','RESEARCH_ONLY','promotionEligible',false,
     'scope',jsonb_build_object('exchange','binance','sourceExchange','binance','symbol','DOGE/USDT','timeframe','1h','marketType','SPOT'),
     'versions',jsonb_build_object('model','logreg-smoke-v1','pipeline','pipeline-smoke-v1','feature','features-smoke-v1'),
-    'candleAudit',jsonb_build_object('count',220),
+    'candleAudit',jsonb_build_object('count',220,'closedBarsOnly',true),
     'training',jsonb_build_object('datasetRows',80,'validationStatus','NOT_VALIDATED'),
     'artifact',jsonb_build_object('weights',jsonb_build_array(0.1,0.2)),
     'restrictions',jsonb_build_object('persisted',false,'promoted',false,'usedBySignalScoring',false,'liveTradingAuthority',false)
