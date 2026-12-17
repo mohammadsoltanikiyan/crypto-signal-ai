@@ -56,3 +56,27 @@ AI is an explanatory layer, not a market-data source, signal generator, probabil
 6. Obtain explicit owner approval for each independent gate: API availability, model promotion, inference use, and AI provider activation.
 
 No route, UI control, owner gate, or production configuration is activated by this document.
+
+
+## Phase 1 implementation — isolated research foundation
+
+**Branch:** `feat/isolated-ml-ai-rebuild-phase1` (PR review required; not active on main).
+
+### ML candidate research
+- Reuses the deterministic feature/label/logistic pipeline and purged anchored walk-forward evaluator; it does not re-enable the legacy HTTP training route.
+- New `bun run ml:research -- BTC/USDT 1h SPOT binance` CLI fetches public historical candles, removes the still-open candle, normalizes venue timestamps, validates OHLCV/time alignment, reports data gaps, and emits a versioned candidate report.
+- The candidate is always `RESEARCH_ONLY`; it is not persisted, promoted, read by live scoring, or allowed to authorize trades. Historical FUTURES derivative inputs remain explicitly unavailable in the existing pipeline and are not backfilled with today's values.
+- Candidate quality is not inferred from a single split: report includes the validation status, fold-level and pooled walk-forward metrics, and an independent purge/leakage audit.
+
+### Grounded AI analysis
+- New server-side service accepts only a bounded persisted-signal snapshot, including preferred and actual source venue, exact timeframe/market type, indicators, reasons, category scores, risk facts, and data-quality caveats.
+- Groq is an optional provider behind two independent environment gates: `AI_ANALYSIS_ENABLED=true` AND `AI_ANALYSIS_OWNER_APPROVED=true`. Both default to disabled because unset values do not pass.
+- Requests are bounded by an 8-second timeout and structured JSON mode. Output is schema-validated and every evidence/risk observation must reference an allowlisted fact key.
+- This phase does not add an HTTP route, UI control, persistence, or provider activation. Existing AI route remains HTTP 410.
+
+### Remaining gates
+- Run full CI on the exact branch head.
+- Review historical candle source/closure semantics and ML label economics before treating any candidate as meaningful.
+- Add an append-only candidate artifact store and owner-controlled promotion audit in a separate reviewed migration before any model registry writes.
+- Add AI persistence/retention policy and an authenticated route only after privacy/security review; do not activate the provider by changing env alone without explicit owner approval.
+- Keep ML inference, signal-scoring integration, AI route, and all production activation disabled.
