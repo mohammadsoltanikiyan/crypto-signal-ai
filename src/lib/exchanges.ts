@@ -685,10 +685,52 @@ export async function fetchBinanceSpotKlinesPaged(
   const collected: KlineWithTaker[] = [];
 
   while (collected.length < targetCount && cursor <= endTime) {
-    const url = `https://api.binance.com/api/v3/klines?symbol=${symbol.replace("/", "")}&interval=${TF_AS_IS[timeframe]}&startTime=${cursor}&endTime=${endTime}&limit=1000`;
-    const raw = await fetchJson(url, "binance");
+    const query = `symbol=${symbol.replace("/", "")}&interval=${TF_AS_IS[timeframe]}&startTime=${cursor}&endTime=${endTime}&limit=1000`;
+    // Binance's api.binance.com can return regional 403/451 responses from
+    // hosted CI runners. The official market-data-only hostname is the
+    // preferred source for historical public klines; retain the primary host
+    // as a fallback for environments where the mirror is unavailable.
+    const hosts = ["https://data-api.binance.vision", "https://api.binance.com"];
+    let raw: unknown = null;
+    let lastFailure = "no response";
+    for (const host of hosts) {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          // Keep historical collection deliberately gentle on public API limits.
+          if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 250));
+          const response = await fetch(`${host}/api/v3/klines?${query}`, {
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(20_000),
+          });
+          if (response.ok) {
+            const payload: unknown = await response.json();
+            if (Array.isArray(payload)) {
+              raw = payload;
+              break;
+            }
+            lastFailure = `${host} returned a non-array JSON payload`;
+            break;
+          }
+          lastFailure = `${host} HTTP ${response.status}`;
+          if (response.status === 429 || response.status === 418 || response.status >= 500) {
+            const retryAfter = Number(response.headers.get("retry-after"));
+            const delayMs = Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 30_000)
+              : Math.min(1_000 * 2 ** attempt, 8_000);
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+            continue;
+          }
+          // 403/451 are host/region restrictions; try the alternate official host.
+          break;
+        } catch (error) {
+          lastFailure = error instanceof Error ? error.message : String(error);
+          if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, Math.min(1_000 * 2 ** attempt, 8_000)));
+        }
+      }
+      if (Array.isArray(raw)) break;
+    }
     if (!Array.isArray(raw)) {
-      throw new Error(`HISTORICAL_PAGE_FAILED:${symbol}:${cursor}`);
+      throw new Error(`HISTORICAL_PAGE_FAILED:${symbol}:${cursor}:${lastFailure}`);
     }
     const page = parseKlinesGeneric(raw, "binance")
       .filter((candle) => candle.time >= cursor && candle.time <= endTime)
