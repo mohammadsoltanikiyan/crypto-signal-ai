@@ -11,7 +11,7 @@ import {
   timeUnitFor,
   type ExchangeName,
   type Timeframe,
-} from "../src/convex/exchanges";
+} from "../src/lib/exchanges";
 import { runSpotScan } from "../src/engine/spotEngine";
 import { runFuturesScan } from "../src/engine/futuresEngine";
 import { computeFeatures, FEATURE_NAMES } from "../src/engine/features";

@@ -101,7 +101,7 @@ Node.js API configuration:
 
 For local development, set `VITE_SIGNALDESK_API_URL=http://localhost:8787` in `.env.local`, configure the server-only variables shown in `.env.server.example`, apply the SQL migrations to a fresh PostgreSQL project, then start `bun run dev:api` and `bun run dev` in separate terminals. If the API URL or server configuration is absent, authenticated routes fail closed and the public demo remains available at `/demo`. New users register again through email OTP; no historical Convex accounts, sessions, signals, adaptive weights, trained models, analyses, paper accounts, or activity records are imported.
 
-The email-auth backend uses PostgreSQL through the Supabase REST interface. Apply migrations in `server/migrations/` in numeric order and configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_OTP_SECRET`, `AUTH_SESSION_SECRET`, and `FREEBUFF_EMAIL_API_KEY` on the server. Never add these secrets to `VITE_*` variables or commit them. The backend exposes `/api/v1/auth/request-code`, `/api/v1/auth/verify-code`, `/api/v1/auth/me`, and `/api/v1/auth/logout`; missing configuration fails closed. The authenticated frontend always uses this Node API, regardless of any stale `VITE_CONVEX_URL`. The legacy Convex source and dependencies are retained temporarily only where still referenced by shared exchange adapters; they are not the active auth or application-state backend.
+The email-auth backend uses PostgreSQL through the Supabase REST interface. Apply migrations in `server/migrations/` in numeric order and configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_OTP_SECRET`, `AUTH_SESSION_SECRET`, and `FREEBUFF_EMAIL_API_KEY` on the server. Never add these secrets to `VITE_*` variables or commit them. The backend exposes `/api/v1/auth/request-code`, `/api/v1/auth/verify-code`, `/api/v1/auth/me`, and `/api/v1/auth/logout`; missing configuration fails closed. The authenticated frontend always uses this Node API, regardless of any stale `VITE_CONVEX_URL`. The legacy Convex runtime, schema, auth, and dashboard source have been removed from the application tree. The `convex` and `@convex-dev/auth` package entries remain temporarily until a dedicated Bun lockfile regeneration and CI-verified dependency cleanup.
 
 ## Project Structure
 
@@ -112,15 +112,6 @@ server/
 └── migrations/            # fresh PostgreSQL schema; no historical import
 
 src/
-├── convex/
-│   ├── schema.ts         # retained legacy schema; not used by the active workspace
-│   ├── exchanges.ts      # shared exchange adapters used by the Node API
-│   ├── signals.ts        # legacy Convex signal actions (not used by active frontend)
-│   ├── ml.ts             # legacy model registry (not used by active frontend)
-│   ├── paper.ts          # legacy paper-trading actions (not used by active frontend)
-│   ├── limits.ts         # legacy per-user action ledger
-│   ├── observability.ts  # legacy event ledger
-│   └── auth.ts, auth.config.ts, http.ts, users.ts  # legacy auth/runtime
 ├── engine/               # PURE, unit-tested math — no DB, no fetches
 │   ├── indicators.ts, features.ts, categories.ts, dataQuality.ts
 │   ├── spotEngine.ts, futuresEngine.ts, adaptive.ts, weightConfig.ts
@@ -130,7 +121,7 @@ src/
 │                         # walkforward.ts, gate.ts, pipeline.ts
 ├── pages/                # landing, auth, dashboard, and demo terminal
 ├── components/           # dashboard, layout, market, signal, and shadcn/ui components
-├── hooks/                # auth, responsive layout, and time hooks
+├── hooks/                # responsive layout, desk section, and time hooks
 ├── assets/               # bundled frontend assets
 ├── demo/                 # deterministic demo market data
 └── engine/               # pure quantitative logic and unit tests

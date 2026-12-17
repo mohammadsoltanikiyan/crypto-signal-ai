@@ -11,7 +11,7 @@ import {
   timeUnitFor,
   type ExchangeName,
   type Timeframe,
-} from "../src/convex/exchanges";
+} from "../src/lib/exchanges";
 import { TF_MS } from "../src/engine/dataQuality";
 import {
   PAPER_FEES_PCT,

@@ -7,7 +7,7 @@ import {
   timeUnitFor,
   type ExchangeName,
   type Timeframe,
-} from "../src/convex/exchanges";
+} from "../src/lib/exchanges";
 import { runTrainingPipeline } from "../src/engine/ml/pipeline";
 import type { Candle } from "../src/engine/indicators";
 import { resolveAuthSession, type AuthenticatedSession } from "./auth";
