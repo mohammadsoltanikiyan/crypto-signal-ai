@@ -1,5 +1,19 @@
 # ML Training and AI Analysis — Clean-Start Rebuild Plan
 
+# Current implementation status (main follow-up, 2026-12-17)
+
+This status note supersedes any older phase note below that says an implementation is only on a branch or that research persistence does not exist. The historical notes are retained to preserve the original design decisions.
+
+- The isolated ML research CLI, grounded AI analysis service, AI quality audit, and migration `010_ml_ai_research_storage.sql` are present on main.
+- `bun run ml:research` creates a non-promotable `RESEARCH_ONLY` candidate. The current research path supports SPOT only; FUTURES is rejected until historical point-in-time funding and derivatives inputs are available.
+- `bun run ai:research-eval` is a separate research CLI. Provider calls require both `AI_RESEARCH_EVAL_ENABLED=true` and `AI_RESEARCH_EVAL_OWNER_APPROVED=true`. These variables must remain unset/false unless separately approved.
+- Authenticated read-only research history routes are mounted at `GET /api/v1/research/candidates` and `GET /api/v1/research/ai-runs`. They only read owner-scoped records.
+- Candidate and AI-run writes use restricted PostgreSQL RPCs. Migration/CI smoke tests verify append-only behavior, user scope, signal provenance checks, and denial of direct service-role DML.
+- The provisional `/api/v1/ml/*`, AI signal-analysis, and adaptive-feedback HTTP routes remain fail-closed with HTTP 410 middleware. The legacy handler source may remain in the repository but is not reachable through the mounted application.
+- All three Production decisions remain independently DENIED: ML training/candidate API availability, ML scoring integration, and AI analysis activation.
+- No historical Convex data is imported. The primary API is independent of Convex, but PostgreSQL is currently accessed through Supabase PostgREST; self-hosting PostgreSQL is a separate deployment project.
+- One-pass rolling quote-volume precomputation is implemented and has a one-million-row correctness/allocation test. The complete ML pipeline is not yet suitable for one million candles: historical candidate generation and dataset feature extraction still rerun full prefixes and remain approximately quadratic. Incremental replacements require strict parity tests before adoption.
+
 **Status:** Architecture and acceptance contract; runtime remains disabled.
 **Data policy:** No historical Convex accounts, signals, adaptive weights, trained artifacts, or AI analyses are imported.
 **Trading policy:** Paper-only; model and AI outputs cannot submit or authorize exchange orders.
