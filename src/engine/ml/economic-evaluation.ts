@@ -93,15 +93,13 @@ function metrics(trades: ReadonlyArray<OutOfSampleTrade>, config: EconomicEvalua
   let wins = 0;
   for (const trade of trades) {
     const direction = trade.side === "LONG" ? 1 : -1;
+    const gross = ((trade.exitPrice / trade.entryPrice) - 1) * direction;
     // Dataset fill prices already include adverse slippage. For other callers,
     // model each leg directionally: LONG pays up on entry and sells lower;
     // SHORT sells lower on entry and buys back higher on exit.
     const slip = config.pricesIncludeSlippage ? 0 : config.slippageRatePerSide;
     const entryFill = trade.entryPrice * (trade.side === "LONG" ? 1 + slip : 1 - slip);
     const exitFill = trade.exitPrice * (trade.side === "LONG" ? 1 - slip : 1 + slip);
-    const gross = trade.side === "LONG"
-      ? exitFill / entryFill - 1
-      : 1 - exitFill / entryFill;
     // Fees are charged on both actual fill notionals. Express the round trip
     // relative to entry notional instead of multiplying the gross return by
     // (1-fee)^2, which misstates short-side and non-zero-return trades.
