@@ -92,6 +92,10 @@ describe("grounded AI analysis", () => {
     });
     expect(result.provider).toBe("groq");
     expect(result.analysis.summary).toContain("bullish");
+    expect(result.inputTokens).toBe(1200);
+    expect(result.outputTokens).toBe(300);
+    expect(result.qualityAudit.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(result.qualityAudit.evidenceCount).toBeGreaterThan(0);
     expect(captured?.signal).toBeInstanceOf(AbortSignal);
   });
 });

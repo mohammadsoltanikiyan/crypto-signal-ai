@@ -1,4 +1,5 @@
 import { fetchWithTimeout } from "./http";
+import { auditGroundedAiOutput } from "./ai-quality";
 
 export const AI_ANALYSIS_PROMPT_VERSION = "grounded-signal-analysis-v1";
 
@@ -196,7 +197,16 @@ export function buildGroundedAiPrompt(context: GroundedSignalContext): string {
 export async function generateGroundedAiAnalysis(
   context: GroundedSignalContext,
   env: NodeJS.ProcessEnv = process.env,
-): Promise<{ provider: "groq"; model: string; promptVersion: string; analysis: GroundedAiAnalysis }> {
+): Promise<{
+  provider: "groq";
+  model: string;
+  promptVersion: string;
+  analysis: GroundedAiAnalysis;
+  latencyMs: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  qualityAudit: ReturnType<typeof auditGroundedAiOutput>;
+}> {
   if (env.AI_ANALYSIS_ENABLED !== "true" || env.AI_ANALYSIS_OWNER_APPROVED !== "true") {
     throw new Error("AI_ANALYSIS_DISABLED");
   }
@@ -207,6 +217,7 @@ export async function generateGroundedAiAnalysis(
   const model = env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile";
   if (!/^[a-zA-Z0-9._:-]{3,128}$/.test(model)) throw new Error("INVALID_AI_MODEL");
   const prompt = buildGroundedAiPrompt(context);
+  const startedAt = Date.now();
   const response = await fetchWithTimeout("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -227,8 +238,25 @@ export async function generateGroundedAiAnalysis(
   if (!response.ok) throw new Error("AI_PROVIDER_REQUEST_FAILED");
   const payload = await response.json() as {
     choices?: Array<{ message?: { content?: string | null } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
   };
   const content = payload.choices?.[0]?.message?.content;
   if (!content) throw new Error("AI_PROVIDER_EMPTY_RESPONSE");
-  return { provider: "groq", model, promptVersion: AI_ANALYSIS_PROMPT_VERSION, analysis: parseGroundedAiAnalysis(content) };
+  const analysis = parseGroundedAiAnalysis(content);
+  const latencyMs = Math.max(0, Date.now() - startedAt);
+  const inputTokens = Number.isInteger(payload.usage?.prompt_tokens) ? payload.usage!.prompt_tokens! : null;
+  const outputTokens = Number.isInteger(payload.usage?.completion_tokens) ? payload.usage!.completion_tokens! : null;
+  const inputRate = Number(env.GROQ_INPUT_USD_PER_MILLION_TOKENS);
+  const outputRate = Number(env.GROQ_OUTPUT_USD_PER_MILLION_TOKENS);
+  const qualityAudit = auditGroundedAiOutput({
+    context, analysis, latencyMs,
+    ...(inputTokens !== null ? { inputTokens } : {}),
+    ...(outputTokens !== null ? { outputTokens } : {}),
+    ...(Number.isFinite(inputRate) ? { inputUsdPerMillionTokens: inputRate } : {}),
+    ...(Number.isFinite(outputRate) ? { outputUsdPerMillionTokens: outputRate } : {}),
+  });
+  return {
+    provider: "groq", model, promptVersion: AI_ANALYSIS_PROMPT_VERSION,
+    analysis, latencyMs, inputTokens, outputTokens, qualityAudit,
+  };
 }
