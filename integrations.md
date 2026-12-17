@@ -1,142 +1,37 @@
-# VLY Integrations
+# SignalDesk service integrations
 
-First-order integrations for AI, email, and payments with automatic usage billing through VLY integration keys.
+This document describes the integrations used by the current Node.js/PostgreSQL application. The former Convex Actions integration examples are retired and must not be used.
 
-## Environment Variables
+## Primary application backend
 
-The following environment variables are automatically set during project creation:
+- **Runtime:** Node.js native HTTP server with Hono routing.
+- **Database:** PostgreSQL accessed through the Supabase PostgREST endpoint.
+- **Authentication:** Email one-time codes and hashed sessions managed by the Node API.
+- **Configuration:** `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_OTP_SECRET`, and `AUTH_SESSION_SECRET` are server-only variables.
+- The browser talks only to the authenticated Node API. No Convex client, action, schema, deployment, or fallback is part of the active application path.
 
-- `VLY_INTEGRATION_KEY`: Your unique integration key (format: `sk_*`)
-- `VLY_INTEGRATION_BASE_URL`: The base URL for the integration gateway (default: `https://integrations.freebuff.com/`)
+The current PostgreSQL deployment is Supabase-managed. It is independent of Convex, but it is not a self-hosted PostgreSQL deployment.
 
-## Installation
+## Email delivery
 
-The `@vly-ai/integrations` package is already included in package.json.
+Email OTP delivery uses the configured Freebuff email provider through the server-side `FREEBUFF_EMAIL_API_KEY`. Missing configuration fails closed; there is no hard-coded OTP or demo authentication fallback.
 
-## Usage in Convex Actions
+## Market data
 
-```typescript
-"use node";
+Exchange market-data adapters use public endpoints for supported venues. No exchange API key is required for the currently wired public market-data paths. The API reports the actual source venue and does not silently substitute another exchange.
 
-import { vly } from '../lib/vly-integrations';
-import { action } from "./_generated/server";
+## ML and AI research
 
-export const generateAIResponse = action({
-  handler: async (ctx, args) => {
-    // AI Completions
-    const completion = await freebuff.com.completion({
-      model: 'gpt-4o-mini',
-      messages: [
-        { role: 'system', content: 'You are a helpful assistant.' },
-        { role: 'user', content: 'Hello!' }
-      ],
-      temperature: 0.7,
-      maxTokens: 150
-    });
-    
-    return completion;
-  }
-});
-```
+- ML candidate research is isolated from live scoring and emits `RESEARCH_ONLY` candidates.
+- AI provider evaluation is research-only and requires both `AI_RESEARCH_EVAL_ENABLED=true` and `AI_RESEARCH_EVAL_OWNER_APPROVED=true`.
+- The ML training HTTP routes, AI signal-analysis route, and adaptive-feedback route remain fail-closed with HTTP 410 while the systems are rebuilt and validated.
+- Research history is owner-scoped and read-only through the authenticated research endpoints.
+- The three production approvals (ML training/candidate API, ML scoring, and AI analysis) remain DENIED.
 
-## Available Features
+## Payments and live execution
 
-### AI Integration
-```typescript
-// Create completion
-const completion = await freebuff.com.completion({
-  model: 'gpt-4o-mini', // or 'gpt-4o', 'claude-3-haiku', etc.
-  messages: [...],
-  temperature: 0.7,
-  maxTokens: 150
-});
+Payment-provider flows and real-money exchange execution are not active application capabilities. Paper trading is simulation-only. Do not add credentials or enable external execution as part of this integration map.
 
-// Stream completion
-await freebuff.com.streamCompletion(
-  request,
-  (chunk: string) => console.log(chunk)
-);
+## VLY project tooling
 
-// Generate embeddings
-const embeddings = await freebuff.com.embeddings("Your text here");
-```
-
-### Email Integration
-```typescript
-// Send email
-const emailResult = await vly.email.send({
-  to: 'user@example.com',
-  subject: 'Welcome!',
-  html: '<h1>Welcome to our service!</h1>',
-  text: 'Welcome to our service!'
-});
-
-// Send batch emails
-const batchResult = await vly.email.sendBatch([...emails]);
-```
-
-### Payments Integration
-```typescript
-// Create payment intent
-const paymentIntent = await vly.payments.createPaymentIntent({
-  amount: 2000, // $20.00 in cents
-  currency: 'usd',
-  description: 'Premium subscription',
-  customer: {
-    email: 'customer@example.com'
-  }
-});
-
-// Create subscription
-const subscription = await vly.payments.createSubscription({...});
-
-// Create checkout session
-const session = await vly.payments.createCheckoutSession({...});
-```
-
-## Error Handling
-
-All methods return an ApiResponse object:
-
-```typescript
-interface ApiResponse<T> {
-  success: boolean;
-  data?: T;
-  error?: string;
-  usage?: {
-    credits: number;
-    operation: string;
-  };
-}
-```
-
-Example error handling:
-
-```typescript
-const result = await freebuff.com.completion({ ... });
-
-if (result.success) {
-  console.log('Response:', result.data);
-  console.log('Credits used:', result.usage?.credits);
-} else {
-  console.error('Error:', result.error);
-}
-```
-
-## Important Notes
-
-1. The integration key (`VLY_INTEGRATION_KEY`) is automatically injected during project creation
-2. All API calls are automatically billed to your deployment based on usage
-3. Must be used in Convex actions with `"use node"` directive
-4. The integration key should never be exposed to the client
-
-## Checking Integration Status
-
-To verify the integration is properly configured:
-
-```typescript
-const hasIntegration = !!process.env.VLY_INTEGRATION_KEY;
-if (!hasIntegration) {
-  console.error("VLY integration key not found");
-}
-```
+The browser shell retains the VLY editor/tooling integration used by the hosted development environment. This is separate from application persistence, authentication, market data, ML/AI research, and Convex. Do not treat the VLY tooling package as a database or backend dependency.

@@ -32,7 +32,6 @@ dist-api
 # Generated build, test, and tool output
 coverage/
 .vite/
-.convex/
 *.tsbuildinfo
 
 # Large local-only ML research corpora (never commit raw market data)
