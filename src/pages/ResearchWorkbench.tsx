@@ -52,6 +52,8 @@ export default function ResearchWorkbench() {
                 const candidate = row.candidate as Record<string, unknown> | undefined;
                 const training = candidate?.training as Record<string, unknown> | undefined;
                 const wf = training?.walkForward as Record<string, unknown> | null | undefined;
+                const economics = training?.economicEvaluation as Record<string, unknown> | null | undefined;
+                const overall = economics?.overall as Record<string, unknown> | undefined;
                 return <article key={String(row.id)} className="rounded-lg border p-3">
                   <div className="flex flex-wrap justify-between gap-2"><strong>{String(row.symbol)} · {String(row.timeframe)}</strong><span className="text-xs text-muted-foreground">{date(row.created_at)}</span></div>
                   <p className="mt-1 text-xs text-muted-foreground">{String(row.exchange)} · {String(row.model_version)} · {String(row.validation_status)}</p>
@@ -61,6 +63,7 @@ export default function ResearchWorkbench() {
                     <div><span className="text-muted-foreground">WF folds</span><p className="font-semibold">{Array.isArray(wf?.folds) ? wf!.folds.length : "—"}</p></div>
                   </div>
                   {wf && <p className="mt-2 text-xs text-muted-foreground">Pooled AUC: {String(wf.pooledAuc ?? "—")} · PR-AUC: {String(wf.pooledPrAuc ?? "—")} · Brier: {String(wf.pooledBrier ?? "—")}</p>}
+                  {overall && <p className="mt-2 text-xs font-medium">Net OOS: {Number(overall.netReturnPct).toFixed(2)}% · Max DD: {Number(overall.maxDrawdownPct).toFixed(2)}% · PF: {String(overall.profitFactor ?? "—")}</p>}
                 </article>;
               })}
             </CardContent>

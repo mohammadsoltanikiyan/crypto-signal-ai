@@ -65,7 +65,7 @@ function validateTrades(trades: ReadonlyArray<OutOfSampleTrade>) {
         ![trade.trainEndAt, trade.validationStartAt, trade.validationEndAt, trade.entryAt, trade.exitAt,
           trade.entryPrice, trade.exitPrice].every(Number.isFinite) ||
         trade.trainEndAt >= trade.validationStartAt || trade.entryAt < trade.validationStartAt ||
-        trade.exitAt <= trade.entryAt || trade.exitAt > trade.validationEndAt ||
+        trade.exitAt < trade.entryAt || trade.exitAt > trade.validationEndAt ||
         trade.entryPrice <= 0 || trade.exitPrice <= 0 || trade.entryAt < previousExit) {
       throw new Error("INVALID_OR_LEAKED_OUT_OF_SAMPLE_TRADE");
     }

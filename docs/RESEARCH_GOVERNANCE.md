@@ -32,7 +32,7 @@ must never be queried by the live signal scoring path.
 
 All decisions default to DENIED and are deliberately independent:
 
-1. **Research API availability** — whether authenticated research endpoints may be exposed.
+1. **ML training API availability** — whether model-training and candidate-generation API endpoints may be exposed. Read-only research history remains separate.
 2. **ML scoring integration** — whether a separately reviewed ML artifact may influence signal scoring.
 3. **AI analysis activation** — whether the AI provider may be called and its output shown.
 

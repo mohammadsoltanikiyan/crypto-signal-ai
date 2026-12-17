@@ -35,6 +35,10 @@ export interface DatasetRow {
   netReturnPct: number;
   outcome: string;
   decisionTime: number;
+  /** Actual barrier-simulator fills, including adverse slippage. */
+  entryIndex?: number;
+  entryPrice?: number;
+  exitPrice?: number;
   /** Last bar consumed by the label window (purge boundary). */
   exitIndex: number;
 }
@@ -124,6 +128,9 @@ export function buildDataset(
       netReturnPct: label.netReturnPct,
       outcome: label.outcome,
       decisionTime: candles[sig.index]!.time,
+      entryIndex: label.entryIndex,
+      entryPrice: label.entryPrice,
+      exitPrice: label.exitPrice,
       exitIndex: label.exitIndex,
     });
     report.built++;
