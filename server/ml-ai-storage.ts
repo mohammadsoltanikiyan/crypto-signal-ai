@@ -82,3 +82,75 @@ export async function persistGroundedAiAnalysis(
   if (result.error || !result.analysisRunId) throw new Error(result.error ?? "AI_ANALYSIS_PERSIST_FAILED");
   return result.analysisRunId;
 }
+
+export async function loadGroundedSignalContext(
+  session: AuthenticatedSession,
+  signalId: string,
+): Promise<GroundedSignalContext> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(signalId)) {
+    throw new Error("INVALID_SIGNAL_ID");
+  }
+  const query = new URLSearchParams({
+    select: "id,symbol,exchange,source_exchange,timeframe,market_type,side,score,probability,created_at,price,price_change_pct_24h,rsi,macd_hist,atr_pct,ema_stack,regime,risk_verdict,stop_loss,take_profit,risk_reward_net,reasons,category_scores,data_quality",
+    id: `eq.${signalId}`,
+    user_id: `eq.${session.user.id}`,
+    limit: "1",
+  });
+  const response = await fetchWithTimeout(
+    `${session.database.url}/rest/v1/signals?${query.toString()}`,
+    {
+      headers: {
+        apikey: session.database.serviceKey,
+        Authorization: `Bearer ${session.database.serviceKey}`,
+      },
+    },
+  );
+  if (!response.ok) throw new Error("SIGNAL_SNAPSHOT_UNAVAILABLE");
+  const rows = await response.json() as Array<Record<string, unknown>>;
+  const row = rows[0];
+  if (!row || rows.length !== 1) throw new Error("SIGNAL_NOT_FOUND");
+
+  let dataQuality: unknown;
+  try {
+    dataQuality = typeof row.data_quality === "string"
+      ? JSON.parse(row.data_quality)
+      : row.data_quality;
+  } catch {
+    throw new Error("SIGNAL_DATA_QUALITY_UNAVAILABLE");
+  }
+  if (!dataQuality || typeof dataQuality !== "object") {
+    throw new Error("SIGNAL_DATA_QUALITY_UNAVAILABLE");
+  }
+
+  const context: GroundedSignalContext = {
+    signalId: String(row.id),
+    symbol: String(row.symbol),
+    preferredExchange: String(row.exchange),
+    sourceExchange: String(row.source_exchange ?? ""),
+    timeframe: String(row.timeframe),
+    marketType: row.market_type as "SPOT" | "FUTURES",
+    side: row.side as GroundedSignalContext["side"],
+    score: Number(row.score),
+    probability: Number(row.probability),
+    observedAt: Number(row.created_at),
+    price: Number(row.price),
+    priceChangePct24h: Number(row.price_change_pct_24h),
+    indicators: {
+      rsi: Number(row.rsi),
+      macdHistogram: Number(row.macd_hist),
+      atrPct: Number(row.atr_pct),
+      emaStack: row.ema_stack as GroundedSignalContext["indicators"]["emaStack"],
+    },
+    regime: String(row.regime ?? ""),
+    risk: {
+      verdict: String(row.risk_verdict ?? ""),
+      stopLoss: row.stop_loss == null ? null : Number(row.stop_loss),
+      takeProfit: row.take_profit == null ? null : Number(row.take_profit),
+      riskRewardNet: row.risk_reward_net == null ? null : Number(row.risk_reward_net),
+    },
+    reasons: row.reasons as string[],
+    categoryScores: (row.category_scores as Array<{ category: string; score: number }>) ?? [],
+    dataQuality: dataQuality as GroundedSignalContext["dataQuality"],
+  };
+  return validateGroundedSignalContext(context);
+}
