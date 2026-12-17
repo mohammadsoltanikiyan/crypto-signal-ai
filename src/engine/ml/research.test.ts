@@ -37,7 +37,7 @@ describe("isolated ML research boundary", () => {
     unaligned[20] = { ...unaligned[20]!, time: unaligned[20]!.time + 1 };
     expect(() => auditResearchCandles(unaligned, 3_600_000)).toThrow("INVALID_CANDLE_SERIES");
     const open = candles();
-    open[open.length - 1] = { ...open.at(-1)!, time: Math.ceil(Date.now() / 3_600_000) * 3_600_000 };
+    open[open.length - 1] = { ...open[open.length - 1]!, time: Math.ceil(Date.now() / 3_600_000) * 3_600_000 };
     expect(() => auditResearchCandles(open, 3_600_000)).toThrow("INVALID_CANDLE_SERIES");
   });
 
