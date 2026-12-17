@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./http";
 import { Hono } from "hono";
 import {
   EXCHANGES,
@@ -42,7 +43,7 @@ async function dbRequest(
   path: string,
   init?: RequestInit,
 ) {
-  return fetch(`${session.database.url}/rest/v1/${path}`, {
+  return fetchWithTimeout(`${session.database.url}/rest/v1/${path}`, {
     ...init,
     headers: {
       apikey: session.database.serviceKey,
@@ -58,7 +59,7 @@ async function dbRpc<T>(
   name: string,
   body: Record<string, unknown>,
 ): Promise<T> {
-  const response = await fetch(`${session.database.url}/rest/v1/rpc/${name}`, {
+  const response = await fetchWithTimeout(`${session.database.url}/rest/v1/rpc/${name}`, {
     method: "POST",
     headers: {
       apikey: session.database.serviceKey,
@@ -603,7 +604,7 @@ routes.post("/analyze", async (c) => {
     let summary: string;
     let usedModel: string;
     if (apiKey) {
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      const response = await fetchWithTimeout("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({
