@@ -148,7 +148,7 @@ async function main(): Promise<void> {
       `- Segments evaluated: ${item.segments.length}`,
       `- Failed segments: ${item.segments.filter((s: any) => s.error).length}`,
       "",
-      ...item.segments.map((s: any) => `- ${s.segment.firstTime}–${s.segment.lastTime}: ${s.error ?? `rows=${s.training.datasetRows}, OOS AUC=${s.training.metrics.rocAuc}, WF=${s.training.walkForward?.status ?? "NOT_APPLIED"}`}`),
+      ...item.segments.map((s: any) => `- ${s.segment.firstTime}–${s.segment.lastTime}: ${s.error ?? `rows=${s.training.datasetRows}, OOS AUC=${s.training.metrics.rocAuc}, WF=${(s.training.walkForward ? "APPLIED" : "NOT_APPLIED")}`}`),
       "",
     ]),
   ].join("\n"));
