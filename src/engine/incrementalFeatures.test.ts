@@ -24,7 +24,8 @@ describe("streaming incremental feature equivalence",()=>{
       expect(actual.timestamp).toBe(expected.timestamp);
       expect(actual.candleCount).toBe(expected.candleCount);
       for(const name of FEATURE_NAMES){
-        expect(Math.abs(actual.values[name]-expected.values[name])).toBeLessThan(1e-7);
+        const delta=Math.abs(actual.values[name]-expected.values[name]);
+        if(delta>=1e-7) throw new Error(`bar=${i} feature=${name} actual=${actual.values[name]} expected=${expected.values[name]} delta=${delta}`);
       }
     }
   });
@@ -38,7 +39,7 @@ describe("streaming incremental feature equivalence",()=>{
       const actual=engine.push(rows[i]!);
       const expected=computeFeatures(rows.slice(0,i+1));
       if(!actual||!expected){expect(actual).toBeNull();expect(expected).toBeNull();continue;}
-      for(const name of FEATURE_NAMES)expect(Math.abs(actual.values[name]-expected.values[name])).toBeLessThan(1e-7);
+      for(const name of FEATURE_NAMES){const delta=Math.abs(actual.values[name]-expected.values[name]);if(delta>=1e-7)throw new Error(`reset bar=${i} feature=${name} actual=${actual.values[name]} expected=${expected.values[name]} delta=${delta}`);}
     }
   });
 
