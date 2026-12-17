@@ -85,7 +85,7 @@ begin
      or jsonb_typeof(v_restrictions) <> 'object'
      or v_scope->>'exchange' is null
      or v_scope->>'sourceExchange' is distinct from v_scope->>'exchange'
-     or v_scope->>'symbol' is null or v_scope->>'symbol' !~ '^[A-Z0-9]{2,20}/[A-Z0-9]{2,10}
+     or v_scope->>'symbol' is null or v_scope->>'symbol' !~ '^[A-Z0-9]{2,20}/[A-Z0-9]{2,10}$'
      or v_scope->>'timeframe' is null or v_scope->>'timeframe' not in ('15m','1h','4h','1d')
      or v_scope->>'marketType' is distinct from 'SPOT'
      or v_versions->>'model' is null
