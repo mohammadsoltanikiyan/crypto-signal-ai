@@ -207,6 +207,7 @@ export function runIsolatedMlResearch(
       selectedFeatures: result.selectedFeatures,
       threshold: result.threshold.threshold,
       walkForward,
+      economicEvaluation,
     },
     artifact: {
       algorithm: result.model.algorithm,
