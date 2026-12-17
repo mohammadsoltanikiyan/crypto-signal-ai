@@ -9,6 +9,7 @@ const settlementMigration = readFileSync(new URL("./migrations/005_paper_settlem
 const feedbackMigration = readFileSync(new URL("./migrations/006_adaptive_feedback.sql", import.meta.url), "utf8");
 const aiMigration = readFileSync(new URL("./migrations/007_ai_analysis_events.sql", import.meta.url), "utf8");
 const mlMigration = readFileSync(new URL("./migrations/008_ml_model_registry.sql", import.meta.url), "utf8");
+const closedPaperAdaptiveMigration = readFileSync(new URL("./migrations/009_closed_paper_adaptive.sql", import.meta.url), "utf8");
 
 describe("PostgreSQL migration safety", () => {
   test("auth tables are protected by RLS and service-only RPC permissions", () => {
@@ -144,6 +145,19 @@ describe("PostgreSQL migration safety", () => {
     expect(mlMigration).toContain("to service_role");
     expect(mlMigration).toContain("from public, anon, authenticated");
     expect(mlMigration).toContain("signaldesk_record_system_event");
+  });
+
+  test("closed-paper adaptive evidence is additive, immutable, source-verified, and globally disabled", () => {
+    expect(closedPaperAdaptiveMigration).toContain("add column if not exists source_exchange text");
+    expect(closedPaperAdaptiveMigration).toContain("s.source_exchange = new.exchange");
+    expect(closedPaperAdaptiveMigration).toContain("paper-entry-snapshot-v1");
+    expect(closedPaperAdaptiveMigration).toContain("ADAPTIVE_SNAPSHOT_IMMUTABLE");
+    expect(closedPaperAdaptiveMigration).toContain("ADAPTIVE_EVENT_IMMUTABLE");
+    expect(closedPaperAdaptiveMigration).toContain("old.status <> 'OPEN' or new.status <> 'CLOSED'");
+    expect(closedPaperAdaptiveMigration).toContain("on conflict(user_id,position_id) do nothing");
+    expect(closedPaperAdaptiveMigration).toContain("values (true,false)");
+    expect(closedPaperAdaptiveMigration).not.toContain("delete from public.adaptive_weights");
+    expect(closedPaperAdaptiveMigration).toContain("revoke all on public.adaptive_paper_events");
   });
 
   test("all application data tables deny direct anonymous/authenticated access", () => {
