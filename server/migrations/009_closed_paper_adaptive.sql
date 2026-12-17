@@ -80,7 +80,6 @@ alter table public.adaptive_paper_user_settings enable row level security;
 alter table public.adaptive_paper_processing enable row level security;
 alter table public.adaptive_paper_weights enable row level security;
 alter table public.adaptive_paper_control enable row level security;
-alter table public.adaptive_paper_audit enable row level security;
 revoke all on public.adaptive_paper_events, public.adaptive_paper_user_settings, public.adaptive_paper_processing, public.adaptive_paper_audit,
   public.adaptive_paper_weights, public.adaptive_paper_control
   from public, anon, authenticated, service_role;
@@ -255,6 +254,8 @@ create table if not exists public.adaptive_paper_audit (
 );
 create index if not exists adaptive_paper_audit_user_time_idx
   on public.adaptive_paper_audit(user_id,created_at desc);
+alter table public.adaptive_paper_audit enable row level security;
+revoke all on public.adaptive_paper_audit from public,anon,authenticated,service_role;
 alter table public.adaptive_paper_audit enable row level security;
 revoke all on public.adaptive_paper_audit from public,anon,authenticated,service_role;
 
