@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./http";
 import { Hono } from "hono";
 import {
   EXCHANGES,
@@ -17,7 +18,7 @@ async function databaseRequest(
   path: string,
   init?: RequestInit,
 ) {
-  return fetch(`${session.database.url}/rest/v1/${path}`, {
+  return fetchWithTimeout(`${session.database.url}/rest/v1/${path}`, {
     ...init,
     headers: {
       apikey: session.database.serviceKey,
@@ -33,7 +34,7 @@ async function databaseRpc<T>(
   name: string,
   body: Record<string, unknown>,
 ): Promise<T> {
-  const response = await fetch(`${session.database.url}/rest/v1/rpc/${name}`, {
+  const response = await fetchWithTimeout(`${session.database.url}/rest/v1/rpc/${name}`, {
     method: "POST",
     headers: {
       apikey: session.database.serviceKey,
