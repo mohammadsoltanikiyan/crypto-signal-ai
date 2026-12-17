@@ -152,6 +152,18 @@ declare
   v_signal_score double precision;
   v_probability double precision;
   v_price double precision;
+  v_price_change double precision;
+  v_rsi double precision;
+  v_macd_hist double precision;
+  v_atr_pct double precision;
+  v_ema_stack text;
+  v_regime text;
+  v_risk_verdict text;
+  v_stop_loss double precision;
+  v_take_profit double precision;
+  v_risk_reward_net double precision;
+  v_reasons jsonb;
+  v_category_scores jsonb;
   v_observed_at bigint;
 begin
   if p_user_id is null or p_signal_id is null
@@ -169,9 +181,13 @@ begin
   end if;
 
   select s.symbol,s.exchange,s.source_exchange,s.timeframe,s.market_type,
-         s.side,s.score,s.probability,s.price,s.created_at
+         s.side,s.score,s.probability,s.price,s.price_change_pct_24h,s.rsi,
+         s.macd_hist,s.atr_pct,s.ema_stack,s.regime,s.risk_verdict,
+         s.stop_loss,s.take_profit,s.risk_reward_net,s.reasons,s.category_scores,s.created_at
     into v_symbol,v_exchange,v_source_exchange,v_timeframe,v_market_type,
-         v_signal_side,v_signal_score,v_probability,v_price,v_observed_at
+         v_signal_side,v_signal_score,v_probability,v_price,v_price_change,v_rsi,
+         v_macd_hist,v_atr_pct,v_ema_stack,v_regime,v_risk_verdict,
+         v_stop_loss,v_take_profit,v_risk_reward_net,v_reasons,v_category_scores,v_observed_at
   from public.signals s
   where s.id=p_signal_id and s.user_id=p_user_id;
   if not found then return jsonb_build_object('error','SIGNAL_NOT_FOUND'); end if;
@@ -190,7 +206,24 @@ begin
      or jsonb_typeof(p_signal_snapshot->'price') is distinct from 'number'
      or (p_signal_snapshot->>'price')::double precision is distinct from v_price
      or jsonb_typeof(p_signal_snapshot->'observedAt') is distinct from 'number'
-     or (p_signal_snapshot->>'observedAt')::bigint is distinct from v_observed_at then
+     or (p_signal_snapshot->>'observedAt')::bigint is distinct from v_observed_at
+     or jsonb_typeof(p_signal_snapshot->'priceChangePct24h') is distinct from 'number'
+     or (p_signal_snapshot->>'priceChangePct24h')::double precision is distinct from v_price_change
+     or jsonb_typeof(p_signal_snapshot->'indicators') is distinct from 'object'
+     or (p_signal_snapshot #>> '{indicators,rsi}')::double precision is distinct from v_rsi
+     or (p_signal_snapshot #>> '{indicators,macdHistogram}')::double precision is distinct from v_macd_hist
+     or (p_signal_snapshot #>> '{indicators,atrPct}')::double precision is distinct from v_atr_pct
+     or p_signal_snapshot #>> '{indicators,emaStack}' is distinct from v_ema_stack
+     or p_signal_snapshot->>'regime' is distinct from v_regime
+     or p_signal_snapshot->'reasons' is distinct from v_reasons
+     or p_signal_snapshot->'categoryScores' is distinct from v_category_scores
+     or p_signal_snapshot #>> '{risk,verdict}' is distinct from v_risk_verdict
+     or (v_stop_loss is null and p_signal_snapshot #> '{risk,stopLoss}' is distinct from 'null'::jsonb)
+     or (v_stop_loss is not null and (p_signal_snapshot #>> '{risk,stopLoss}')::double precision is distinct from v_stop_loss)
+     or (v_take_profit is null and p_signal_snapshot #> '{risk,takeProfit}' is distinct from 'null'::jsonb)
+     or (v_take_profit is not null and (p_signal_snapshot #>> '{risk,takeProfit}')::double precision is distinct from v_take_profit)
+     or (v_risk_reward_net is null and p_signal_snapshot #> '{risk,riskRewardNet}' is distinct from 'null'::jsonb)
+     or (v_risk_reward_net is not null and (p_signal_snapshot #>> '{risk,riskRewardNet}')::double precision is distinct from v_risk_reward_net) then
     return jsonb_build_object('error','SIGNAL_SNAPSHOT_MISMATCH');
   end if;
 
