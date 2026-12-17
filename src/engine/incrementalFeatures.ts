@@ -68,8 +68,8 @@ export class IncrementalFeatureEngine {
   candidateSide(marketType: "SPOT" | "FUTURES", quoteVolume24h: number): "LONG" | "EXIT" | "HOLD" | "SHORT" | "NEUTRAL" | null {
     if (this.count < 35 || !this.last) return null;
     const c=this.last, price=c.close, e9=this.emaStates.get(9)?.value, e21=this.emaStates.get(21)?.value, e50=this.emaStates.get(50)?.value;
-    const r1=(x:number)=>Math.round(x*10)/10, clamp=(x:number)=>Math.max(-100,Math.min(100,x));
-    const close=this.recent.map(x=>x.close), high=this.recent.map(x=>x.high), low=this.recent.map(x=>x.low), volume=this.recent.map(x=>x.volume);
+    const clamp=(x:number)=>Math.max(-100,Math.min(100,x));
+    const close=this.recent.map(x=>x.close), volume=this.recent.map(x=>x.volume);
     const stack=e9!==undefined&&e21!==undefined&&e9>e21&&(e50===undefined||e21>e50)?"BULL":
       e9!==undefined&&e21!==undefined&&e9<e21&&(e50===undefined||e21<e50)?"BEAR":"MIXED";
     const e21Prev=this.ema21History.length===6?this.ema21History[0]!:e21??0;
