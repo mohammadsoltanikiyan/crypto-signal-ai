@@ -7,6 +7,7 @@ on:
     paths:
       - "scripts/collect-ml-research-data.ts"
       - "scripts/ml-one-million-eval.ts"
+      - "src/lib/exchanges.ts"
       - ".github/workflows/ml-two-million-eval.yml"
 
 permissions:
