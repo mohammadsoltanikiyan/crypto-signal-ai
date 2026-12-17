@@ -70,7 +70,7 @@ declare
 begin
   if p_user_id is null or jsonb_typeof(p_candidate) <> 'object'
      or octet_length(p_candidate::text) > 1000000
-     or p_candidate->>'status' <> 'RESEARCH_ONLY'
+     or p_candidate->>'status' is distinct from 'RESEARCH_ONLY'
      or p_candidate->'promotionEligible' is distinct from 'false'::jsonb
      or p_created_at is null or p_created_at <= 0 then
     return jsonb_build_object('error','INVALID_RESEARCH_CANDIDATE');
