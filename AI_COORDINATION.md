@@ -530,3 +530,17 @@ The repository owner explicitly instructed the active assistant to apply the pre
 - Main push run #326 (`49939139678`) passed.
 - The active source tree no longer contains `src/convex`; direct Convex dependencies are absent from `package.json`. GitHub code search for Convex runtime imports returned no matches.
 - PR #26 remains open/draft/unmerged and must not be merged; PR #28 is the replacement implementation branch. No production deployment, historical data migration, real-order execution, or feature activation occurred.
+
+
+## 20. CI results and independent API reliability work — 2026-12-17
+
+- PR #29 documentation update passed exact-head Actions run #337 (`49940538996`) on `ab067f82d298f899305814f7548c1391b74b2c13`.
+- PR #30 active-scan hardening passed exact-head Actions run #338 (`49940561310`) on `dd39c63ddc0d1f358bcbdeb205b690a06320588a`. Active scans no longer read legacy adaptive weights or apply stored ML models; signal scoring uses neutral weights. AI-analysis and feedback handlers were removed from the router while app-level 410 guards remain.
+- PR #31: https://github.com/mohammadsoltanikiyan/crypto-signal-ai/pull/31 — `fix: bound outbound Node API requests`, branch `fix/server-outbound-fetch-timeouts`.
+  - Adds a shared 10-second default `fetchWithTimeout` helper with bounds validation.
+  - Applies bounded requests to auth/session storage, email OTP delivery, rate-limit storage, user-data, paper-trading, signal persistence, and observability.
+  - Preserves explicit caller-provided abort signals.
+  - Adds unit tests for timeout signal propagation, timeout abort, and invalid timeout values.
+  - Exact head `01c5f2754115f73c2bf92e5b0110d1d6ce573ed3`; Actions run #340 (`49940882748`) was in progress at handoff. Do not merge until exact-head CI succeeds.
+- PR #28 adaptive implementation passed exact-head Actions run #335 (`49940176206`) as recorded above; it remains Draft and unmerged, with global and per-user gates disabled.
+- Main remains at `5d250028eb28b3845b59fd3b04fb7b00e4110bcc`; main push run #326 passed. No PR from this follow-up has been merged yet.
