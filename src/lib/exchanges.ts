@@ -638,6 +638,64 @@ export async function fetchKlinesHistory(
   return fetchKlines(exchange, symbol, timeframe, marketType, limit);
 }
 
+/** Advance a Binance historical-kline cursor by exactly one bar. */
+export function nextHistoricalKlineCursor(lastOpenTime: number, intervalMs: number): number {
+  if (!Number.isSafeInteger(lastOpenTime) || lastOpenTime <= 0 ||
+      !Number.isSafeInteger(intervalMs) || intervalMs <= 0) {
+    throw new Error("INVALID_HISTORICAL_KLINE_CURSOR");
+  }
+  return lastOpenTime + intervalMs;
+}
+
+/**
+ * Fetch a large, closed Binance SPOT history using bounded 1,000-row pages.
+ * This is intentionally separate from fetchKlines so live scans retain their
+ * small, cached request path. Each symbol is fetched independently; callers
+ * must not concatenate symbols into one time series.
+ *
+ * The target is capped at one million bars PER SYMBOL to bound memory and API
+ * usage. A short page ends pagination; callers must inspect the returned count
+ * and run the research candle audit before training.
+ */
+export async function fetchBinanceSpotKlinesPaged(
+  symbol: string,
+  timeframe: Timeframe,
+  targetCount: number,
+  asOf = Date.now(),
+): Promise<KlineWithTaker[] | null> {
+  if (!/^[A-Z0-9]{2,20}\/USDT$/.test(symbol) ||
+      !TIMEFRAMES.includes(timeframe) ||
+      !Number.isSafeInteger(targetCount) || targetCount < 200 || targetCount > 1_000_000 ||
+      !Number.isFinite(asOf) || asOf <= 0) {
+    throw new Error("INVALID_PAGED_RESEARCH_REQUEST");
+  }
+  const intervalMs = TF_MS[timeframe];
+  const endTime = Math.floor(asOf / intervalMs) * intervalMs - 1;
+  let cursor = Math.floor((endTime - targetCount * intervalMs) / intervalMs) * intervalMs;
+  const collected: KlineWithTaker[] = [];
+
+  while (collected.length < targetCount && cursor <= endTime) {
+    const url = `https://api.binance.com/api/v3/klines?symbol=${symbol.replace("/", "")}&interval=${TF_AS_IS[timeframe]}&startTime=${cursor}&endTime=${endTime}&limit=1000`;
+    const raw = await fetchJson(url, "binance");
+    if (!Array.isArray(raw)) {
+      throw new Error(`HISTORICAL_PAGE_FAILED:${symbol}:${cursor}`);
+    }
+    const page = parseKlinesGeneric(raw, "binance")
+      .filter((candle) => candle.time >= cursor && candle.time <= endTime)
+      .sort((a, b) => a.time - b.time);
+    if (page.length === 0) break;
+
+    collected.push(...page);
+    const next = nextHistoricalKlineCursor(page[page.length - 1]!.time, intervalMs);
+    if (next <= cursor) throw new Error("HISTORICAL_PAGINATION_STALLED");
+    cursor = next;
+    if (raw.length < 1000) break;
+  }
+
+  const closed = normalizeClosedCandles(collected, intervalMs, asOf);
+  return closed.length ? closed.slice(-targetCount) : null;
+}
+
 export interface SpotData {
   klines: KlineWithTaker[];
   ticker: Ticker;
