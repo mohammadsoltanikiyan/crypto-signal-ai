@@ -75,7 +75,9 @@ async function main() {
   if (!report.exactCount) process.exitCode = 1;
 }
 
-main().catch((error) => {
-  console.error(`[ml:audit-data] ${error instanceof Error ? error.message : String(error)}`);
-  process.exitCode = 1;
-});
+if (import.meta.main) {
+  main().catch((error) => {
+    console.error(`[ml:audit-data] ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  });
+}
