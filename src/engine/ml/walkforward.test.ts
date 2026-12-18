@@ -182,6 +182,61 @@ describe("runWalkForward — purge/embargo", () => {
   });
 });
 
+// ---------- nested train-only hyperparameter selection ----------
+
+describe("nested train-only hyperparameter selection", () => {
+  const candidates = [
+    { l2: 0.01, lr: 0.1, epochs: 100 },
+    { l2: 1, lr: 0.1, epochs: 100 },
+  ];
+
+  test("selects only from inner history and keeps the outer OOF boundary leak-free", () => {
+    const rows = makeRows(400, { kind: "informative", labelLag: 5 });
+    const result = runWalkForward(rows, FEATURES, {
+      nFolds: 3,
+      embargoBars: 8,
+      trainConfigCandidates: candidates,
+      innerValidationFraction: 0.2,
+    });
+    expect(result.folds).toHaveLength(3);
+    expect(result.folds.every(f => f.tuning != null)).toBe(true);
+    for (const fold of result.folds) {
+      expect(fold.tuning!.innerTrainRows).toBeGreaterThanOrEqual(MIN_TRAIN_ROWS);
+      expect(fold.tuning!.innerValidationRows).toBeGreaterThan(0);
+      expect(fold.tuning!.purgedRows).toBeGreaterThan(0);
+      expect(fold.tuning!.candidateScores).toHaveLength(2);
+      expect(candidates).toContainEqual(fold.tuning!.selectedConfig);
+    }
+    expect(foldIsLeakFree(rows, result)).toBe(true);
+  });
+
+  test("nested leakage audit rejects tampered inner purge counts", () => {
+    const rows = makeRows(400, { kind: "informative", labelLag: 5 });
+    const result = runWalkForward(rows, FEATURES, {
+      nFolds: 3,
+      embargoBars: 8,
+      trainConfigCandidates: candidates,
+      innerValidationFraction: 0.2,
+    });
+    const tampered = {
+      ...result,
+      folds: result.folds.map((fold, index) => index === 0
+        ? { ...fold, tuning: { ...fold.tuning!, innerTrainRows: fold.tuning!.innerTrainRows + 1 } }
+        : fold),
+    };
+    expect(foldIsLeakFree(rows, tampered)).toBe(false);
+  });
+
+  test("tuning requires at least two valid candidates", () => {
+    const rows = makeRows(400, { kind: "informative", labelLag: 0 });
+    expect(() => runWalkForward(rows, FEATURES, {
+      nFolds: 3,
+      embargoBars: 0,
+      trainConfigCandidates: [candidates[0]!],
+    })).toThrow("WALKFORWARD_TUNING_REQUIRES_TWO_CONFIGS");
+  });
+});
+
 // ---------- §40 sanity checks ----------
 
 describe("§40 sanity checks", () => {

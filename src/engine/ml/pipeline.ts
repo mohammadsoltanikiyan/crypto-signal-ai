@@ -29,6 +29,7 @@ import {
   DEFAULT_TRAIN_CONFIG,
   type LogisticModel,
   type ThresholdSelection,
+  type TrainConfig,
 } from "./logistic";
 import {
   brierScore,
@@ -45,7 +46,7 @@ import type { StrategySignal, TripleBarrierConfig } from "../labeling";
 import { runWalkForward, type WalkForwardResult } from "./walkforward";
 import { fitPlatt, type PlattCalibration } from "./calibration";
 
-export const PIPELINE_VERSION = "pipeline-1.1.0"; // Phase 7: walk-forward + Platt
+export const PIPELINE_VERSION = "pipeline-1.2.0"; // Nested train-only model selection
 
 export const DEFAULT_LABELING: TripleBarrierConfig = {
   tpPct: 0.03,
@@ -68,8 +69,13 @@ export interface PipelineOptions {
   validationFraction?: number;
   /** Default maxHoldingBars + 1 (a label window can never span the boundary). */
   embargoBars?: number;
-  /** Phase 7: run purged anchored walk-forward on the same dataset when provided. */
-  walkForward?: { nFolds: number; embargoBars?: number };
+  /** Purged anchored walk-forward; optional nested tuning sees only each fold's historical training window. */
+  walkForward?: {
+    nFolds: number;
+    embargoBars?: number;
+    trainConfigCandidates?: TrainConfig[];
+    innerValidationFraction?: number;
+  };
 }
 
 /** Walk-forward either ran (result included) or honestly reports why not. */
@@ -269,6 +275,8 @@ export function runTrainingPipeline(
       const wf = runWalkForward(dataset.rows, dataset.featureNames, {
         nFolds: opts.walkForward.nFolds,
         embargoBars: opts.walkForward.embargoBars ?? embargoBars,
+        ...(opts.walkForward.trainConfigCandidates ? { trainConfigCandidates: opts.walkForward.trainConfigCandidates } : {}),
+        ...(opts.walkForward.innerValidationFraction != null ? { innerValidationFraction: opts.walkForward.innerValidationFraction } : {}),
       });
       walkForward = { status: "APPLIED", result: wf };
       // Platt on out-of-fold logits: every OOF row was scored by a model that

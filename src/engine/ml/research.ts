@@ -135,9 +135,12 @@ export function auditResearchCandles(
   };
 }
 
+export type MlResearchTuningOptions = Pick<NonNullable<PipelineOptions["walkForward"]>, "trainConfigCandidates" | "innerValidationFraction">;
+
 export function runIsolatedMlResearch(
   candles: Candle[],
   scope: ResearchScope,
+  tuningOptions?: MlResearchTuningOptions,
 ): IsolatedMlCandidate {
   if (!/^[a-z0-9-]{2,32}$/.test(scope.exchange) || scope.exchange !== scope.sourceExchange) {
     throw new Error("SOURCE_EXCHANGE_MISMATCH");
@@ -162,7 +165,12 @@ export function runIsolatedMlResearch(
     marketType: scope.marketType,
     barMs: scope.barMs,
     validationFraction: 0.3,
-    walkForward: { nFolds: 3, embargoBars: 25 },
+    walkForward: {
+      nFolds: 3,
+      embargoBars: 25,
+      ...(tuningOptions?.trainConfigCandidates ? { trainConfigCandidates: tuningOptions.trainConfigCandidates } : {}),
+      ...(tuningOptions?.innerValidationFraction != null ? { innerValidationFraction: tuningOptions.innerValidationFraction } : {}),
+    },
   };
   const result = runTrainingPipeline(candles, options);
   const economicTrades = result.walkForward.status === "APPLIED"
@@ -328,6 +336,7 @@ export function runSegmentedIsolatedMlResearch(
   candles: Candle[],
   scope: ResearchScope,
   minSegmentBars = 1_000,
+  tuningOptions?: MlResearchTuningOptions,
 ): SegmentedResearchResult {
   // Validate the complete source once, allowing gaps but rejecting malformed
   // timestamps/bars. Then segment boundaries become hard model boundaries.
@@ -341,7 +350,7 @@ export function runSegmentedIsolatedMlResearch(
     try {
       return {
         segment,
-        candidate: runIsolatedMlResearch(slice, scope),
+        candidate: runIsolatedMlResearch(slice, scope, tuningOptions),
         error: null,
       };
     } catch (error) {
