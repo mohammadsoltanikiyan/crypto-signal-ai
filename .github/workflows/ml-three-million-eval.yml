@@ -40,11 +40,20 @@ jobs:
           ONE_MILLION_REPORT_DIR: reports/three-million
           ML_EXPECTED_TOTAL: "3000000"
           ML_EXPECTED_SYMBOLS: "15"
+          ML_TUNE_TRAIN_CONFIGS: "true"
       - name: Upload three-million evaluation report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: three-million-candle-ml-evaluation
           path: reports/three-million/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload raw three-million-candle research corpus
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: three-million-candle-corpus
+          path: data/ml-research/
           if-no-files-found: warn
           retention-days: 30
