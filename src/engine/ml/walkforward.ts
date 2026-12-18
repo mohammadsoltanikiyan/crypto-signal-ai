@@ -42,7 +42,7 @@ import {
   type ClassBalance,
 } from "./metrics";
 
-export const WALKFORWARD_VERSION = "walkforward-1.0.0";
+export const WALKFORWARD_VERSION = "walkforward-1.1.0";
 
 /** Minimum rows a fold must be able to train on after purge. */
 export const MIN_TRAIN_ROWS = 10;
