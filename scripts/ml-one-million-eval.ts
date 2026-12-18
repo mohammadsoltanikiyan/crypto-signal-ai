@@ -10,6 +10,13 @@ const MIN_SEGMENT_BARS = 1_000;
 const EXPECTED_TOTAL = Number(process.env.ML_EXPECTED_TOTAL ?? 1_000_000);
 const EXPECTED_SYMBOLS = Number(process.env.ML_EXPECTED_SYMBOLS ?? 5);
 const EXPECTED_PER_SYMBOL = EXPECTED_TOTAL / EXPECTED_SYMBOLS;
+const TUNE_TRAIN_CONFIGS = process.env.ML_TUNE_TRAIN_CONFIGS === "true";
+const TRAIN_CONFIG_CANDIDATES = [
+  { l2: 0.01, lr: 0.1, epochs: 2_000 },
+  { l2: 0.001, lr: 0.1, epochs: 2_000 },
+  { l2: 0.1, lr: 0.1, epochs: 2_000 },
+  { l2: 1, lr: 0.1, epochs: 2_000 },
+];
 
 async function findManifest(dir: string): Promise<string> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -65,7 +72,10 @@ async function main(): Promise<void> {
       timeframe: "15m",
       marketType: "SPOT",
       barMs: BAR_MS,
-    }, MIN_SEGMENT_BARS);
+    }, MIN_SEGMENT_BARS, TUNE_TRAIN_CONFIGS ? {
+      trainConfigCandidates: TRAIN_CONFIG_CANDIDATES,
+      innerValidationFraction: 0.2,
+    } : undefined);
 
     const segments = result.segmentResults.map(({ segment, candidate, error }) => {
       segmentCount++;
