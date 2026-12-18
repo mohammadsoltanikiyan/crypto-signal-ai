@@ -29,6 +29,7 @@ import {
   predictLogit,
   selectThresholdOnTrain,
   DEFAULT_TRAIN_CONFIG,
+  type TrainConfig,
 } from "./logistic";
 import {
   brierScore,
@@ -52,6 +53,10 @@ export interface WalkForwardConfig {
   embargoBars: number;
   /** Max features per fold via train-only correlation filter. Default n/10 (min 2). */
   maxFeatures?: number;
+  /** Optional nested train-only hyperparameter search; outer OOF rows remain untouched. */
+  trainConfigCandidates?: TrainConfig[];
+  /** Tail fraction of each outer training window reserved for inner model selection. */
+  innerValidationFraction?: number;
 }
 
 export interface FoldReport {
@@ -69,6 +74,14 @@ export interface FoldReport {
   testAuc: number | null;
   testBrier: number | null;
   testPositiveRate: number | null;
+  /** Present only when nested train-only hyperparameter selection was enabled. */
+  tuning?: {
+    innerTrainRows: number;
+    innerValidationRows: number;
+    purgedRows: number;
+    selectedConfig: TrainConfig;
+    candidateScores: Array<{ config: TrainConfig; validationBrier: number | null }>;
+  };
 }
 
 export interface OofRow {
@@ -96,6 +109,76 @@ export interface WalkForwardResult {
   pooledPrecisionRecallF1: { precision: number | null; recall: number | null; f1: number | null };
   pooledClassBalance: ClassBalance;
   pooledCalibration: ReturnType<typeof calibrationCurve>;
+}
+
+function selectTrainConfig(
+  trainRows: ReadonlyArray<DatasetRow>,
+  featureNames: string[],
+  cfg: WalkForwardConfig,
+): NonNullable<FoldReport["tuning"]> {
+  const candidates = cfg.trainConfigCandidates ?? [];
+  if (candidates.length < 2) throw new Error("WALKFORWARD_TUNING_REQUIRES_TWO_CONFIGS");
+  const fraction = cfg.innerValidationFraction ?? 0.2;
+  if (!Number.isFinite(fraction) || fraction < 0.1 || fraction > 0.4) {
+    throw new Error("WALKFORWARD_INVALID_INNER_VALIDATION_FRACTION");
+  }
+  for (const candidate of candidates) {
+    if (!Number.isFinite(candidate.l2) || candidate.l2 < 0 ||
+        !Number.isFinite(candidate.lr) || candidate.lr <= 0 ||
+        !Number.isInteger(candidate.epochs) || candidate.epochs < 1) {
+      throw new Error("WALKFORWARD_INVALID_TRAIN_CONFIG_CANDIDATE");
+    }
+  }
+
+  const splitAt = Math.floor(trainRows.length * (1 - fraction));
+  const innerValidation = trainRows.slice(splitAt);
+  if (splitAt < MIN_TRAIN_ROWS || innerValidation.length < 5) {
+    throw new Error("WALKFORWARD_INNER_VALIDATION_INSUFFICIENT_DATA");
+  }
+  const forbiddenFrom = innerValidation[0]!.signalIndex - Math.max(0, cfg.embargoBars);
+  const innerTrain = trainRows.slice(0, splitAt).filter(row => row.exitIndex < forbiddenFrom);
+  const purgedRows = splitAt - innerTrain.length;
+  if (innerTrain.length < MIN_TRAIN_ROWS) {
+    throw new Error("WALKFORWARD_INNER_TRAIN_INSUFFICIENT_AFTER_PURGE");
+  }
+
+  const maxFeatures = cfg.maxFeatures ?? Math.max(2, Math.floor(innerTrain.length / 10));
+  const candidateScores = candidates.map(config => {
+    const selection = selectFeaturesByCorrelation(
+      innerTrain.map(row => row.x),
+      innerTrain.map(row => row.y),
+      featureNames,
+      maxFeatures,
+    );
+    const model = fitModel(
+      innerTrain.map(row => selection.keepIdx.map(index => row.x[index]!)),
+      innerTrain.map(row => row.y),
+      selection.selected,
+      "features-walkforward-inner",
+      config,
+    );
+    const probabilities = innerValidation.map(row => predictProbability(
+      model,
+      selection.keepIdx.map(index => row.x[index]!),
+    ));
+    return {
+      config: { ...config },
+      validationBrier: brierScore(innerValidation.map(row => row.y as number), probabilities),
+    };
+  });
+  const best = candidateScores.reduce((winner, current) => {
+    if (current.validationBrier == null) return winner;
+    if (winner.validationBrier == null || current.validationBrier < winner.validationBrier) return current;
+    return winner;
+  }, candidateScores[0]!);
+  if (best.validationBrier == null) throw new Error("WALKFORWARD_TUNING_NO_VALID_BRIER_SCORE");
+  return {
+    innerTrainRows: innerTrain.length,
+    innerValidationRows: innerValidation.length,
+    purgedRows,
+    selectedConfig: { ...best.config },
+    candidateScores,
+  };
 }
 
 /**
@@ -157,6 +240,14 @@ export function runWalkForward(
       );
     }
 
+    // Nested train-only model selection: the inner tail is separated from
+    // its training history with a second purge + embargo. The outer test
+    // block is never consulted when choosing hyperparameters.
+    const tuning = cfg.trainConfigCandidates?.length
+      ? selectTrainConfig(train, featureNames, cfg)
+      : undefined;
+    const trainConfig = tuning?.selectedConfig ?? DEFAULT_TRAIN_CONFIG;
+
     // Train-only feature selection + fit + threshold (Rules 4/7).
     const maxFeatures = Math.max(2, Math.floor(train.length / 10));
     const selection = selectFeaturesByCorrelation(
@@ -171,7 +262,7 @@ export function runWalkForward(
       train.map((r) => r.y),
       selection.selected,
       "features-walkforward",
-      DEFAULT_TRAIN_CONFIG,
+      trainConfig,
     );
     const threshold = selectThresholdOnTrain(
       model,
@@ -206,6 +297,7 @@ export function runWalkForward(
       testAuc: rocAuc(foldTrue, foldProbs),
       testBrier: brierScore(foldTrue, foldProbs),
       testPositiveRate: classBalance(foldTrue).positiveRate,
+      ...(tuning ? { tuning } : {}),
     });
   }
 
@@ -251,6 +343,31 @@ export function foldIsLeakFree(
       else kept++;
     }
     if (purged !== f.purgedRows || kept !== f.trainRows) return false;
+
+    if (result.config.trainConfigCandidates?.length) {
+      if (!f.tuning) return false;
+      const outerTrain: DatasetRow[] = [];
+      for (let i = 0; i < testStartRow; i++) {
+        const row = rows[i]!;
+        if (row.exitIndex < forbiddenFrom) outerTrain.push(row);
+      }
+      const fraction = result.config.innerValidationFraction ?? 0.2;
+      const splitAt = Math.floor(outerTrain.length * (1 - fraction));
+      const innerValidation = outerTrain.slice(splitAt);
+      if (!innerValidation.length || splitAt < MIN_TRAIN_ROWS) return false;
+      const innerForbiddenFrom = innerValidation[0]!.signalIndex - Math.max(0, result.config.embargoBars);
+      const innerTrain = outerTrain.slice(0, splitAt).filter(row => row.exitIndex < innerForbiddenFrom);
+      if (f.tuning.innerTrainRows !== innerTrain.length ||
+          f.tuning.innerValidationRows !== innerValidation.length ||
+          f.tuning.purgedRows !== splitAt - innerTrain.length ||
+          innerTrain.some(row => row.exitIndex >= innerForbiddenFrom) ||
+          !result.config.trainConfigCandidates.some(candidate =>
+            candidate.l2 === f.tuning!.selectedConfig.l2 &&
+            candidate.lr === f.tuning!.selectedConfig.lr &&
+            candidate.epochs === f.tuning!.selectedConfig.epochs)) return false;
+    } else if (f.tuning) {
+      return false;
+    }
   }
   return true;
 }
