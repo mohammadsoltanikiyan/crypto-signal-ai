@@ -3,7 +3,7 @@ name: Three-million-candle ML research evaluation
 on:
   workflow_dispatch:
   push:
-    branches: [research/three-million-corpus]
+    branches: [research/three-million-corpus, research/nested-ml-tuning]
     paths:
       - "scripts/collect-ml-research-data.ts"
       - "scripts/ml-one-million-eval.ts"
