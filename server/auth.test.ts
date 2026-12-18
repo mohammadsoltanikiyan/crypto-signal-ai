@@ -7,6 +7,7 @@ const authEnvKeys = [
   "AUTH_OTP_SECRET",
   "AUTH_SESSION_SECRET",
   "FREEBUFF_EMAIL_API_KEY",
+  "NODE_ENV",
 ] as const;
 const originalEnv = Object.fromEntries(
   authEnvKeys.map((key) => [key, process.env[key]]),
@@ -46,6 +47,16 @@ describe("independent authentication API", () => {
       body: "{}",
     });
 
+    expect(response.status).toBe(403);
+  });
+
+  test("rejects state-changing auth requests without an Origin header in production", async () => {
+    process.env.NODE_ENV = "production";
+    const response = await app.request("/api/v1/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
     expect(response.status).toBe(403);
   });
 
