@@ -30,7 +30,7 @@ app.use("/api/v1/auth/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   if (c.req.method === "POST") {
     const origin = c.req.header("origin");
-    if (origin && origin !== allowedOrigin) {
+    if ((process.env.NODE_ENV === "production" && !origin) || (origin && origin !== allowedOrigin)) {
       return c.json({ error: "Origin is not allowed." }, 403);
     }
   }
@@ -41,7 +41,7 @@ app.use("/api/v1/signals/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   if (c.req.method === "POST") {
     const origin = c.req.header("origin");
-    if (origin && origin !== allowedOrigin) {
+    if ((process.env.NODE_ENV === "production" && !origin) || (origin && origin !== allowedOrigin)) {
       return c.json({ error: "Origin is not allowed." }, 403);
     }
   }
@@ -52,7 +52,7 @@ app.use("/api/v1/ml/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   if (c.req.method === "POST") {
     const origin = c.req.header("origin");
-    if (origin && origin !== allowedOrigin) {
+    if ((process.env.NODE_ENV === "production" && !origin) || (origin && origin !== allowedOrigin)) {
       return c.json({ error: "Origin is not allowed." }, 403);
     }
   }
@@ -63,7 +63,7 @@ app.use("/api/v1/user/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   if (c.req.method === "POST" || c.req.method === "DELETE") {
     const origin = c.req.header("origin");
-    if (origin && origin !== allowedOrigin) {
+    if ((process.env.NODE_ENV === "production" && !origin) || (origin && origin !== allowedOrigin)) {
       return c.json({ error: "Origin is not allowed." }, 403);
     }
   }
