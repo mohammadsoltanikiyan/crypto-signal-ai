@@ -268,8 +268,7 @@ export function selectThresholdOnTrain(
 }
 
 // Local import-free copies of the two metric helpers used above (keeps this
-// module dependency-free for Convex bundling; identical semantics to
-// metrics.ts, which is the tested source of truth).
+// module dependency-free; identical semantics to metrics.ts, the tested source of truth).
 function confusionMatrix(yTrue: number[], yPred: number[]) {
   let tp = 0, fp = 0, tn = 0, fn = 0;
   for (let i = 0; i < yTrue.length; i++) {

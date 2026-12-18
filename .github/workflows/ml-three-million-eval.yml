@@ -1,0 +1,50 @@
+name: Three-million-candle ML research evaluation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/three-million-corpus]
+    paths:
+      - "scripts/collect-ml-research-data.ts"
+      - "scripts/ml-one-million-eval.ts"
+      - "src/lib/exchanges.ts"
+      - ".github/workflows/ml-three-million-eval.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: three-million-ml-evaluation
+  cancel-in-progress: true
+
+jobs:
+  collect-and-evaluate:
+    name: Collect and evaluate fifteen-symbol three-million corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Collect three million closed candles
+        run: bun run ml:collect -- 3000000 15m BTC/USDT,ETH/USDT,BNB/USDT,SOL/USDT,XRP/USDT,ADA/USDT,DOGE/USDT,LTC/USDT,LINK/USDT,TRX/USDT,BCH/USDT,ETC/USDT,XLM/USDT,DOT/USDT,AVAX/USDT
+      - name: Audit and evaluate independent segments
+        run: bun scripts/ml-one-million-eval.ts
+        env:
+          ONE_MILLION_DATA_DIR: data/ml-research
+          ONE_MILLION_REPORT_DIR: reports/three-million
+          ML_EXPECTED_TOTAL: "3000000"
+          ML_EXPECTED_SYMBOLS: "15"
+      - name: Upload three-million evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: three-million-candle-ml-evaluation
+          path: reports/three-million/
+          if-no-files-found: warn
+          retention-days: 30

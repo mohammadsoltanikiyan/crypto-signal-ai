@@ -86,3 +86,18 @@ The per-symbol audit CLI added by PR #46 is `bun run ml:audit-data -- <symbol-fi
 7. If “fully independent” means no managed Supabase dependency either, scope and test a separate self-hosted PostgreSQL deployment before claiming that broader independence.
 
 **No model promotion, ML scoring activation, AI production activation, or real-money execution is authorized by this audit.**
+
+
+## Follow-up audit — 2026-12-18 (supersedes earlier bottleneck notes)
+
+PR #52 introduced the incremental historical candidate and feature engines with deterministic parity checks against the legacy prefix implementation. PR #53 extended the collector/evaluator to two million candles across ten isolated spot symbols. The two-million collection and segmented evaluation completed successfully: 2,000,000 closed 15m candles, 50 independent gap-bounded segments, 606,857 research rows, and zero failed segments. Mean segment validation ROC-AUC was 0.4965 (median 0.5023); this does not demonstrate a robust edge. The earlier statement above that the full pipeline was not yet safe to run at one million candles is superseded by those incremental changes and successful two-million run. Parity is covered by deterministic fixtures; it is not an exhaustive per-bar equivalence proof over the entire two-million corpus.
+
+### Convex independence and authentication boundary
+
+The active application tree contains no Convex runtime directory, dependency, client initialization, or active Convex API fallback. The CI architecture audit checks source imports/configuration and package dependencies. The active backend is the independent Node/Hono API, and email-OTP authentication uses hashed OTP/session values, HttpOnly/SameSite cookies, PostgreSQL RPCs, rate limits, and session revocation. Automated auth-flow tests cover issuance, verification, session lookup, and logout. New accounts start empty; historical Convex identities and records were not imported.
+
+This means **independent of Convex**, not fully self-hosted: the current PostgreSQL service is still managed by Supabase and email delivery still uses the configured Freebuff provider. Production readiness still requires the deployment owner to configure and verify the actual database URL/service key, OTP/session secrets, email provider key, migrations, same-site API routing, and backups. CI's PostgreSQL 16 migration/smoke tests do not prove that the production service has been configured.
+
+### Three-million-candle research gate
+
+The next collection stage is three million closed 15m SPOT candles across fifteen USDT symbols (200,000 each), kept as separate symbol files and gap-bounded segments. The collection/evaluation must be accepted only if exact counts, closed-bar integrity, duplicate/order/malformed checks, and all segment runs pass. Model comparison and hyperparameter selection must use training/validation folds only; final walk-forward OOS evidence is reserved for evaluation. Training error alone is not an optimization target. Promotion, ML scoring, AI activation, and live-trading authority remain DENIED unless independent OOS economics show a repeatable net edge after fees and slippage.
